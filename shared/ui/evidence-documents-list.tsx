@@ -4,7 +4,6 @@ import * as React from "react";
 import Image from "next/image";
 import { ExternalLink, FileText, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { LEGAL_ENTITY_TYPE_LABELS } from "@/features/organizations/contracts/organization";
 import { unwrapApiResponse, type ApiResponse } from "@/shared/api/api-envelope";
 import { parseUploadedMediaRefs } from "@/shared/api/media-upload";
 import { Badge } from "@/shared/ui/badge";
@@ -18,7 +17,10 @@ import {
   AttachmentTitle,
 } from "@/shared/ui/attachment";
 
-const QUALIFICATION_TYPE_LABELS: Record<string, string> = {
+const DEFAULT_DOCUMENT_TYPE_LABELS: Readonly<Record<string, string>> = {
+  COMPANY: "Công ty / Doanh nghiệp",
+  HOUSEHOLD_BUSINESS: "Hộ kinh doanh",
+  INDIVIDUAL: "Cá nhân hành nghề",
   AC_REPAIR_INSTALL: "Sửa chữa & Lắp đặt máy lạnh",
   ELECTRICAL_REPAIR: "Sửa chữa điện dân dụng",
   WATER_HEATER_GAS: "Máy nước nóng & Thiết bị gas",
@@ -140,10 +142,7 @@ export function EvidenceDocumentsList({
     >
       {items.map((item) => {
         const typeLabel =
-          LEGAL_ENTITY_TYPE_LABELS[
-            item.documentType as keyof typeof LEGAL_ENTITY_TYPE_LABELS
-          ] ??
-          QUALIFICATION_TYPE_LABELS[item.documentType] ??
+          DEFAULT_DOCUMENT_TYPE_LABELS[item.documentType ?? ""] ??
           item.documentType;
         const viewUrl = localUrls?.get(item.objectKey) ?? (
           /^https?:\/\//i.test(item.objectKey) ? item.objectKey : undefined
