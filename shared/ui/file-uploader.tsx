@@ -1,8 +1,7 @@
 "use client";
 
 import * as React from "react";
-import Image from "next/image";
-import { FileText, Trash2, Upload } from "lucide-react";
+import { Upload } from "lucide-react";
 import { toast } from "sonner";
 import { GatewayApiError } from "@/shared/api/api-envelope";
 import {
@@ -12,16 +11,7 @@ import {
   type UploadedMediaRef,
 } from "@/shared/api/media-upload";
 import { Button } from "@/shared/ui/button";
-import {
-  Attachment,
-  AttachmentAction,
-  AttachmentActions,
-  AttachmentContent,
-  AttachmentDescription,
-  AttachmentGroup,
-  AttachmentMedia,
-  AttachmentTitle,
-} from "@/shared/ui/attachment";
+import { EvidenceDocumentsList } from "@/shared/ui/evidence-documents-list";
 import { Progress } from "@/shared/ui/progress";
 
 const DEFAULT_MIME_TYPES = [
@@ -36,6 +26,7 @@ export interface FileUploaderProps {
   onChange: (nextValue: string) => void;
   presignUrl?: string;
   uploadFile?: (file: File) => Promise<UploadedMediaRef>;
+  organizationId?: string;
   documentType?: string;
   scope?: "personal" | "org";
   hint?: string;
@@ -57,6 +48,7 @@ export function FileUploader({
   onChange,
   presignUrl,
   uploadFile,
+  organizationId,
   documentType = "MEDIA",
   scope = "personal",
   hint,
@@ -73,20 +65,23 @@ export function FileUploader({
   onAuthRequired,
 }: FileUploaderProps) {
   const inputRef = React.useRef<HTMLInputElement>(null);
-  const previewUrls = React.useRef(new Map<string, string>());
-  const [previewByKey, setPreviewByKey] = React.useState<Record<string, string>>({});
+  const mounted = React.useRef(true);
+  const localUrls = React.useRef(new Map<string, string>());
+  const [localUrlsByKey, setLocalUrlsByKey] = React.useState<ReadonlyMap<string, string>>();
   const [uploading, setUploading] = React.useState(false);
   const [uploadProgress, setUploadProgress] = React.useState(0);
   const items = React.useMemo(() => parseUploadedMediaRefs(value), [value]);
   const maxBytes = maxSizeMb * 1024 * 1024;
 
-  React.useEffect(
-    () => () => {
-      for (const url of previewUrls.current.values()) URL.revokeObjectURL(url);
-      previewUrls.current.clear();
-    },
-    []
-  );
+  React.useEffect(() => {
+    mounted.current = true;
+    const urls = localUrls.current;
+    return () => {
+      mounted.current = false;
+      for (const url of urls.values()) URL.revokeObjectURL(url);
+      urls.clear();
+    };
+  }, []);
 
   async function handleFilesSelected(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);
@@ -106,9 +101,6 @@ export function FileUploader({
 
     setUploading(true);
     setUploadProgress(0);
-    const selectedPreviews = files.map((file) =>
-      file.type.startsWith("image/") ? URL.createObjectURL(file) : null
-    );
     try {
       const fileProgress = files.map(() => 0);
       const uploaded = await Promise.all(
@@ -135,24 +127,22 @@ export function FileUploader({
           });
         })
       );
-      if (!multiple) {
-        for (const url of previewUrls.current.values()) URL.revokeObjectURL(url);
-        previewUrls.current.clear();
-        setPreviewByKey({});
-      }
-      const nextPreviews: Record<string, string> = {};
-      uploaded.forEach((item, index) => {
-        const previewUrl = selectedPreviews[index];
-        if (previewUrl) {
-          previewUrls.current.set(item.objectKey, previewUrl);
-          nextPreviews[item.objectKey] = previewUrl;
-          selectedPreviews[index] = null;
+      if (!mounted.current) return;
+      if (showFileList) {
+        const urls = localUrls.current;
+        if (!multiple) {
+          for (const url of urls.values()) URL.revokeObjectURL(url);
+          urls.clear();
         }
-      });
-      if (Object.keys(nextPreviews).length > 0) {
-        setPreviewByKey((current) =>
-          multiple ? { ...current, ...nextPreviews } : nextPreviews
-        );
+        const selected = multiple ? uploaded : uploaded.slice(0, 1);
+        selected.forEach((item, index) => {
+          const file = files[index];
+          if (!DEFAULT_MIME_TYPES.includes(file.type)) return;
+          const previousUrl = urls.get(item.objectKey);
+          if (previousUrl) URL.revokeObjectURL(previousUrl);
+          urls.set(item.objectKey, URL.createObjectURL(file));
+        });
+        setLocalUrlsByKey(new Map(urls));
       }
       const next = multiple ? [...items, ...uploaded] : uploaded.slice(0, 1);
       onChange(serializeUploadedMediaRefs(next));
@@ -167,23 +157,18 @@ export function FileUploader({
         );
       }
     } finally {
-      selectedPreviews.forEach((url) => {
-        if (url) URL.revokeObjectURL(url);
-      });
       setUploading(false);
       setUploadProgress(0);
     }
   }
 
   function handleRemove(objectKey: string) {
-    const previewUrl = previewUrls.current.get(objectKey);
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrls.current.delete(objectKey);
-    setPreviewByKey((current) => {
-      const next = { ...current };
-      delete next[objectKey];
-      return next;
-    });
+    const localUrl = localUrls.current.get(objectKey);
+    if (localUrl) {
+      URL.revokeObjectURL(localUrl);
+      localUrls.current.delete(objectKey);
+      setLocalUrlsByKey(new Map(localUrls.current));
+    }
     const next = items.filter((item) => item.objectKey !== objectKey);
     onChange(serializeUploadedMediaRefs(next));
   }
@@ -226,50 +211,13 @@ export function FileUploader({
       ) : null}
 
       {showFileList && items.length > 0 ? (
-        <AttachmentGroup aria-label="Danh sách tệp đã tải lên">
-          {items.map((item) => {
-            const previewUrl = previewByKey[item.objectKey];
-            return (
-              <Attachment
-                key={item.objectKey}
-                size="sm"
-                className="max-w-full rounded-lg border-border bg-muted/30"
-              >
-                <AttachmentMedia variant={previewUrl ? "image" : "icon"}>
-                  {previewUrl ? (
-                    <Image
-                      src={previewUrl}
-                      alt=""
-                      width={48}
-                      height={48}
-                      unoptimized
-                    />
-                  ) : (
-                    <FileText aria-hidden="true" />
-                  )}
-                </AttachmentMedia>
-                <AttachmentContent>
-                  <AttachmentTitle>{item.fileName}</AttachmentTitle>
-                  <AttachmentDescription>
-                    {item.contentType ?? "Tệp đã tải lên"}
-                  </AttachmentDescription>
-                </AttachmentContent>
-                <AttachmentActions>
-                  <AttachmentAction
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    disabled={disabled || uploading}
-                    aria-label={`Xóa tệp ${item.fileName}`}
-                    onClick={() => handleRemove(item.objectKey)}
-                  >
-                    <Trash2 aria-hidden="true" />
-                  </AttachmentAction>
-                </AttachmentActions>
-              </Attachment>
-            );
-          })}
-        </AttachmentGroup>
+        <EvidenceDocumentsList
+          value={value}
+          organizationId={organizationId}
+          localUrls={localUrlsByKey}
+          onRemove={handleRemove}
+          disabled={disabled || uploading}
+        />
       ) : null}
 
       {error ? (

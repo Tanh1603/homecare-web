@@ -12,12 +12,14 @@ export interface OrgBookingItem {
   serviceName: string;
   technicianId?: string | null;
   technicianName: string | null;
-  scheduledAt: string;
+  scheduledAt: string | null;
+  scheduledEnd?: string | null;
   createdAt?: string;
   address?: string;
   addressSnapshot?: AddressSnapshotDto | null;
   totalAmount: number;
   status: string;
+  allocationStatus?: string;
   purpose?: "REPAIR" | "INSTALLATION" | string;
   productReady?: boolean;
   version?: number;
@@ -92,6 +94,8 @@ export interface OrgServiceItem {
   basePrice: number;
   priceType?: "FIXED" | "QUOTE_REQUIRED";
   inspectionFee?: number | null;
+  inspectionFeePolicy?: "NO_FEE" | "CREDIT_FULL" | "NON_CREDITABLE" | null;
+  workmanshipDurationDays?: number;
   priceVersion?: number;
   coverageAreas?: OrgServiceCoverageArea[];
   estimatedDurationMinutes: number;
@@ -107,6 +111,8 @@ export interface OrgServiceRequestItem {
   serviceCategory: string;
   serviceOfferingId?: string | null;
   priceType: "FIXED" | "QUOTE_REQUIRED" | string;
+  agreedFixedPrice?: number | null;
+  payments?: { expected: number; collected: number; refunded: number; outstanding: number } | null;
   requiresOnsiteSurvey: boolean;
   inspectionFee: number;
   inspectionFeePolicy?: "NO_FEE" | "CREDIT_FULL" | "NON_CREDITABLE" | string | null;
@@ -172,11 +178,15 @@ interface BackendBooking {
   assignedTechnicianId?: string | null;
   assignedTechnicianName: string | null;
   preferredStart: string | null;
+  preferredEnd?: string | null;
   createdAt: string;
   address: string;
   addressSnapshot?: AddressSnapshotDto | null;
   quotedPrice: number;
   status: string;
+  allocationStatus?: string;
+  purpose?: string;
+  productReady?: boolean;
   version?: number;
 }
 
@@ -228,17 +238,7 @@ interface BackendWarranty {
   triggerEvidenceRef?: string | null;
 }
 
-interface BackendServiceOffering {
-  id: string;
-  providerId: string;
-  providerName: string;
-  name: string;
-  category: string;
-  description?: string;
-  basePrice: number;
-  estimatedDurationMinutes: number;
-  active: boolean;
-}
+type BackendServiceOffering = Omit<OrgServiceItem, "status">;
 
 interface BackendProduct {
   id: string;
@@ -280,16 +280,20 @@ interface BackendOrderReturn {
 export function mapBooking(b: BackendBooking): OrgBookingItem {
   return {
     id: b.id,
-    customerName: b.requesterName?.trim() || b.requesterProfileId,
+    customerName: b.requesterName?.trim() || "Chưa có tên khách hàng",
     serviceName: b.serviceName,
     technicianId: b.assignedTechnicianId ?? null,
     technicianName: b.assignedTechnicianName ?? null,
-    scheduledAt: b.preferredStart ?? b.createdAt,
+    scheduledAt: b.preferredStart,
+    scheduledEnd: b.preferredEnd,
     createdAt: b.createdAt,
     address: b.address,
     addressSnapshot: b.addressSnapshot ?? null,
     totalAmount: b.quotedPrice ?? 0,
     status: b.status,
+    allocationStatus: b.allocationStatus,
+    purpose: b.purpose,
+    productReady: b.productReady,
     version: b.version,
   };
 }
@@ -335,11 +339,16 @@ export const orgOpsApi = {
   async listBookingsPage(
     organizationId: string,
     page = 1,
-    size = 20
+    size = 20,
+    filters: { status?: string; purpose?: string; historical?: boolean } = {}
   ): Promise<PageResponse<OrgBookingItem>> {
+    const params = new URLSearchParams({ page: String(page), size: String(size) });
+    if (filters.status) params.set("status", filters.status);
+    if (filters.purpose) params.set("purpose", filters.purpose);
+    if (filters.historical != null) params.set("historical", String(filters.historical));
     const data = await gatewayFetch<
       PageResponse<BackendBooking> | BackendBooking[]
-    >(`/bookings?page=${page}&size=${size}`, { organizationId });
+    >(`/bookings?${params.toString()}`, { organizationId });
     return {
       items: extractPageItems(data).map(mapBooking),
       pagination: extractPaginationMeta(data, page, size),

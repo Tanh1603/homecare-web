@@ -59,6 +59,10 @@ describe("role-aware home entry", () => {
       "href",
       "/login"
     );
+    expect(screen.getByRole("link", { name: /Đăng ký đối tác/i })).toHaveAttribute(
+      "href",
+      "/login?mode=signup&next=/register/org"
+    );
     expect(mocks.listMyMemberships).not.toHaveBeenCalled();
   });
 

@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 
 import { getServerAuthContext, type AuthContext } from "@/shared/auth/guards";
+import { ORGANIZATION_SIGNUP_URL } from "@/shared/auth/redirect";
 import { isAdminRole } from "@/shared/auth/roles";
 import { organizationsServerApi } from "@/features/organizations/api/organizations.server";
 import type { OrganizationMembership } from "@/features/organizations/contracts/organization";
@@ -323,7 +324,7 @@ export default async function HomePage() {
                   size="lg"
                   className="h-11 gap-2 px-5 text-sm font-semibold"
                 >
-                  <Link href="/register/org">
+                  <Link href={ORGANIZATION_SIGNUP_URL}>
                     <ArrowRight aria-hidden="true" className="h-4 w-4" />
                     Đăng ký đối tác
                   </Link>

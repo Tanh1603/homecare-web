@@ -11,6 +11,7 @@ function renderWithQuery(ui: React.ReactElement) {
 import { OrgServicesPanel } from "../components/org-services-panel";
 import type { OrgServiceItem } from "../api/org-ops.adapter";
 import { orgOpsHttpApi } from "../api/org-ops.http";
+import { requestGateway } from "@/shared/api/http-client";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -26,6 +27,27 @@ vi.mock("../api/org-ops.http", () => ({
     replaceServiceCoverage: vi.fn(),
     deleteService: vi.fn(),
   },
+}));
+
+vi.mock("@/shared/api/http-client", () => ({
+  gatewayHeaders: () => ({ "x-homecare-scope": "personal" }),
+  requestGateway: vi.fn(async ({ url }: { url: string }) => {
+    switch (url) {
+      case "/locations/provinces":
+        return [
+          { officialCode: "01", name: "Thành phố Hà Nội" },
+          { officialCode: "79", name: "Thành phố Hồ Chí Minh" },
+        ];
+      case "/locations/79/wards":
+        return [{ officialCode: "26734", name: "Phường Sài Gòn" }];
+      case "/locations/01/wards":
+        return [{ officialCode: "00004", name: "Phường Ba Đình" }];
+      case "/locations/26734":
+        return { officialCode: "26734", name: "Phường Sài Gòn" };
+      default:
+        throw new Error(`Unexpected location endpoint ${url}`);
+    }
+  }),
 }));
 
 const sampleService: OrgServiceItem = {
@@ -46,6 +68,7 @@ const sampleService: OrgServiceItem = {
 describe("OrgServicesPanel", () => {
   afterEach(() => {
     cleanup();
+    vi.clearAllMocks();
   });
 
   it("renders Vietnamese category label in table and syncs NativeSelect, warranty range, and qualification alert in drawer", () => {
@@ -85,7 +108,7 @@ describe("OrgServicesPanel", () => {
     ).toBeInTheDocument();
   });
 
-  it("requires at least 1 coverage area before activating and calls replaceServiceCoverage on save", async () => {
+  it("saves official ward and province codes, with coverage in place before activation", async () => {
     const createMock = vi.mocked(orgOpsHttpApi.createService);
     const replaceCovMock = vi.mocked(orgOpsHttpApi.replaceServiceCoverage);
     const updateMock = vi.mocked(orgOpsHttpApi.updateService);
@@ -97,7 +120,8 @@ describe("OrgServicesPanel", () => {
       status: "INACTIVE",
     });
     replaceCovMock.mockResolvedValue([
-      { locationCode: "Phường Bến Nghé", level: "WARD", active: true },
+      { locationCode: "26734", level: "WARD", active: true },
+      { locationCode: "01", level: "PROVINCE", active: true },
     ]);
     updateMock.mockResolvedValue({
       ...sampleService,
@@ -116,6 +140,9 @@ describe("OrgServicesPanel", () => {
     fireEvent.change(screen.getByLabelText(/Danh mục/i), {
       target: { value: "PLUMBING" },
     });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Giá niêm yết (VNĐ)" }), {
+      target: { value: "250000" },
+    });
     fireEvent.change(screen.getByLabelText(/Trạng thái hiển thị/i), {
       target: { value: "ACTIVE" },
     });
@@ -127,14 +154,34 @@ describe("OrgServicesPanel", () => {
     ).toBeInTheDocument();
     expect(createMock).not.toHaveBeenCalled();
 
-    // Add a WARD coverage area and submit
+    // Changing the parent invalidates the uncommitted ward.
+    await screen.findByRole("option", { name: "Thành phố Hồ Chí Minh" });
+    const province = screen.getByLabelText("Tỉnh / Thành phố");
+    const level = screen.getByLabelText("Cấp khu vực phục vụ");
+    const addArea = screen.getByRole("button", { name: "Thêm khu vực" });
     fireEvent.change(screen.getByLabelText(/Cấp khu vực phục vụ/i), {
       target: { value: "WARD" },
     });
-    fireEvent.change(screen.getByLabelText(/Thêm khu vực phục vụ/i), {
-      target: { value: "Phường Bến Nghé" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Thêm khu vực/i }));
+    expect(screen.getByLabelText("Phường / Xã")).toBeDisabled();
+    fireEvent.change(province, { target: { value: "79" } });
+    await screen.findByRole("option", { name: "Phường Sài Gòn" });
+    fireEvent.change(screen.getByLabelText("Phường / Xã"), { target: { value: "26734" } });
+    expect(addArea).toBeEnabled();
+    fireEvent.change(province, { target: { value: "01" } });
+    expect(addArea).toBeDisabled();
+    await screen.findByRole("option", { name: "Phường Ba Đình" });
+    expect(screen.getByLabelText("Phường / Xã")).toHaveValue("");
+    expect(screen.queryByRole("option", { name: "Phường Sài Gòn" })).toBeNull();
+    fireEvent.change(province, { target: { value: "79" } });
+    await screen.findByRole("option", { name: "Phường Sài Gòn" });
+    fireEvent.change(screen.getByLabelText("Phường / Xã"), { target: { value: "26734" } });
+    fireEvent.click(addArea);
+    expect(screen.getByRole("button", { name: "Xóa khu vực Phường Sài Gòn" })).toBeInTheDocument();
+
+    fireEvent.change(level, { target: { value: "PROVINCE" } });
+    fireEvent.change(province, { target: { value: "01" } });
+    fireEvent.click(addArea);
+    expect(screen.getByRole("button", { name: "Xóa khu vực Thành phố Hà Nội" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Tạo dịch vụ/i }));
 
     await waitFor(() => {
@@ -143,7 +190,8 @@ describe("OrgServicesPanel", () => {
         expect.objectContaining({ category: "PLUMBING", active: false })
       );
       expect(replaceCovMock).toHaveBeenCalledWith("org-1", "svc-new", [
-        { locationCode: "Phường Bến Nghé", level: "WARD", active: true },
+        { locationCode: "26734", level: "WARD", active: true },
+        { locationCode: "01", level: "PROVINCE", active: true },
       ]);
       expect(updateMock).toHaveBeenCalledWith(
         "org-1",
@@ -151,5 +199,69 @@ describe("OrgServicesPanel", () => {
         expect.objectContaining({ category: "PLUMBING", active: true })
       );
     });
+    expect(createMock).toHaveBeenCalledBefore(replaceCovMock);
+    expect(replaceCovMock).toHaveBeenCalledBefore(updateMock);
+    expect(requestGateway).toHaveBeenCalledWith(expect.objectContaining({
+      url: "/locations/79/wards",
+      headers: { "x-homecare-scope": "personal" },
+    }));
+  });
+
+  it("clears a paid inspection amount when switching to free and sends zero on creation", async () => {
+    const createMock = vi.mocked(orgOpsHttpApi.createService);
+    createMock.mockResolvedValue(sampleService);
+    renderWithQuery(<OrgServicesPanel organizationId="org-1" initialServices={[]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Thêm dịch vụ" }));
+    fireEvent.change(screen.getByLabelText(/Tên dịch vụ/i), {
+      target: { value: sampleService.name },
+    });
+    fireEvent.change(screen.getByLabelText("Hình thức báo giá"), {
+      target: { value: "QUOTE_REQUIRED" },
+    });
+    expect(screen.getByRole("spinbutton", { name: "Giá tham khảo (VNĐ)" })).toHaveValue(null);
+    const policy = screen.getByLabelText("Chính sách phí khảo sát");
+    const inspectionFee = { name: "Phí khảo sát (VNĐ)" };
+    expect(screen.queryByRole("spinbutton", inspectionFee)).toBeNull();
+    fireEvent.change(policy, { target: { value: "CREDIT_FULL" } });
+    fireEvent.change(screen.getByRole("spinbutton", inspectionFee), { target: { value: "150000" } });
+    fireEvent.change(policy, { target: { value: "NO_FEE" } });
+    expect(screen.queryByRole("spinbutton", inspectionFee)).toBeNull();
+    fireEvent.change(policy, { target: { value: "NON_CREDITABLE" } });
+    expect(screen.getByRole("spinbutton", inspectionFee)).toHaveValue(null);
+    fireEvent.change(policy, { target: { value: "NO_FEE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Tạo dịch vụ" }));
+
+    await waitFor(() => expect(createMock).toHaveBeenCalledWith("org-1", expect.objectContaining({
+      priceType: "QUOTE_REQUIRED",
+      basePrice: 0,
+      inspectionFeePolicy: "NO_FEE",
+      inspectionFee: 0,
+    })));
+  });
+
+  it("loads a saved ward name and deactivates before removing the last area", async () => {
+    const activeService: OrgServiceItem = {
+      ...sampleService,
+      active: true,
+      status: "ACTIVE",
+      coverageAreas: [{ locationCode: "26734", level: "WARD", active: true }],
+    };
+    const updateMock = vi.mocked(orgOpsHttpApi.updateService);
+    const replaceCovMock = vi.mocked(orgOpsHttpApi.replaceServiceCoverage);
+    updateMock.mockResolvedValue(sampleService);
+    replaceCovMock.mockResolvedValue([]);
+    renderWithQuery(<OrgServicesPanel organizationId="org-1" initialServices={[activeService]} />);
+    fireEvent.keyDown(screen.getByRole("button", { name: /Thao tác cho dịch vụ/i }), {
+      key: "Enter",
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Chỉnh sửa dịch vụ" }));
+    const remove = await screen.findByRole("button", { name: "Xóa khu vực Phường Sài Gòn" });
+    fireEvent.change(screen.getByLabelText("Trạng thái hiển thị"), { target: { value: "INACTIVE" } });
+    fireEvent.click(remove);
+    fireEvent.click(screen.getByRole("button", { name: "Lưu cập nhật" }));
+
+    await waitFor(() => expect(replaceCovMock).toHaveBeenCalledWith("org-1", "svc-1", []));
+    expect(updateMock).toHaveBeenCalledWith("org-1", "svc-1", expect.objectContaining({ active: false }));
+    expect(updateMock).toHaveBeenCalledBefore(replaceCovMock);
   });
 });

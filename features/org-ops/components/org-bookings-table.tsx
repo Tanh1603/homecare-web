@@ -1,19 +1,19 @@
 "use client";
 
 import * as React from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { Eye, PackageCheck, Scale, UserCheck, XCircle } from "lucide-react";
+import { Receipt, Eye, PackageCheck, Scale, UserCheck, XCircle } from "lucide-react";
 import { toast } from "sonner";
+import { GatewayApiError } from "@/shared/api/api-envelope";
 import { disputesHttpApi } from "@/features/disputes/api/disputes.http";
 import { OrgDisputeResponseDrawer } from "@/features/disputes/components/org-dispute-response-drawer";
 import { OrgPartsReviewDrawer } from "@/features/warranties/components/org-parts-review-drawer";
-import type { OrgBookingItem, OrgTechnicianItem } from "../api/org-ops.adapter";
+import type { OrgBookingItem } from "../api/org-ops.adapter";
 import {
   orgOpsHttpApi,
   type BookingDetailDto,
 } from "../api/org-ops.http";
-import { useUiStore } from "@/shared/store/ui-store";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { ContextInspector } from "@/shared/ui/context-inspector";
@@ -30,7 +30,9 @@ import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
 import { RowActionsMenu } from "@/shared/ui/row-actions-menu";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { Skeleton } from "@/shared/ui/skeleton";
-import { formatDateTime, formatShortId, formatVnd } from "@/shared/lib/utils";
+import { formatShortId, formatVnd } from "@/shared/lib/utils";
+import { OrgBookingPaymentsDrawer } from "./org-booking-payments-drawer";
+import { getServiceCategoryMeta } from "./org-services-panel";
 
 const TERMINAL_BOOKING_STATUSES = new Set([
   "COMPLETED",
@@ -47,6 +49,106 @@ const SAME_ORG_REASSIGN_STATUSES = new Set([
   "IN_PROGRESS",
 ]);
 
+const PURPOSE_LABELS: Readonly<Record<string, string>> = {
+  DIAGNOSTIC: "Khảo sát",
+  REPAIR: "Sửa chữa",
+  INSTALLATION: "Lắp đặt",
+  REPLACEMENT: "Thay thế",
+  WARRANTY_REWORK: "Xử lý bảo hành",
+};
+
+const ALLOCATION_LABELS: Readonly<Record<string, string>> = {
+  UNALLOCATED: "Chưa phân công",
+  PENDING: "Đang phân công",
+  ALLOCATED: "Đã phân công",
+  RELEASED: "Đã giải phóng lịch làm việc",
+  FAILED: "Phân công chưa thành công",
+};
+
+const WORK_UPDATE_LABELS: Readonly<Record<string, string>> = {
+  ARRIVED: "Đã đến nơi",
+  DIAGNOSED: "Đã khảo sát",
+  STARTED: "Đã bắt đầu",
+  IN_PROGRESS: "Đang thực hiện",
+  NOTE: "Ghi chú",
+  COMPLETED: "Đã hoàn thành",
+};
+
+const EXTRA_COST_LABELS: Readonly<Record<string, string>> = {
+  PENDING: "Chờ duyệt",
+  APPROVED: "Đã duyệt",
+  REJECTED: "Đã từ chối",
+  EXPIRED: "Hết hạn",
+};
+
+export function assignmentUnavailableLabel(reason?: string | null): string | null {
+  if (!reason) return null;
+  const labels: Readonly<Record<string, string>> = {
+    TECHNICIAN_OFFLINE: "Đang ngoại tuyến",
+    SPECIALTY_MISMATCH: "Chưa đúng chuyên môn",
+    TECHNICIAN_SCHEDULE_CONFLICT: "Trùng lịch hẹn khác",
+    NO_AVAILABLE_SCHEDULE: "Không có ca làm việc phù hợp",
+    PROVIDER_NOT_ACTIVE: "Tổ chức chưa hoạt động",
+    SERVICE_NOT_AVAILABLE: "Dịch vụ không khả dụng",
+    NO_ACTIVE_ALLOCATION: "Chưa có phân công hiện tại",
+    SAME_TECHNICIAN: "Đang phụ trách lịch này",
+    INVALID_APPOINTMENT: "Khung giờ hẹn không hợp lệ",
+  };
+  return labels[reason] ?? "Chưa sẵn sàng cho lịch hẹn này";
+}
+
+export function formatBookingServiceName(name: string) {
+  const category = /^([A-Z][A-Z0-9_]*)\s*\(([A-Z_]+)\)$/.exec(name);
+  if (!category) return getServiceCategoryMeta(name)?.label ?? name;
+  return getServiceCategoryMeta(category[1])?.label ?? PURPOSE_LABELS[category[2]] ?? "Dịch vụ";
+}
+
+const bookingTime = new Intl.DateTimeFormat("vi-VN", {
+  dateStyle: "short",
+  timeStyle: "short",
+  timeZone: "Asia/Ho_Chi_Minh",
+});
+
+function formatBookingTime(value?: string | null, end?: string | null) {
+  const timestamp = value ? Date.parse(value) : NaN;
+  if (!Number.isFinite(timestamp)) return "Chưa xác nhận";
+  const endTimestamp = end ? Date.parse(end) : NaN;
+  return endTimestamp > timestamp
+    ? bookingTime.formatRange(timestamp, endTimestamp)
+    : bookingTime.format(timestamp);
+}
+
+export function bookingAssignmentAction(booking?: {
+  status: string;
+  allocationStatus?: string;
+  assignedTechnicianId?: string | null;
+  version?: number;
+}) {
+  if (!booking || !Number.isInteger(booking.version)) return null;
+  if (booking.status === "REQUESTED" && booking.allocationStatus === "UNALLOCATED" &&
+      !booking.assignedTechnicianId) return "assign";
+  if (booking.status === "ASSIGNED" && booking.allocationStatus === "ALLOCATED" &&
+      booking.assignedTechnicianId) return "replace";
+  if (SAME_ORG_REASSIGN_STATUSES.has(booking.status) &&
+      booking.allocationStatus && booking.allocationStatus !== "PENDING") return "reassign";
+  return null;
+}
+
+function assignmentErrorMessage(error: unknown) {
+  if (!(error instanceof GatewayApiError)) return "Không thể phân công kỹ thuật viên.";
+  if (error.message.includes("no available schedule window")) {
+    return "Kỹ thuật viên không đáp ứng thời gian hẹn hoặc chuyên môn. Hãy chọn người khác.";
+  }
+  if (error.errorCode === "TECHNICIAN_NOT_FOUND") {
+    return "Không tìm thấy kỹ thuật viên trong tổ chức. Hãy chọn lại.";
+  }
+  if (error.status === 403) return "Bạn không có quyền phân công lịch hẹn này.";
+  if ([409, 412, 428].includes(error.status)) {
+    return "Không thể phân công lúc này. Hãy kiểm tra trạng thái lịch hẹn và thử lại.";
+  }
+  return "Không thể phân công kỹ thuật viên.";
+}
+
 export function OrgBookingsTable({
   organizationId,
   initialBookings,
@@ -55,11 +157,10 @@ export function OrgBookingsTable({
   initialBookings: OrgBookingItem[];
 }) {
   const router = useRouter();
-  const statusFilter = useUiStore((s) => s.orgBookingsStatusFilter);
-  const setStatusFilter = useUiStore((s) => s.setOrgBookingsStatusFilter);
 
   const [bookings, setBookings] =
     React.useState<OrgBookingItem[]>(initialBookings);
+  const [paymentBookingId, setPaymentBookingId] = React.useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = React.useState<OrgBookingItem | null>(
     null
   );
@@ -67,7 +168,6 @@ export function OrgBookingsTable({
 
   const [assignTarget, setAssignTarget] =
     React.useState<OrgBookingItem | null>(null);
-  const [technicians, setTechnicians] = React.useState<OrgTechnicianItem[]>([]);
   const [selectedTechId, setSelectedTechId] = React.useState("");
   const [assignReason, setAssignReason] = React.useState("");
 
@@ -80,17 +180,28 @@ export function OrgBookingsTable({
     null
   );
 
-  const loadTechsMutation = useMutation({
-    mutationFn: () => orgOpsHttpApi.listActiveTechnicians(organizationId),
-    onError: (err) => {
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : "Không thể tải danh sách kỹ thuật viên"
-      );
-      setTechnicians([]);
+  const assignmentQuery = useQuery({
+    queryKey: ["org-booking-assignment", organizationId, assignTarget?.id],
+    enabled: Boolean(assignTarget),
+    staleTime: 0,
+    refetchOnMount: "always",
+    queryFn: async () => {
+      const bookingId = assignTarget?.id;
+      if (!bookingId) throw new Error("Vui lòng chọn lịch hẹn");
+      const [booking, candidates] = await Promise.all([
+        orgOpsHttpApi.getBooking(organizationId, bookingId),
+        orgOpsHttpApi.listAssignmentCandidates(organizationId, bookingId),
+      ]);
+      return { booking, candidates };
     },
   });
+  const assignmentBooking = assignmentQuery.data?.booking;
+  const assignmentAction = bookingAssignmentAction(assignmentBooking);
+  const candidates = (assignmentQuery.data?.candidates ?? []).filter(
+    (c) => c.technicianId !== assignmentBooking?.assignedTechnicianId
+  );
+  const eligibleCandidates = candidates.filter((c) => !c.unavailableReason);
+  const unavailableCandidates = candidates.filter((c) => Boolean(c.unavailableReason));
 
   const assignMutation = useMutation({
     mutationFn: ({
@@ -98,7 +209,7 @@ export function OrgBookingsTable({
       technicianId,
       note,
     }: {
-      target: OrgBookingItem;
+      target: BookingDetailDto;
       technicianId: string;
       note: string;
     }) =>
@@ -122,57 +233,29 @@ export function OrgBookingsTable({
             ? {
                 ...b,
                 status: updated.status,
-                technicianId: updated.assignedTechnicianId ?? vars.technicianId,
-                technicianName: updated.assignedTechnicianName ?? b.technicianName,
+                allocationStatus: "allocationStatus" in updated && typeof updated.allocationStatus === "string"
+                  ? updated.allocationStatus
+                  : b.allocationStatus,
+                technicianId: updated.assignedTechnicianId ?? null,
+                technicianName: updated.assignedTechnicianName ??
+                  eligibleCandidates.find((c) => c.technicianId === updated.assignedTechnicianId)?.fullName ??
+                  null,
                 version: updated.version ?? b.version,
               }
             : b
         )
       );
       toast.success(
-        vars.target.status === "ASSIGNED"
+        vars.target.status !== "REQUESTED"
           ? "Đã đổi kỹ thuật viên"
           : "Đã điều phối kỹ thuật viên"
       );
       setAssignTarget(null);
       router.refresh();
     },
-    onError: async (err, vars) => {
-      toast.error(
-        err instanceof Error ? err.message : "Không thể điều phối kỹ thuật viên"
-      );
-      try {
-        const latest = await orgOpsHttpApi.getBooking(
-          organizationId,
-          vars.target.id
-        );
-        setAssignTarget((prev) =>
-          prev && prev.id === latest.id
-            ? {
-                ...prev,
-                status: latest.status,
-                technicianId: latest.assignedTechnicianId ?? prev.technicianId,
-                technicianName: latest.assignedTechnicianName ?? null,
-                version: latest.version ?? prev.version,
-              }
-            : prev
-        );
-        setBookings((prev) =>
-          prev.map((b) =>
-            b.id === latest.id
-              ? {
-                  ...b,
-                  status: latest.status,
-                  technicianId: latest.assignedTechnicianId ?? b.technicianId,
-                  technicianName: latest.assignedTechnicianName ?? null,
-                  version: latest.version ?? b.version,
-                }
-              : b
-          )
-        );
-      } catch {
-        // Ignore refresh error; user already saw the assign failure toast.
-      }
+    onError: async (err) => {
+      toast.error(assignmentErrorMessage(err));
+      await assignmentQuery.refetch();
     },
   });
 
@@ -184,7 +267,7 @@ export function OrgBookingsTable({
     },
     onError: (err) => {
       toast.error(
-        err instanceof Error ? err.message : "Không thể tải chi tiết booking"
+        err instanceof Error ? err.message : "Không thể tải chi tiết lịch hẹn"
       );
     },
   });
@@ -220,7 +303,7 @@ export function OrgBookingsTable({
     : cancelMutation.isPending
       ? cancelMutation.variables?.target.id ?? null
       : null;
-  const loadingTechs = loadTechsMutation.isPending;
+  const loadingTechs = assignmentQuery.isFetching;
   const loadingDetail = detailMutation.isPending;
 
   const openAssignDialog = React.useCallback(
@@ -228,24 +311,20 @@ export function OrgBookingsTable({
       setAssignTarget(b);
       setSelectedTechId("");
       setAssignReason("");
-      loadTechsMutation.mutate(undefined, {
-        onSuccess: (list) => {
-          const filtered = list.filter(
-            (t) => t.status === "ACTIVE" && t.id !== b.technicianId
-          );
-          setTechnicians(filtered);
-          if (filtered.length > 0) setSelectedTechId(filtered[0].id);
-        },
-      });
     },
-    [loadTechsMutation]
+    []
+  );
+
+  const canSubmitAssignment = Boolean(
+    assignmentAction && !loadingTechs && !assignmentQuery.isError &&
+    !assignMutation.isPending && eligibleCandidates.some((c) => c.technicianId === selectedTechId)
   );
 
   function handleAssignConfirm(e: React.FormEvent) {
     e.preventDefault();
-    if (!assignTarget || !selectedTechId) return;
+    if (!assignmentBooking || !canSubmitAssignment) return;
     assignMutation.mutate({
-      target: assignTarget,
+      target: assignmentBooking,
       technicianId: selectedTechId,
       note: assignReason,
     });
@@ -258,13 +337,16 @@ export function OrgBookingsTable({
         requesterProfileId: "",
         requesterName: b.customerName,
         serviceName: b.serviceName,
+        purpose: b.purpose,
         assignedTechnicianName: b.technicianName,
+        assignedTechnicianId: b.technicianId,
         address: b.address ?? "",
         addressSnapshot: b.addressSnapshot ?? null,
         status: b.status,
-        allocationStatus: "",
+        allocationStatus: b.allocationStatus ?? "",
         quotedPrice: b.totalAmount,
         preferredStart: b.scheduledAt,
+        preferredEnd: b.scheduledEnd,
         createdAt: b.createdAt,
         workUpdates: [],
       });
@@ -278,14 +360,6 @@ export function OrgBookingsTable({
     if (!cancelTarget) return;
     cancelMutation.mutate({ target: cancelTarget, reason });
   }
-
-  const visibleBookings = React.useMemo(
-    () =>
-      statusFilter === "ALL"
-        ? bookings
-        : bookings.filter((b) => b.status === statusFilter),
-    [bookings, statusFilter]
-  );
 
   const columns = React.useMemo<DataTableColumn<OrgBookingItem>[]>(
     () => [
@@ -308,18 +382,19 @@ export function OrgBookingsTable({
       {
         accessorKey: "serviceName",
         header: "Dịch vụ",
+        cell: ({ row }) => formatBookingServiceName(row.original.serviceName),
       },
       {
         accessorKey: "purpose",
-        header: "Luồng",
+        header: "Loại lịch hẹn",
         cell: ({ row }) => {
           const b = row.original;
           return (
             <div className="flex flex-col items-start gap-1">
               <Badge variant={b.purpose === "INSTALLATION" ? "warning" : "secondary"}>
-                {b.purpose === "INSTALLATION" ? "Lắp đặt" : "Dịch vụ"}
+                {PURPOSE_LABELS[b.purpose ?? ""] ?? "Dịch vụ"}
               </Badge>
-              {b.purpose === "INSTALLATION" ? (
+              {b.purpose === "INSTALLATION" && b.productReady !== undefined ? (
                 <span className="text-xs text-muted-foreground">
                   {b.productReady ? "Sản phẩm đã giao" : "Chờ giao sản phẩm"}
                 </span>
@@ -332,7 +407,9 @@ export function OrgBookingsTable({
         accessorKey: "technicianName",
         header: "Kỹ thuật viên",
         cell: ({ row }) => (
-          <span>{row.original.technicianName ?? "Chưa phân công"}</span>
+          <span>{row.original.technicianName ??
+            ALLOCATION_LABELS[row.original.allocationStatus ?? ""] ??
+            "Chưa có thông tin"}</span>
         ),
       },
       {
@@ -342,12 +419,7 @@ export function OrgBookingsTable({
           const b = row.original;
           return (
             <div className="text-xs text-muted-foreground">
-              <p>{formatDateTime(b.scheduledAt)}</p>
-              {b.createdAt ? (
-                <p className="text-[11px] opacity-75">
-                  Tạo: {formatDateTime(b.createdAt)}
-                </p>
-              ) : null}
+              <p>{formatBookingTime(b.scheduledAt, b.scheduledEnd)}</p>
             </div>
           );
         },
@@ -369,10 +441,10 @@ export function OrgBookingsTable({
         header: () => <div className="text-right">Thao tác</div>,
         cell: ({ row }) => {
           const b = row.original;
-          const canAssign =
-            b.status === "REQUESTED" ||
-            b.status === "ASSIGNED" ||
-            SAME_ORG_REASSIGN_STATUSES.has(b.status);
+          const canAssign = Boolean(bookingAssignmentAction({
+            ...b,
+            assignedTechnicianId: b.technicianId,
+          }));
           const canRespondDispute =
             b.status === "DISPUTED" || b.status === "ACCEPTED";
           const canReviewParts =
@@ -392,6 +464,12 @@ export function OrgBookingsTable({
                         label: "Xem chi tiết",
                         icon: Eye,
                         onSelect: () => openDetail(b),
+                      },
+                      {
+                        id: "payment",
+                        label: "Thanh toán trực tiếp",
+                        icon: Receipt,
+                        onSelect: () => setPaymentBookingId(b.id),
                       },
                       {
                         id: "assign",
@@ -448,33 +526,14 @@ export function OrgBookingsTable({
 
   return (
     <>
+      {paymentBookingId && <OrgBookingPaymentsDrawer key={paymentBookingId} organizationId={organizationId}
+        bookingId={paymentBookingId} onClose={() => setPaymentBookingId(null)} />}
       <DataTable
         hideSearch
         serverSide
-        data={visibleBookings}
+        data={bookings}
         columns={columns}
         emptyMessage="Không có lịch hẹn phù hợp với trạng thái đã chọn."
-        toolbarSlot={
-          <div className="w-56">
-            <NativeSelect
-              aria-label="Lọc trạng thái lịch hẹn"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="text-xs font-medium"
-            >
-              <NativeSelectOption value="ALL">Tất cả trạng thái</NativeSelectOption>
-              <NativeSelectOption value="REQUESTED">Chờ điều phối</NativeSelectOption>
-              <NativeSelectOption value="ASSIGNED">Đã điều phối</NativeSelectOption>
-              <NativeSelectOption value="IN_PROGRESS">Đang thực hiện</NativeSelectOption>
-              <NativeSelectOption value="WAITING_FOR_PARTS">Chờ linh kiện</NativeSelectOption>
-              <NativeSelectOption value="COMPLETED_PENDING_ACCEPTANCE">Chờ nghiệm thu</NativeSelectOption>
-              <NativeSelectOption value="REVISION_REQUESTED">Yêu cầu làm lại</NativeSelectOption>
-              <NativeSelectOption value="DISPUTED">Tranh chấp</NativeSelectOption>
-              <NativeSelectOption value="ACCEPTED">Đã nghiệm thu</NativeSelectOption>
-              <NativeSelectOption value="CANCELLED">Đã hủy</NativeSelectOption>
-            </NativeSelect>
-          </div>
-        }
       />
 
       <OrgDisputeResponseDrawer
@@ -512,13 +571,38 @@ export function OrgBookingsTable({
             <p className="text-sm text-muted-foreground">
               Lịch hẹn{" "}
               <strong className="text-foreground">
-                {assignTarget?.serviceName}
+                {assignTarget && formatBookingServiceName(assignTarget.serviceName)}
               </strong>{" "}
               — Hiện tại:{" "}
               <strong className="text-foreground">
-                {assignTarget?.technicianName ?? "Chưa phân công"}
+                {assignmentBooking
+                  ? assignmentBooking.assignedTechnicianName ?? "Chưa phân công"
+                  : assignTarget?.technicianName ?? "Chưa phân công"}
               </strong>
             </p>
+            {assignmentBooking && (
+              <dl className="grid gap-2 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-muted-foreground">Loại lịch</dt>
+                  <dd>{PURPOSE_LABELS[assignmentBooking.purpose ?? ""] ?? "Dịch vụ"}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Chuyên môn yêu cầu</dt>
+                  <dd>
+                    {getServiceCategoryMeta(assignmentBooking.deviceType ?? "")?.label ??
+                      (assignmentBooking.deviceType || "Theo dịch vụ")}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Lịch hẹn</dt>
+                  <dd>{formatBookingTime(assignmentBooking.preferredStart, assignmentBooking.preferredEnd)}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Phân công</dt>
+                  <dd>{ALLOCATION_LABELS[assignmentBooking.allocationStatus] ?? "Đang xác minh"}</dd>
+                </div>
+              </dl>
+            )}
             <div className="space-y-1.5">
               <Label htmlFor="assign-tech-select">Chọn kỹ thuật viên</Label>
               {loadingTechs ? (
@@ -529,23 +613,64 @@ export function OrgBookingsTable({
                 >
                   <Skeleton className="h-10 w-full" />
                 </div>
-              ) : technicians.length === 0 ? (
+              ) : assignmentQuery.isError ? (
+                <div className="space-y-2">
+                  <p className="text-sm text-destructive">Không tải được thông tin điều phối.</p>
+                  <Button type="button" variant="outline" onClick={() => assignmentQuery.refetch()}>
+                    Thử lại
+                  </Button>
+                </div>
+              ) : !assignmentAction ? (
+                <p className="text-sm text-muted-foreground">
+                  Lịch hẹn hiện chưa thể điều phối. Nếu đang phân công, hãy thử lại sau.
+                </p>
+              ) : candidates.length === 0 ? (
                 <p className="text-xs text-destructive">
-                  Không có kỹ thuật viên khả dụng khác.
+                  Không có kỹ thuật viên nào khác đang hoạt động.
                 </p>
               ) : (
-                <NativeSelect
-                  id="assign-tech-select"
-                  value={selectedTechId}
-                  onChange={(e) => setSelectedTechId(e.target.value)}
-                  required
-                >
-                  {technicians.map((t) => (
-                    <NativeSelectOption key={t.id} value={t.id}>
-                      {t.fullName} ({t.specialty})
+                <>
+                  <NativeSelect
+                    id="assign-tech-select"
+                    value={selectedTechId}
+                    onChange={(e) => setSelectedTechId(e.target.value)}
+                    required
+                  >
+                    <NativeSelectOption value="" disabled>
+                      {eligibleCandidates.length > 0
+                        ? "Chọn kỹ thuật viên khả dụng"
+                        : "Chưa có kỹ thuật viên khả dụng"}
                     </NativeSelectOption>
-                  ))}
-                </NativeSelect>
+                    {eligibleCandidates.map((c) => (
+                      <NativeSelectOption key={c.technicianId} value={c.technicianId}>
+                        {c.fullName}
+                        {c.specialties.length > 0
+                          ? ` (${c.specialties.map((s) => getServiceCategoryMeta(s)?.label ?? s).join(", ")})`
+                          : ""}
+                      </NativeSelectOption>
+                    ))}
+                    {unavailableCandidates.map((c) => (
+                      <NativeSelectOption key={c.technicianId} value={c.technicianId} disabled>
+                        {c.fullName} — {assignmentUnavailableLabel(c.unavailableReason)}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                  {eligibleCandidates.length === 0 && (
+                    <p className="text-xs text-destructive">
+                      Chưa có kỹ thuật viên khả dụng cho khung giờ và chuyên môn này.
+                    </p>
+                  )}
+                  {unavailableCandidates.length > 0 && (
+                    <ul className="space-y-1 rounded-md border border-border/70 bg-muted/30 p-2 text-xs text-muted-foreground">
+                      {unavailableCandidates.map((c) => (
+                        <li key={c.technicianId} className="flex justify-between gap-2">
+                          <span>{c.fullName}</span>
+                          <span className="text-right">{assignmentUnavailableLabel(c.unavailableReason)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
               )}
             </div>
             <div className="space-y-1.5">
@@ -554,7 +679,6 @@ export function OrgBookingsTable({
                 id="assign-reason"
                 value={assignReason}
                 onChange={(e) => setAssignReason(e.target.value)}
-                placeholder="VD: Thợ cũ bận đột xuất..."
               />
             </div>
             <div className="flex justify-end gap-2">
@@ -567,7 +691,7 @@ export function OrgBookingsTable({
               </Button>
               <Button
                 type="submit"
-                disabled={Boolean(busyId) || !selectedTechId}
+                disabled={!canSubmitAssignment}
               >
                 {busyId ? "Đang xử lý..." : "Xác nhận"}
               </Button>
@@ -580,7 +704,7 @@ export function OrgBookingsTable({
         open={Boolean(detailTarget)}
         onClose={() => setDetailTarget(null)}
         title={`Chi tiết lịch hẹn #${formatShortId(detailTarget?.id ?? "")}`}
-        subtitle={detailTarget?.serviceName}
+        subtitle={detailTarget ? formatBookingServiceName(detailTarget.serviceName) : undefined}
         className="max-w-lg"
       >
         {detailTarget ? (
@@ -589,8 +713,7 @@ export function OrgBookingsTable({
               <div>
                 <span className="text-xs text-muted-foreground">Khách hàng</span>
                 <p className="font-medium">
-                  {detailTarget.requesterName ||
-                    detailTarget.requesterProfileId}
+                  {detailTarget.requesterName || "Chưa có tên khách hàng"}
                 </p>
               </div>
               <div>
@@ -644,7 +767,7 @@ export function OrgBookingsTable({
                     Lịch hẹn mong muốn
                   </span>
                   <p className="font-medium">
-                    {formatDateTime(detailTarget.preferredStart)}
+                    {formatBookingTime(detailTarget.preferredStart, detailTarget.preferredEnd)}
                   </p>
                 </div>
               ) : null}
@@ -654,7 +777,7 @@ export function OrgBookingsTable({
                     Ngày tạo
                   </span>
                   <p className="font-medium">
-                    {formatDateTime(detailTarget.createdAt)}
+                    {formatBookingTime(detailTarget.createdAt)}
                   </p>
                 </div>
               ) : null}
@@ -701,16 +824,15 @@ export function OrgBookingsTable({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <Badge variant="outline">{wu.kind}</Badge>
+                          <Badge variant="outline">{WORK_UPDATE_LABELS[wu.kind] ?? "Cập nhật công việc"}</Badge>
                           {wu.extraCost && wu.extraCost > 0 ? (
                             <Badge variant="warning">
-                              Phát sinh: {formatVnd(wu.extraCost)} (
-                              {wu.extraCostStatus ?? "PENDING"})
+                              {formatVnd(wu.extraCost)} · {EXTRA_COST_LABELS[wu.extraCostStatus ?? "PENDING"] ?? "Phát sinh"}
                             </Badge>
                           ) : null}
                         </div>
                         <span className="text-xs text-muted-foreground">
-                          {formatDateTime(wu.createdAt)}
+                          {formatBookingTime(wu.createdAt)}
                         </span>
                       </div>
                       {wu.note ? (
@@ -763,7 +885,7 @@ export function OrgBookingsTable({
             <p className="text-sm text-muted-foreground">
               Hủy lịch hẹn{" "}
               <span className="font-medium text-foreground">
-                {cancelTarget?.serviceName}
+                {cancelTarget && formatBookingServiceName(cancelTarget.serviceName)}
               </span>{" "}
               của{" "}
               <span className="font-medium text-foreground">

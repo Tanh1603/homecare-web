@@ -32,6 +32,7 @@ function isImageMedia(contentType?: string, nameOrKey?: string): boolean {
 export function EvidenceDocumentsList({
   value,
   organizationId,
+  localUrls,
   emptyText = "Chưa có tài liệu chứng minh pháp lý nào được tải lên.",
   onRemove,
   removingKey,
@@ -39,6 +40,7 @@ export function EvidenceDocumentsList({
 }: {
   value?: string | null;
   organizationId?: string;
+  localUrls?: ReadonlyMap<string, string>;
   emptyText?: string;
   onRemove?: (objectKey: string) => void;
   removingKey?: string | null;
@@ -54,6 +56,7 @@ export function EvidenceDocumentsList({
       (it) =>
         isImageMedia(it.contentType, it.fileName || it.objectKey) &&
         !/^https?:\/\//i.test(it.objectKey) &&
+        !localUrls?.has(it.objectKey) &&
         !signedUrls[it.objectKey]
     );
     if (imageItems.length === 0) return;
@@ -86,7 +89,7 @@ export function EvidenceDocumentsList({
     return () => {
       cancelled = true;
     };
-  }, [items, organizationId, signedUrls]);
+  }, [items, organizationId, localUrls, signedUrls]);
 
   async function handleOpenSigned(objectKey: string) {
     if (!organizationId) return;
@@ -142,10 +145,10 @@ export function EvidenceDocumentsList({
           ] ??
           QUALIFICATION_TYPE_LABELS[item.documentType] ??
           item.documentType;
-        const isUrl = /^https?:\/\//i.test(item.objectKey);
-        const previewSrc = isUrl
-          ? item.objectKey
-          : signedUrls[item.objectKey];
+        const viewUrl = localUrls?.get(item.objectKey) ?? (
+          /^https?:\/\//i.test(item.objectKey) ? item.objectKey : undefined
+        );
+        const previewSrc = viewUrl ?? signedUrls[item.objectKey];
         const showThumb =
           Boolean(previewSrc) &&
           isImageMedia(item.contentType, item.fileName || item.objectKey);
@@ -174,21 +177,23 @@ export function EvidenceDocumentsList({
               )}
             </AttachmentMedia>
             <AttachmentContent>
-              <AttachmentTitle>{item.fileName}</AttachmentTitle>
+              <AttachmentTitle className="whitespace-normal break-words">
+                {item.fileName}
+              </AttachmentTitle>
               <AttachmentDescription>
                 {item.contentType ?? "Tệp đính kèm"}
               </AttachmentDescription>
             </AttachmentContent>
-            <AttachmentActions>
+            <AttachmentActions className="max-w-full flex-wrap">
               {typeLabel ? (
-                <Badge variant="outline" className="text-[11px]">
+                <Badge variant="outline" className="min-w-0 whitespace-normal break-words text-[11px]">
                   {typeLabel}
                 </Badge>
               ) : null}
-              {isUrl ? (
+              {viewUrl ? (
                 <AttachmentAction asChild size="sm" variant="ghost">
                   <a
-                    href={item.objectKey}
+                    href={viewUrl}
                     target="_blank"
                     rel="noreferrer"
                     aria-label={`Xem ${item.fileName}`}

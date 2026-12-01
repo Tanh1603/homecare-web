@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 
 function renderWithQuery(ui: React.ReactElement) {
   const client = new QueryClient({
@@ -32,6 +33,7 @@ describe("Organization evidence presign upload & resubmit", () => {
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
   });
 
   it("requires identityEvidenceRefs in registerOrganizationSchema", () => {
@@ -103,7 +105,72 @@ describe("Organization evidence presign upload & resubmit", () => {
     expect(onChange.mock.calls[0][0]).toContain("organizations/u1/gpkd.pdf");
   });
 
+  it("shows each newly uploaded document in its own row with a local view link", async () => {
+    const files = Array.from({ length: 6 }, (_, index) =>
+      new File(["pdf-bytes"], `document-${index + 1}.pdf`, {
+        type: "application/pdf",
+      })
+    );
+    const createObjectURL = vi.fn((file: File) => `blob:http://localhost/${file.name}`);
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", class extends URL {
+      static createObjectURL = createObjectURL;
+      static revokeObjectURL = revokeObjectURL;
+    });
+    vi.spyOn(organizationsApi, "uploadEvidenceFile").mockImplementation(async (file) => ({
+      documentType: "COMPANY",
+      fileName: file.name,
+      objectKey: `organizations/u1/${file.name}`,
+      bucket: "organization-evidence",
+      contentType: file.type,
+    }));
+    const onChange = vi.fn();
+    function TestUploader() {
+      const [value, setValue] = useState("");
+      return (
+        <OrgEvidenceUploader
+          legalEntityType="COMPANY"
+          value={value}
+          onChange={(next) => {
+            onChange(next);
+            setValue(next);
+          }}
+        />
+      );
+    }
+    const { unmount } = render(<TestUploader />);
+
+    fireEvent.change(screen.getByLabelText("Chọn tài liệu chứng minh pháp lý"), {
+      target: { files },
+    });
+
+    const list = await screen.findByRole("list");
+    expect(list).toHaveClass("flex-col");
+    expect(screen.getAllByRole("listitem")).toHaveLength(files.length);
+    for (const file of files) {
+      expect(screen.getByRole("link", { name: `Xem ${file.name}` })).toHaveAttribute(
+        "href",
+        `blob:http://localhost/${file.name}`
+      );
+    }
+    expect(onChange.mock.lastCall?.[0]).not.toContain("blob:");
+
+    fireEvent.click(screen.getByRole("button", { name: `Xóa tệp ${files[0].name}` }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(files.length - 1);
+    expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith(`blob:http://localhost/${files[0].name}`);
+
+    unmount();
+    expect(revokeObjectURL).toHaveBeenCalledTimes(files.length);
+  });
+
   it("submits updated organization & evidence via OrgResubmitForm", async () => {
+    const signedUrl = "https://storage.example.test/gpkd-moi.pdf?signature=123";
+    const fetchEvidence = vi.fn().mockResolvedValue({
+      json: async () => ({ success: true, data: { signedUrl } }),
+    });
+    const openFile = vi.fn();
+    vi.stubGlobal("fetch", fetchEvidence);
+    vi.stubGlobal("open", openFile);
     const resubmitSpy = vi
       .spyOn(organizationsApi, "resubmit")
       .mockResolvedValue({
@@ -150,7 +217,14 @@ describe("Organization evidence presign upload & resubmit", () => {
       />
     );
 
-    expect(screen.getByText("gpkd-moi.pdf")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Xem gpkd-moi.pdf" }));
+    expect(fetchEvidence).toHaveBeenCalledWith(
+      "/api/gateway/organizations/org-1/evidence/signed-url?objectKey=organizations%2Fu1%2Fgpkd-moi.pdf",
+      { headers: { "x-homecare-scope": "personal" } }
+    );
+    await waitFor(() => {
+      expect(openFile).toHaveBeenCalledWith(signedUrl, "_blank", "noopener,noreferrer");
+    });
 
     fireEvent.change(screen.getByLabelText(/Tên tổ chức/i), {
       target: { value: "Dien Lanh Pro Updated" },

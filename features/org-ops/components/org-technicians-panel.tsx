@@ -24,6 +24,8 @@ import { Button } from "@/shared/ui/button";
 import { ContextInspector } from "@/shared/ui/context-inspector";
 import { DataTable, type DataTableColumn } from "@/shared/ui/data-table";
 import { FormDrawer, FormField, FormSection } from "@/shared/ui/form-drawer";
+import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@/shared/ui/combobox";
+import { V01_SERVICE_CATEGORIES } from "./org-services-panel";
 import { Input } from "@/shared/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
 import { RowActionsMenu } from "@/shared/ui/row-actions-menu";
@@ -40,6 +42,16 @@ function todayLocalDate(): string {
 
 function currentEpochMs(): number {
   return Date.now();
+}
+
+const specialtyOptions: readonly { code: string; label: string }[] = V01_SERVICE_CATEGORIES;
+
+function specialtyLabel(code: string): string {
+  const category = specialtyOptions.find((option) => option.code === code);
+  if (category) return category.label;
+  if (["AC", "AIR_CONDITIONER", "ĐIỆN LẠNH"].includes(code.toUpperCase())) return "Điện lạnh";
+  if (["ALL", "ĐA NĂNG"].includes(code.toUpperCase())) return "Kỹ thuật đa năng";
+  return /^[A-Z0-9_]+$/.test(code) ? "Chuyên môn cũ" : code;
 }
 
 export function OrgTechniciansPanel({
@@ -60,7 +72,7 @@ export function OrgTechniciansPanel({
   const [provisioned, setProvisioned] =
     React.useState<ProvisionedAccountInfo | null>(null);
   const [fullName, setFullName] = React.useState("");
-  const [specialtiesText, setSpecialtiesText] = React.useState("Điện lạnh");
+  const [selectedSpecialties, setSelectedSpecialties] = React.useState<string[]>([]);
   const [experienceYears, setExperienceYears] = React.useState("2");
   const [status, setStatus] = React.useState<"ACTIVE" | "INACTIVE">("ACTIVE");
   const [initialSnapshot, setInitialSnapshot] = React.useState("");
@@ -81,7 +93,7 @@ export function OrgTechniciansPanel({
   const currentSnapshot = JSON.stringify({
     provisionedId: provisioned?.userId ?? null,
     fullName,
-    specialtiesText,
+    selectedSpecialties,
     experienceYears,
     status,
   });
@@ -126,9 +138,10 @@ export function OrgTechniciansPanel({
               ? {
                   ...t,
                   ...res.updated,
+                  specialties: res.updated.specialties ?? res.specialties,
                   specialty:
-                    res.updated.specialties?.join(", ") ||
-                    res.specialties.join(", ") ||
+                    res.updated.specialties?.map(specialtyLabel).join(", ") ||
+                    res.specialties.map(specialtyLabel).join(", ") ||
                     t.specialty,
                 }
               : t
@@ -140,8 +153,9 @@ export function OrgTechniciansPanel({
           {
             ...res.created,
             phone: res.created.profileId,
+            specialties: res.created.specialties ?? res.specialties,
             specialty:
-              res.created.specialties?.join(", ") || res.specialties.join(", "),
+              res.created.specialties?.map(specialtyLabel).join(", ") || res.specialties.map(specialtyLabel).join(", "),
             rating: 0,
           },
           ...prev,
@@ -249,14 +263,14 @@ export function OrgTechniciansPanel({
     setEditTarget(null);
     setProvisioned(null);
     setFullName("");
-    setSpecialtiesText("Điện lạnh");
+    setSelectedSpecialties([]);
     setExperienceYears("2");
     setStatus("ACTIVE");
     setInitialSnapshot(
       JSON.stringify({
         provisionedId: null,
         fullName: "",
-        specialtiesText: "Điện lạnh",
+        selectedSpecialties: [],
         experienceYears: "2",
         status: "ACTIVE",
       })
@@ -265,20 +279,20 @@ export function OrgTechniciansPanel({
   }
 
   const openEdit = React.useCallback((t: OrgTechnicianItem) => {
-    const spec = t.specialties.join(", ") || "Điện lạnh";
+    const spec = t.specialties;
     const exp = String(t.experienceYears ?? 0);
     const st = t.status === "INACTIVE" ? "INACTIVE" : "ACTIVE";
     setEditTarget(t);
     setProvisioned(null);
     setFullName(t.fullName);
-    setSpecialtiesText(spec);
+    setSelectedSpecialties(spec);
     setExperienceYears(exp);
     setStatus(st);
     setInitialSnapshot(
       JSON.stringify({
         provisionedId: null,
         fullName: t.fullName,
-        specialtiesText: spec,
+        selectedSpecialties: spec,
         experienceYears: exp,
         status: st,
       })
@@ -288,10 +302,10 @@ export function OrgTechniciansPanel({
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    const specialties = specialtiesText
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
+    if (selectedSpecialties.length === 0) {
+      toast.error("Vui lòng chọn chuyên môn");
+      return;
+    }
     if (!editTarget && !provisioned) {
       toast.error("Vui lòng tạo & xác thực tài khoản ở Bước 1 trước");
       return;
@@ -300,7 +314,7 @@ export function OrgTechniciansPanel({
       editTarget,
       provisionedUserId: provisioned?.userId,
       fullName: fullName.trim(),
-      specialties: specialties.length > 0 ? specialties : ["Đa năng"],
+      specialties: selectedSpecialties,
       experienceYears: Math.max(0, Number(experienceYears) || 0),
       status,
     });
@@ -355,6 +369,7 @@ export function OrgTechniciansPanel({
       {
         accessorKey: "specialty",
         header: "Chuyên môn",
+        cell: ({ row }) => row.original.specialties.map(specialtyLabel).join(", ") || "Chưa chọn",
       },
       {
         accessorKey: "experienceYears",
@@ -508,14 +523,38 @@ export function OrgTechniciansPanel({
                 label="Chuyên môn"
                 htmlFor="tech-spec"
                 required
-                hint="Phân cách nhiều chuyên môn bằng dấu phẩy (VD: Điện lạnh, Máy giặt)."
               >
-                <Input
-                  id="tech-spec"
-                  value={specialtiesText}
-                  onChange={(e) => setSpecialtiesText(e.target.value)}
-                  required
-                />
+                <Combobox<(typeof specialtyOptions)[number]>
+                  items={specialtyOptions.filter(({ code }) => !selectedSpecialties.includes(code))}
+                  itemToStringLabel={(option) => option.label}
+                  value={null}
+                  onValueChange={(option) => {
+                    if (option) setSelectedSpecialties((current) => [...current, option.code]);
+                  }}
+                >
+                  <ComboboxInput id="tech-spec" placeholder="Tìm và chọn chuyên môn" />
+                  <ComboboxContent>
+                    <ComboboxEmpty>Không tìm thấy chuyên môn</ComboboxEmpty>
+                    <ComboboxList>
+                      {(option: (typeof specialtyOptions)[number]) => (
+                        <ComboboxItem key={option.code} value={option}>{option.label}</ComboboxItem>
+                      )}
+                    </ComboboxList>
+                  </ComboboxContent>
+                </Combobox>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {selectedSpecialties.map((code) => (
+                    <button
+                      key={code}
+                      type="button"
+                      className="rounded-md border px-2 py-1 text-sm hover:bg-muted"
+                      aria-label={`Bỏ ${specialtyLabel(code)}`}
+                      onClick={() => setSelectedSpecialties((current) => current.filter((item) => item !== code))}
+                    >
+                      {specialtyLabel(code)} ×
+                    </button>
+                  ))}
+                </div>
               </FormField>
               <div className="grid gap-3 sm:grid-cols-2">
                 <FormField

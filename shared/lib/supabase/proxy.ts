@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { extractRolesFromJwt, isAdminRole } from "@/shared/auth/roles";
+import { resolveAuthRedirect } from "@/shared/auth/redirect";
 
 const PROTECTED_PREFIXES = ["/admin", "/org"];
 
@@ -8,13 +9,6 @@ function isProtectedPath(pathname: string): boolean {
   return PROTECTED_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
   );
-}
-
-function resolveSafeNext(nextParam: string | null): string | null {
-  if (!nextParam || !nextParam.startsWith("/") || nextParam.startsWith("//")) {
-    return null;
-  }
-  return nextParam;
 }
 
 export async function updateSession(request: NextRequest) {
@@ -85,14 +79,7 @@ export async function updateSession(request: NextRequest) {
     }
 
     if (pathname === "/login") {
-      const safeNext = resolveSafeNext(request.nextUrl.searchParams.get("next"));
-      const targetPath =
-        safeNext &&
-        (!(safeNext === "/admin" || safeNext.startsWith("/admin/")) || admin)
-          ? safeNext
-          : admin
-            ? "/admin"
-            : "/org";
+      const targetPath = resolveAuthRedirect(request.nextUrl.searchParams.get("next"), roles);
       return NextResponse.redirect(new URL(targetPath, request.url));
     }
 

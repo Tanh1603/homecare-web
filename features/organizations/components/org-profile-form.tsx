@@ -448,6 +448,7 @@ export function OrgProfileForm({
               >
                 <OrgEvidenceUploader
                   legalEntityType={targetLegalType}
+                  organizationId={organizationId}
                   value={upgradeEvidenceRefs}
                   onChange={setUpgradeEvidenceRefs}
                   disabled={upgrading}
