@@ -218,6 +218,7 @@ export function OrgResubmitForm({
           </span>
           <OrgEvidenceUploader
             legalEntityType={legalEntityType}
+            organizationId={organization.id}
             value={evidenceValue}
             onChange={(next) =>
               form.setValue("identityEvidenceRefs", next, {

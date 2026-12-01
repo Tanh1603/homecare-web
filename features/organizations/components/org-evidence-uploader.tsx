@@ -9,6 +9,7 @@ import { FileUploader } from "@/shared/ui/file-uploader";
 
 export function OrgEvidenceUploader({
   legalEntityType,
+  organizationId,
   value,
   onChange,
   onAuthRequired,
@@ -16,6 +17,7 @@ export function OrgEvidenceUploader({
   error,
 }: {
   legalEntityType: LegalEntityType;
+  organizationId?: string;
   value: string;
   onChange: (nextValue: string) => void;
   onAuthRequired?: () => void;
@@ -26,6 +28,7 @@ export function OrgEvidenceUploader({
     <FileUploader
       value={value}
       onChange={onChange}
+      organizationId={organizationId}
       uploadFile={(file) =>
         organizationsApi.uploadEvidenceFile(file, legalEntityType)
       }

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm, useWatch } from "react-hook-form";
@@ -14,6 +14,7 @@ import type {
   OrgServiceItem,
 } from "../api/org-ops.adapter";
 import { orgOpsHttpApi } from "../api/org-ops.http";
+import { gatewayHeaders, requestGateway } from "@/shared/api/http-client";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
@@ -25,7 +26,6 @@ import {
 } from "@/shared/ui/form-drawer";
 import { Input } from "@/shared/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
-import { ProvinceSelect } from "@/shared/ui/province-select";
 import { RowActionsMenu } from "@/shared/ui/row-actions-menu";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { Textarea } from "@/shared/ui/textarea";
@@ -87,21 +87,16 @@ export function getServiceCategoryLabel(code: string): string {
 const coverageAreaDraftSchema = z.object({
   locationCode: z.string(),
   level: z.enum(["PROVINCE", "WARD"]),
+  name: z.string().optional(),
 });
 
 const serviceFormSchema = z
   .object({
     name: z.string().trim().min(1, "Vui lòng nhập tên dịch vụ"),
     category: z.string().trim().min(1, "Vui lòng nhập danh mục"),
-    basePrice: z.string().refine((val) => {
-      const n = Number(val);
-      return Number.isFinite(n) && n >= 0;
-    }, "Giá niêm yết không hợp lệ"),
+    basePrice: z.string(),
     priceType: z.enum(["FIXED", "QUOTE_REQUIRED"]),
-    inspectionFee: z.string().refine((val) => {
-      const n = Number(val || 0);
-      return Number.isFinite(n) && n >= 0;
-    }, "Phí khảo sát phải >= 0 VNĐ"),
+    inspectionFee: z.string(),
     inspectionFeePolicy: z.enum(["NO_FEE", "CREDIT_FULL", "NON_CREDITABLE"]),
     workmanshipDurationDays: z.string(),
     coverageAreas: z.array(coverageAreaDraftSchema),
@@ -113,6 +108,23 @@ const serviceFormSchema = z
     active: z.boolean(),
   })
   .superRefine((data, ctx) => {
+    const basePrice = Number(data.basePrice);
+    if (!Number.isSafeInteger(basePrice) || basePrice < 0 ||
+      (data.priceType === "FIXED" && !data.basePrice.trim())) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["basePrice"],
+        message: "Vui lòng nhập giá hợp lệ, theo đơn vị VNĐ.",
+      });
+    }
+    const fee = Number(data.inspectionFee);
+    if (data.inspectionFeePolicy !== "NO_FEE" && (!Number.isSafeInteger(fee) || fee <= 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["inspectionFee"],
+        message: "Vui lòng nhập phí khảo sát lớn hơn 0 VNĐ.",
+      });
+    }
     const catMeta = getServiceCategoryMeta(data.category);
     if (!catMeta) {
       ctx.addIssue({
@@ -148,12 +160,19 @@ const serviceFormSchema = z
 type ServiceFormValues = z.infer<typeof serviceFormSchema>;
 type CoverageDraftItem = z.infer<typeof coverageAreaDraftSchema>;
 
+interface LocationOption {
+  officialCode: string;
+  name: string;
+}
+
+const locationHeaders = gatewayHeaders({ personal: true });
+
 const DEFAULT_SERVICE_FORM: ServiceFormValues = {
   name: "",
   category: "AC_CLEANING_MAINTENANCE",
-  basePrice: "250000",
+  basePrice: "",
   priceType: "FIXED",
-  inspectionFee: "0",
+  inspectionFee: "",
   inspectionFeePolicy: "NO_FEE",
   workmanshipDurationDays: "14",
   coverageAreas: [],
@@ -182,7 +201,8 @@ export function OrgServicesPanel({
   const [coverageLevelDraft, setCoverageLevelDraft] = React.useState<
     "PROVINCE" | "WARD"
   >("PROVINCE");
-  const [coverageLocationDraft, setCoverageLocationDraft] = React.useState("");
+  const [coverageProvinceDraft, setCoverageProvinceDraft] = React.useState("");
+  const [coverageWardDraft, setCoverageWardDraft] = React.useState("");
 
   const form = useForm<ServiceFormValues>({
     resolver: zodResolver(serviceFormSchema),
@@ -203,6 +223,36 @@ export function OrgServicesPanel({
   const selectedCategoryMeta = getServiceCategoryMeta(currentCategory);
   const errors = form.formState.errors;
 
+  const provinces = useQuery({
+    queryKey: ["locations", "provinces"],
+    queryFn: ({ signal }) => requestGateway<LocationOption[]>({
+      url: "/locations/provinces", headers: locationHeaders, signal,
+    }),
+    enabled: drawerOpen,
+  });
+  const wards = useQuery({
+    queryKey: ["locations", "wards", coverageProvinceDraft],
+    queryFn: ({ signal }) => requestGateway<LocationOption[]>({
+      url: `/locations/${encodeURIComponent(coverageProvinceDraft)}/wards`,
+      headers: locationHeaders,
+      signal,
+    }),
+    enabled: drawerOpen && coverageLevelDraft === "WARD" && Boolean(coverageProvinceDraft),
+  });
+  const savedWardQueries = useQueries({
+    queries: initialCoverageAreas.filter((area) => area.level === "WARD").map(({ locationCode }) => ({
+      queryKey: ["locations", "detail", locationCode],
+      queryFn: ({ signal }: { signal: AbortSignal }) => requestGateway<LocationOption>({
+        url: `/locations/${encodeURIComponent(locationCode)}`, headers: locationHeaders, signal,
+      }),
+      enabled: drawerOpen,
+      retry: false,
+    })),
+  });
+  const selectedLocation = coverageLevelDraft === "PROVINCE"
+    ? provinces.data?.find((province) => province.officialCode === coverageProvinceDraft)
+    : wards.data?.find((ward) => ward.officialCode === coverageWardDraft);
+
   const saveMutation = useMutation({
     mutationFn: async ({
       values,
@@ -213,7 +263,7 @@ export function OrgServicesPanel({
       target: OrgServiceItem | null;
       prevAreas: CoverageDraftItem[];
     }) => {
-      const fee = Math.max(0, Number(values.inspectionFee) || 0);
+      const fee = values.inspectionFeePolicy === "NO_FEE" ? 0 : Number(values.inspectionFee);
       const areasPayload: OrgServiceCoverageArea[] = values.coverageAreas.map(
         (a) => ({
           locationCode: a.locationCode,
@@ -225,7 +275,7 @@ export function OrgServicesPanel({
         name: values.name.trim(),
         category: values.category.trim(),
         description: values.description.trim() || undefined,
-        basePrice: Math.max(0, Number(values.basePrice) || 0),
+        basePrice: Number(values.basePrice),
         priceType: values.priceType,
         inspectionFee: fee,
         inspectionFeePolicy: values.inspectionFeePolicy,
@@ -240,8 +290,13 @@ export function OrgServicesPanel({
       if (target) {
         let savedAreas = target.coverageAreas ?? [];
         const coverageChanged =
-          JSON.stringify(values.coverageAreas) !== JSON.stringify(prevAreas);
-        if (coverageChanged || areasPayload.length > 0) {
+          prevAreas.length !== areasPayload.length ||
+          prevAreas.some((previous) => !areasPayload.some((area) =>
+            area.locationCode === previous.locationCode && area.level === previous.level
+          ));
+        // The API rejects empty coverage while the offering is still active.
+        const clearAfterDeactivation = coverageChanged && target.active && areasPayload.length === 0;
+        if (coverageChanged && !clearAfterDeactivation) {
           savedAreas = await orgOpsHttpApi.replaceServiceCoverage(
             organizationId,
             target.id,
@@ -253,6 +308,9 @@ export function OrgServicesPanel({
           target.id,
           { ...basePayload, active: values.active }
         );
+        if (clearAfterDeactivation) {
+          savedAreas = await orgOpsHttpApi.replaceServiceCoverage(organizationId, target.id, areasPayload);
+        }
         return {
           mode: "update" as const,
           item: {
@@ -343,11 +401,8 @@ export function OrgServicesPanel({
   }
 
   function handleAddCoverageArea() {
-    const locationCode = coverageLocationDraft.trim();
-    if (!locationCode) {
-      toast.error("Vui lòng chọn hoặc nhập mã khu vực phục vụ.");
-      return;
-    }
+    if (!selectedLocation) return;
+    const { officialCode: locationCode, name } = selectedLocation;
     const existing = form.getValues("coverageAreas");
     const exists = existing.some(
       (a) =>
@@ -360,10 +415,11 @@ export function OrgServicesPanel({
     }
     form.setValue(
       "coverageAreas",
-      [...existing, { locationCode, level: coverageLevelDraft }],
+      [...existing, { locationCode, level: coverageLevelDraft, name }],
       { shouldDirty: true, shouldValidate: true }
     );
-    setCoverageLocationDraft("");
+    if (coverageLevelDraft === "PROVINCE") setCoverageProvinceDraft("");
+    setCoverageWardDraft("");
   }
 
   function handleRemoveCoverageArea(target: CoverageDraftItem) {
@@ -386,7 +442,8 @@ export function OrgServicesPanel({
     setInitialCoverageAreas([]);
     form.reset(DEFAULT_SERVICE_FORM);
     setCoverageLevelDraft("PROVINCE");
-    setCoverageLocationDraft("");
+    setCoverageProvinceDraft("");
+    setCoverageWardDraft("");
     setDrawerOpen(true);
   }, [form]);
 
@@ -401,15 +458,13 @@ export function OrgServicesPanel({
       const vals: ServiceFormValues = {
         name: s.name,
         category: s.category,
-        basePrice: String(s.basePrice),
+        basePrice: s.priceType === "QUOTE_REQUIRED" && s.basePrice === 0 ? "" : String(s.basePrice),
         priceType: s.priceType ?? "FIXED",
-        inspectionFee: String(s.inspectionFee ?? 0),
-        inspectionFeePolicy:
-          (s as { inspectionFeePolicy?: ServiceFormValues["inspectionFeePolicy"] })
-            .inspectionFeePolicy ?? "NO_FEE",
-        workmanshipDurationDays: String(
-          (s as { workmanshipDurationDays?: number }).workmanshipDurationDays ?? 14
-        ),
+        inspectionFee: s.inspectionFeePolicy && s.inspectionFeePolicy !== "NO_FEE"
+          ? String(s.inspectionFee ?? "")
+          : "",
+        inspectionFeePolicy: s.inspectionFeePolicy ?? "NO_FEE",
+        workmanshipDurationDays: String(s.workmanshipDurationDays ?? 14),
         coverageAreas: mappedAreas,
         duration: String(s.estimatedDurationMinutes),
         description: s.description ?? "",
@@ -419,7 +474,8 @@ export function OrgServicesPanel({
       setInitialCoverageAreas(mappedAreas);
       form.reset(vals);
       setCoverageLevelDraft("PROVINCE");
-      setCoverageLocationDraft("");
+      setCoverageProvinceDraft("");
+      setCoverageWardDraft("");
       setDrawerOpen(true);
     },
     [form]
@@ -491,10 +547,12 @@ export function OrgServicesPanel({
       },
       {
         accessorKey: "basePrice",
-        header: "Giá niêm yết",
+        header: "Giá dịch vụ",
         cell: ({ row }) => (
           <span>
-            {row.original.basePrice ? formatVnd(row.original.basePrice) : "Liên hệ"}
+            {row.original.priceType === "QUOTE_REQUIRED"
+              ? "Cần báo giá"
+              : row.original.basePrice ? formatVnd(row.original.basePrice) : "Liên hệ"}
           </span>
         ),
       },
@@ -687,9 +745,10 @@ export function OrgServicesPanel({
               </NativeSelect>
             </FormField>
             <FormField
-              label="Giá niêm yết (VNĐ)"
+              label={currentPriceType === "FIXED" ? "Giá niêm yết (VNĐ)" : "Giá tham khảo (VNĐ)"}
               htmlFor="svc-price"
-              required
+              required={currentPriceType === "FIXED"}
+              hint={currentPriceType === "QUOTE_REQUIRED" ? "Có thể để trống. Giá chính thức được báo sau khảo sát." : undefined}
               error={errors.basePrice?.message}
             >
               <Input
@@ -702,37 +761,41 @@ export function OrgServicesPanel({
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <FormField
-              label="Phí khảo sát (VNĐ)"
-              htmlFor="svc-inspection-fee"
-              error={errors.inspectionFee?.message}
-            >
-              <Input
-                id="svc-inspection-fee"
-                type="number"
-                min={0}
-                {...form.register("inspectionFee")}
-              />
-            </FormField>
-            <FormField
               label="Chính sách phí khảo sát"
               htmlFor="svc-inspection-policy"
             >
               <NativeSelect
                 id="svc-inspection-policy"
                 value={currentInspectionPolicy}
-                onChange={(e) =>
-                  form.setValue(
-                    "inspectionFeePolicy",
-                    e.target.value as ServiceFormValues["inspectionFeePolicy"],
-                    { shouldDirty: true }
-                  )
-                }
+                onChange={(e) => {
+                  const policy = e.target.value as ServiceFormValues["inspectionFeePolicy"];
+                  form.setValue("inspectionFeePolicy", policy, { shouldDirty: true });
+                  if (policy === "NO_FEE") {
+                    form.setValue("inspectionFee", "", { shouldDirty: true });
+                    form.clearErrors("inspectionFee");
+                  }
+                }}
               >
                 <NativeSelectOption value="NO_FEE">Miễn phí khảo sát</NativeSelectOption>
                 <NativeSelectOption value="CREDIT_FULL">Khấu trừ 100% vào hóa đơn</NativeSelectOption>
                 <NativeSelectOption value="NON_CREDITABLE">Không khấu trừ</NativeSelectOption>
               </NativeSelect>
             </FormField>
+            {currentInspectionPolicy !== "NO_FEE" ? (
+              <FormField
+                label="Phí khảo sát (VNĐ)"
+                htmlFor="svc-inspection-fee"
+                required
+                error={errors.inspectionFee?.message}
+              >
+                <Input
+                  id="svc-inspection-fee"
+                  type="number"
+                  min={1}
+                  {...form.register("inspectionFee")}
+                />
+              </FormField>
+            ) : null}
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <FormField
@@ -771,81 +834,103 @@ export function OrgServicesPanel({
         </FormSection>
         <FormSection
           title="Khu vực phục vụ"
-          description="Cần ít nhất 1 khu vực (Tỉnh/Thành phố hoặc Phường/Xã) để kích hoạt dịch vụ."
+          description="Thêm ít nhất một khu vực để kích hoạt dịch vụ."
+          className="@container"
         >
-          <FormField
-            label="Thêm khu vực phục vụ"
-            htmlFor="svc-coverage-location"
-            error={errors.coverageAreas?.message}
-          >
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <div className="sm:w-44">
-                <NativeSelect
-                  id="svc-coverage-level"
-                  aria-label="Cấp khu vực phục vụ"
-                  value={coverageLevelDraft}
-                  onChange={(e) => {
-                    setCoverageLevelDraft(
-                      e.target.value === "WARD" ? "WARD" : "PROVINCE"
-                    );
-                    setCoverageLocationDraft("");
-                  }}
-                >
-                  <NativeSelectOption value="PROVINCE">
-                    Tỉnh / Thành phố
-                  </NativeSelectOption>
-                  <NativeSelectOption value="WARD">Phường / Xã</NativeSelectOption>
-                </NativeSelect>
-              </div>
-              <div className="flex-1">
-                {coverageLevelDraft === "PROVINCE" ? (
-                  <ProvinceSelect
-                    id="svc-coverage-location"
-                    value={coverageLocationDraft}
-                    onChange={setCoverageLocationDraft}
-                  />
-                ) : (
-                  <Input
-                    id="svc-coverage-location"
-                    value={coverageLocationDraft}
-                    onChange={(e) => setCoverageLocationDraft(e.target.value)}
-                    placeholder="VD: Phường Bến Nghé hoặc WARD_001"
-                  />
-                )}
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleAddCoverageArea}
+          <div className="grid gap-3 @[24rem]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+            <FormField label="Cấp khu vực phục vụ" htmlFor="svc-coverage-level" className="min-w-0">
+              <NativeSelect
+                id="svc-coverage-level"
+                value={coverageLevelDraft}
+                onChange={(e) => {
+                  setCoverageLevelDraft(e.target.value === "WARD" ? "WARD" : "PROVINCE");
+                  setCoverageProvinceDraft("");
+                  setCoverageWardDraft("");
+                }}
               >
-                <Plus className="h-3.5 w-3.5" />
-                Thêm khu vực
-              </Button>
-            </div>
-          </FormField>
+                <NativeSelectOption value="PROVINCE">Tỉnh / Thành phố</NativeSelectOption>
+                <NativeSelectOption value="WARD">Phường / Xã</NativeSelectOption>
+              </NativeSelect>
+            </FormField>
+            <FormField label="Tỉnh / Thành phố" htmlFor="svc-coverage-province" className="min-w-0">
+              <NativeSelect
+                id="svc-coverage-province"
+                value={coverageProvinceDraft}
+                disabled={!provinces.data?.length}
+                onChange={(e) => {
+                  setCoverageProvinceDraft(e.target.value);
+                  setCoverageWardDraft("");
+                }}
+              >
+                <NativeSelectOption value="">
+                  {provinces.isError ? "Không tải được danh sách" : provinces.isPending ? "Đang tải…" :
+                    provinces.data?.length ? "Chọn tỉnh / thành phố" : "Không có tỉnh / thành phố"}
+                </NativeSelectOption>
+                {provinces.data?.map(({ officialCode, name }) => (
+                  <NativeSelectOption key={officialCode} value={officialCode}>{name}</NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </FormField>
+          </div>
+          {coverageLevelDraft === "WARD" ? (
+            <FormField label="Phường / Xã" htmlFor="svc-coverage-ward">
+              <NativeSelect
+                id="svc-coverage-ward"
+                value={coverageWardDraft}
+                disabled={!wards.data?.length}
+                onChange={(e) => setCoverageWardDraft(e.target.value)}
+              >
+                <NativeSelectOption value="">
+                  {!coverageProvinceDraft ? "Chọn tỉnh / thành phố trước" : wards.isError ? "Không tải được danh sách" :
+                    wards.isPending ? "Đang tải…" : wards.data?.length ? "Chọn phường / xã" : "Không có phường / xã"}
+                </NativeSelectOption>
+                {wards.data?.map(({ officialCode, name }) => (
+                  <NativeSelectOption key={officialCode} value={officialCode}>{name}</NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </FormField>
+          ) : null}
+          {provinces.isError || wards.isError ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => void (provinces.isError ? provinces.refetch() : wards.refetch())}
+            >
+              Tải lại danh sách khu vực
+            </Button>
+          ) : null}
+          <Button type="button" variant="outline" size="sm" disabled={!selectedLocation} onClick={handleAddCoverageArea}>
+            <Plus className="h-3.5 w-3.5" />
+            Thêm khu vực
+          </Button>
+          {errors.coverageAreas?.message ? (
+            <p role="alert" className="text-xs text-destructive">{errors.coverageAreas.message}</p>
+          ) : null}
 
           {currentCoverageAreas.length > 0 ? (
             <div className="flex flex-wrap gap-2">
-              {currentCoverageAreas.map((area) => (
-                <Badge
-                  key={`${area.level}:${area.locationCode}`}
-                  variant="secondary"
-                  className="gap-1.5 pr-1.5"
-                >
-                  <span>
-                    {area.locationCode} ({area.level})
-                  </span>
-                  <button
-                    type="button"
-                    aria-label={`Xóa khu vực ${area.locationCode}`}
-                    onClick={() => handleRemoveCoverageArea(area)}
-                    className="rounded-sm p-0.5 text-muted-foreground hover:bg-background hover:text-foreground cursor-pointer"
+              {currentCoverageAreas.map((area) => {
+                const locations = area.level === "PROVINCE" ? provinces.data : savedWardQueries.map((query) => query.data);
+                const name = area.name ?? locations?.find((location) => location?.officialCode === area.locationCode)?.name ?? area.locationCode;
+                return (
+                  <Badge
+                    key={`${area.level}:${area.locationCode}`}
+                    variant="secondary"
+                    className="max-w-full gap-1.5 py-1 pr-1.5 whitespace-normal"
                   >
-                    <X className="h-3 w-3" />
-                  </button>
-                </Badge>
-              ))}
+                    <span className="min-w-0 wrap-anywhere">{name}</span>
+                    <button
+                      type="button"
+                      aria-label={`Xóa khu vực ${name}`}
+                      onClick={() => handleRemoveCoverageArea(area)}
+                      className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </Badge>
+                );
+              })}
             </div>
           ) : (
             <p className="text-xs text-muted-foreground">

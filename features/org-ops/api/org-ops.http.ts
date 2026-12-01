@@ -286,6 +286,9 @@ export interface BookingDetailDto {
   requesterProfileId: string;
   requesterName?: string | null;
   serviceName: string;
+  purpose?: string;
+  deviceType?: string | null;
+  providerId?: string | null;
   assignedTechnicianId?: string | null;
   assignedTechnicianName?: string | null;
   address: string;
@@ -295,6 +298,7 @@ export interface BookingDetailDto {
   allocationStatus: string;
   quotedPrice: number;
   preferredStart?: string | null;
+  preferredEnd?: string | null;
   createdAt?: string;
   version?: number;
   workUpdates?: BookingWorkUpdateDto[];
@@ -310,13 +314,89 @@ export interface CategoryQualificationItem {
   verifiedAt?: string | null;
 }
 
+export interface BookingPaymentSummary {
+  bookingId: string;
+  purpose: string;
+  currency: string;
+  expected: number;
+  collected: number;
+  refunded: number;
+  outstanding: number;
+  canRecord: boolean;
+  entries: {
+    id: string;
+    amount: number;
+    method: "CASH" | "BANK_TRANSFER";
+    reference: string | null;
+    refundOf: string | null;
+    confirmedAt: string;
+  }[];
+}
+
+export interface RecordBookingPayment {
+  operationId: string;
+  amount: number;
+  method: "CASH" | "BANK_TRANSFER";
+  reference: string | null;
+  refundOf?: string;
+}
+
+export interface AssignmentCandidateDto {
+  technicianId: string;
+  fullName: string;
+  specialties: string[];
+  unavailableReason?: string | null;
+}
+
+export function bookingPaymentKey(organizationId: string, bookingId: string) {
+  return ["org-booking-payments", organizationId, bookingId] as const;
+}
+
 export const orgOpsHttpApi = {
+  listAssignmentCandidates(organizationId: string, bookingId: string) {
+    return requestGateway<AssignmentCandidateDto[]>({
+      url: `/bookings/${encodeURIComponent(bookingId)}/assignment-candidates`,
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+  getBookingPayments(organizationId: string, bookingId: string) {
+    return requestGateway<BookingPaymentSummary>({
+      url: `/bookings/${encodeURIComponent(bookingId)}/payments`,
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+  recordBookingPayment(organizationId: string, bookingId: string, data: RecordBookingPayment) {
+    return requestGateway<BookingPaymentSummary>({
+      url: `/bookings/${encodeURIComponent(bookingId)}/payments`,
+      method: "POST",
+      headers: gatewayHeaders({ organizationId }),
+      data,
+    });
+  },
+  getQuotationCatalogReference(organizationId: string, serviceId: string) {
+    return requestGateway<{ basePrice: number; providerId: string }>({
+      url: `/services/${encodeURIComponent(serviceId)}`,
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+
   async getBooking(
     organizationId: string,
     bookingId: string
   ): Promise<BookingDetailDto> {
     return requestGateway<BookingDetailDto>({
       url: `/bookings/${encodeURIComponent(bookingId)}`,
+      method: "GET",
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+
+  async listRevisedQuotations(
+    organizationId: string,
+    bookingId: string
+  ): Promise<{ id: string; status: string }[]> {
+    return requestGateway({
+      url: `/bookings/${encodeURIComponent(bookingId)}/revised-quotations`,
       method: "GET",
       headers: gatewayHeaders({ organizationId }),
     });
@@ -444,6 +524,10 @@ export const orgOpsHttpApi = {
       category: string;
       description?: string;
       basePrice: number;
+      priceType?: OrgServiceItem["priceType"];
+      inspectionFee?: number | null;
+      inspectionFeePolicy?: NonNullable<OrgServiceItem["inspectionFeePolicy"]>;
+      workmanshipDurationDays?: number;
       estimatedDurationMinutes: number;
       active: boolean;
     }
@@ -464,8 +548,10 @@ export const orgOpsHttpApi = {
       category?: string;
       description?: string;
       basePrice?: number;
-      priceType?: "FIXED" | "QUOTE_REQUIRED";
+      priceType?: OrgServiceItem["priceType"];
       inspectionFee?: number | null;
+      inspectionFeePolicy?: NonNullable<OrgServiceItem["inspectionFeePolicy"]>;
+      workmanshipDurationDays?: number;
       estimatedDurationMinutes?: number;
       active?: boolean;
     }
@@ -543,6 +629,7 @@ export const orgOpsHttpApi = {
       }[];
       validUntil?: string;
       applyInspectionFeeCredit?: boolean;
+      notes?: string;
       supersedeReason?: string;
     }
   ): Promise<{

@@ -1,5 +1,23 @@
-import { describe, expect, it } from "vitest";
-import { mapBooking, mapOrder } from "./org-ops.adapter";
+import { describe, expect, it, vi } from "vitest";
+import { gatewayFetch } from "@/shared/api/gateway-client";
+import { mapBooking, mapOrder, orgOpsApi } from "./org-ops.adapter";
+
+vi.mock("@/shared/api/gateway-client", () => ({ gatewayFetch: vi.fn() }));
+
+it("sends organization queue filters with the page request", async () => {
+  vi.mocked(gatewayFetch).mockResolvedValue({
+    items: [],
+    pagination: { page: 2, size: 20, totalPages: 3, totalItems: 43 },
+  });
+  const result = await orgOpsApi.listBookingsPage("org-1", 2, 20, {
+    status: "COMPLETED", purpose: "DIAGNOSTIC", historical: true,
+  });
+  expect(gatewayFetch).toHaveBeenCalledWith(
+    "/bookings?page=2&size=20&status=COMPLETED&purpose=DIAGNOSTIC&historical=true",
+    { organizationId: "org-1" },
+  );
+  expect(result.pagination.totalItems).toBe(43);
+});
 
 describe("org-ops address snapshot mapping", () => {
   it("maps booking addressSnapshot when present and keeps legacy fallback", () => {
@@ -10,6 +28,7 @@ describe("org-ops address snapshot mapping", () => {
       serviceName: "Sua dieu hoa",
       assignedTechnicianName: null,
       preferredStart: "2026-11-20T09:00:00Z",
+      preferredEnd: "2026-11-20T10:00:00Z",
       createdAt: "2026-11-19T10:00:00Z",
       address: "10 Hai Ba Trung, Phường Tân Định, Thành phố Hồ Chí Minh",
       addressSnapshot: {
@@ -23,10 +42,15 @@ describe("org-ops address snapshot mapping", () => {
       },
       quotedPrice: 300000,
       status: "REQUESTED",
+      allocationStatus: "UNALLOCATED",
+      purpose: "DIAGNOSTIC",
     });
 
     expect(withSnapshot.addressSnapshot?.wardName).toBe("Phường Tân Định");
     expect(withSnapshot.addressSnapshot?.recipientName).toBe("Nguyen Van A");
+    expect(withSnapshot.scheduledEnd).toBe("2026-11-20T10:00:00Z");
+    expect(withSnapshot.purpose).toBe("DIAGNOSTIC");
+    expect(withSnapshot.allocationStatus).toBe("UNALLOCATED");
 
     const legacy = mapBooking({
       id: "b-2",
@@ -42,6 +66,8 @@ describe("org-ops address snapshot mapping", () => {
 
     expect(legacy.address).toBe("Legacy 123 Le Loi");
     expect(legacy.addressSnapshot).toBeNull();
+    expect(legacy.scheduledAt).toBeNull();
+    expect(legacy.customerName).toBe("Chưa có tên khách hàng");
   });
 
   it("maps order shippingAddressSnapshot when present", () => {

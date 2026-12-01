@@ -8,9 +8,10 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
-import { AlertCircle, ArrowLeft, Eye, EyeOff, MailCheck, RefreshCw } from "lucide-react";
+import { AlertCircle, ArrowLeft, Eye, EyeOff, LoaderCircle, MailCheck, RefreshCw } from "lucide-react";
 import { REGEXP_ONLY_DIGITS } from "input-otp";
-import { extractRolesFromJwt, isAdminRole } from "@/shared/auth/roles";
+import { getSafeAuthNext, ORGANIZATION_SIGNUP_URL, resolveAuthRedirect } from "@/shared/auth/redirect";
+import { extractRolesFromJwt } from "@/shared/auth/roles";
 import { createSupabaseBrowserClient } from "@/shared/lib/supabase/client";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
@@ -32,15 +33,16 @@ import { Label } from "@/shared/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { Skeleton } from "@/shared/ui/skeleton";
 
+const emailSchema = z.string().trim().email("Email không hợp lệ");
 const loginSchema = z.object({
-  email: z.string().trim().email("Email không hợp lệ"),
+  email: emailSchema,
   password: z.string().min(6, "Mật khẩu tối thiểu 6 ký tự"),
 });
 
 const signUpSchema = z
   .object({
     fullName: z.string().trim().min(2, "Họ và tên tối thiểu 2 ký tự"),
-    email: z.string().trim().email("Email không hợp lệ"),
+    email: emailSchema,
     password: z.string().min(6, "Mật khẩu tối thiểu 6 ký tự"),
     confirmPassword: z.string().min(6, "Vui lòng xác nhận mật khẩu"),
   })
@@ -52,32 +54,53 @@ const signUpSchema = z
 type LoginForm = z.infer<typeof loginSchema>;
 type SignUpForm = z.infer<typeof signUpSchema>;
 
-function resolveSafeRedirect(nextParam: string | null, roles: string[]): string {
-  const admin = isAdminRole(roles);
-  if (nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")) {
-    if ((nextParam === "/admin" || nextParam.startsWith("/admin/")) && !admin) {
-      return "/org";
-    }
-    return nextParam;
+type AuthMode = "login" | "signup" | "verify";
+const PENDING_SIGNUP_KEY = "hc_pending_signup";
+const pendingVerificationSchema = z.object({ email: emailSchema, next: z.string().nullable() });
+type PendingVerification = z.infer<typeof pendingVerificationSchema>;
+
+function readPendingVerification(): string | null {
+  try {
+    return window.sessionStorage.getItem(PENDING_SIGNUP_KEY);
+  } catch {
+    return null;
   }
-  return admin ? "/admin" : "/org";
+}
+
+function subscribeToStorage(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  return () => window.removeEventListener("storage", onChange);
+}
+
+function parsePendingVerification(saved: string | null): PendingVerification | null {
+  if (!saved) return null;
+  try {
+    const result = pendingVerificationSchema.safeParse(JSON.parse(saved));
+    return result.success ? result.data : null;
+  } catch {
+    return null;
+  }
 }
 
 function LoginFormCard() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextParam = searchParams.get("next");
-  const mode: "login" | "signup" =
-    searchParams.get("mode") === "signup" ? "signup" : "login";
+  const nextParam = getSafeAuthNext(searchParams.get("next"));
+  const requestedMode = searchParams.get("mode");
+  const recoveryMode = requestedMode === "verify";
+  const mode = requestedMode === "signup" || recoveryMode ? "signup" : "login";
 
   const [submitting, setSubmitting] = React.useState(false);
+  const [redirecting, setRedirecting] = React.useState(false);
   const [showPassword, setShowPassword] = React.useState(false);
   const [authError, setAuthError] = React.useState<string | null>(null);
 
-  // Email OTP verification state after signUp
-  const [pendingOtpEmail, setPendingOtpEmail] = React.useState<string | null>(
-    null
-  );
+  const savedVerification = React.useSyncExternalStore(subscribeToStorage, readPendingVerification, () => null);
+  const [verification, setVerification] = React.useState<PendingVerification | null>();
+  const pendingVerification = verification === undefined ? parsePendingVerification(savedVerification) : verification;
+  const pendingOtpEmail = pendingVerification?.email;
+  const verificationNext = nextParam ?? getSafeAuthNext(pendingVerification?.next ?? null);
+  const showingVerification = mode === "signup" && (Boolean(pendingOtpEmail) || recoveryMode);
   const [otpCode, setOtpCode] = React.useState("");
   const [verifyingOtp, setVerifyingOtp] = React.useState(false);
   const [resendingOtp, setResendingOtp] = React.useState(false);
@@ -91,13 +114,15 @@ function LoginFormCard() {
     return () => window.clearTimeout(timer);
   }, [resendCooldown]);
 
-  function changeMode(nextMode: "login" | "signup") {
+  function changeMode(nextMode: AuthMode, next = nextParam) {
     setAuthError(null);
     const params = new URLSearchParams(searchParams.toString());
-    if (nextMode === "signup") {
-      params.set("mode", "signup");
-    } else {
+    if (next) params.set("next", next);
+    else params.delete("next");
+    if (nextMode === "login") {
       params.delete("mode");
+    } else {
+      params.set("mode", nextMode);
     }
     const qs = params.toString();
     router.replace(qs ? `/login?${qs}` : "/login", { scroll: false });
@@ -118,6 +143,38 @@ function LoginFormCard() {
     },
   });
 
+  function updateVerification(pending: PendingVerification | null) {
+    setVerification(pending);
+    setOtpCode("");
+    try {
+      if (pending) window.sessionStorage.setItem(PENDING_SIGNUP_KEY, JSON.stringify(pending));
+      else window.sessionStorage.removeItem(PENDING_SIGNUP_KEY);
+    } catch {
+      // The current attempt works in memory when browser storage is unavailable.
+    }
+  }
+
+  function finishAuthentication(accessToken: string, appRoles: unknown, next: string | null) {
+    const roles = extractRolesFromJwt(accessToken);
+    if (Array.isArray(appRoles)) roles.push(...appRoles);
+    updateVerification(null);
+    setRedirecting(true);
+    // A fresh request uses the session cookie written by the auth SDK.
+    window.location.replace(resolveAuthRedirect(next, roles));
+  }
+
+  function onRecoveryEmailSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const email = emailSchema.safeParse(new FormData(event.currentTarget).get("email"));
+    if (!email.success) {
+      setAuthError("Email không hợp lệ");
+      return;
+    }
+    setAuthError(null);
+    setResendCooldown(0);
+    updateVerification({ email: email.data, next: verificationNext });
+  }
+
   async function onLoginSubmit(values: LoginForm) {
     setSubmitting(true);
     setAuthError(null);
@@ -128,14 +185,21 @@ function LoginFormCard() {
         password: values.password,
       });
       if (error) {
+        if (error.code === "email_not_confirmed") {
+          updateVerification({ email: values.email, next: verificationNext });
+          loginForm.reset({ email: values.email, password: "" });
+          setResendCooldown(0);
+          changeMode("verify", verificationNext);
+          toast.error("Email chưa được xác thực. Vui lòng nhập mã xác thực.");
+          return;
+        }
         setAuthError(error.message);
         toast.error(error.message);
         return;
       }
-      const roles = extractRolesFromJwt(data.session?.access_token);
+      if (!data.session) throw new Error("Không thể bắt đầu phiên đăng nhập.");
       toast.success("Đăng nhập thành công");
-      router.push(resolveSafeRedirect(nextParam, roles));
-      router.refresh();
+      finishAuthentication(data.session.access_token, data.user?.app_metadata?.roles, nextParam);
     } catch (err) {
       const msg =
         err instanceof Error
@@ -169,15 +233,13 @@ function LoginFormCard() {
       }
 
       if (data.session) {
-        const roles = extractRolesFromJwt(data.session.access_token);
         toast.success("Tạo tài khoản và đăng nhập thành công!");
-        router.push(resolveSafeRedirect(nextParam, roles));
-        router.refresh();
+        finishAuthentication(data.session.access_token, data.user?.app_metadata?.roles, nextParam);
         return;
       }
 
-      setPendingOtpEmail(values.email);
-      setOtpCode("");
+      updateVerification({ email: values.email, next: nextParam });
+      signUpForm.reset();
       setResendCooldown(60);
       toast.success("Đã gửi mã xác thực đến email của bạn.");
     } catch (err) {
@@ -217,17 +279,14 @@ function LoginFormCard() {
       }
 
       if (data.session) {
-        const roles = extractRolesFromJwt(data.session.access_token);
         toast.success("Xác thực email thành công!");
-        router.push(resolveSafeRedirect(nextParam, roles));
-        router.refresh();
+        finishAuthentication(data.session.access_token, data.user?.app_metadata?.roles, verificationNext);
         return;
       }
 
       loginForm.setValue("email", pendingOtpEmail);
-      setPendingOtpEmail(null);
-      setOtpCode("");
-      changeMode("login");
+      updateVerification(null);
+      changeMode("login", verificationNext);
       toast.success("Xác thực email thành công! Vui lòng đăng nhập.");
     } catch (err) {
       const msg =
@@ -265,6 +324,17 @@ function LoginFormCard() {
     }
   }
 
+  if (redirecting) {
+    return (
+      <Card className="w-full max-w-md shadow-sm">
+        <CardContent className="flex items-center justify-center gap-2 py-8" role="status">
+          <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+          Đang chuyển trang…
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <Card className="w-full max-w-md shadow-sm">
       <CardHeader className="space-y-2 text-center">
@@ -282,15 +352,15 @@ function LoginFormCard() {
           />
         </Link>
         <CardTitle className="text-xl">
-          {pendingOtpEmail
+          {showingVerification
             ? "Xác thực địa chỉ email"
             : mode === "login"
               ? "Đăng nhập HomeCare Portal"
               : "Tạo tài khoản HomeCare"}
         </CardTitle>
         <CardDescription>
-          {pendingOtpEmail
-            ? `Nhập mã xác thực đã gửi tới ${pendingOtpEmail} để hoàn tất đăng ký.`
+          {showingVerification
+            ? "Xác thực email để hoàn tất đăng ký tài khoản HomeCare."
             : mode === "login"
               ? "Đăng nhập để quản trị hoặc nộp hồ sơ đăng ký đối tác."
               : "Tạo tài khoản chủ sở hữu để tiếp tục đăng ký đối tác hoặc đăng nhập."}
@@ -429,10 +499,10 @@ function LoginFormCard() {
                 <div className="flex items-center justify-between text-xs">
                   <button
                     type="button"
+                    disabled={verifyingOtp || resendingOtp}
                     onClick={() => {
-                      setPendingOtpEmail(null);
-                      setOtpCode("");
-                      setAuthError(null);
+                      updateVerification(null);
+                      changeMode(recoveryMode ? "verify" : "signup", verificationNext);
                     }}
                     className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
                   >
@@ -451,6 +521,18 @@ function LoginFormCard() {
                       : "Gửi lại mã"}
                   </button>
                 </div>
+              </form>
+            ) : recoveryMode ? (
+              <form onSubmit={onRecoveryEmailSubmit} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="verification-email">Email</Label>
+                  <Input id="verification-email" name="email" type="email" autoComplete="email" required />
+                  <p className="text-xs text-muted-foreground">Nhập địa chỉ email đã dùng để đăng ký.</p>
+                </div>
+                <Button type="submit" className="w-full">Tiếp tục xác thực</Button>
+                <Button type="button" variant="link" className="px-0" onClick={() => changeMode("signup")}>
+                  Quay lại tạo tài khoản
+                </Button>
               </form>
             ) : (
               <form
@@ -528,9 +610,21 @@ function LoginFormCard() {
           </TabsContent>
         </Tabs>
 
+        {!showingVerification ? (
+          <Button
+            type="button"
+            variant="link"
+            className="mt-2 px-0 text-xs"
+            disabled={submitting}
+            onClick={() => changeMode("verify", verificationNext)}
+          >
+            Xác thực email đăng ký
+          </Button>
+        ) : null}
+
         <div className="mt-5 flex items-center justify-between border-t border-border pt-4 text-xs text-muted-foreground">
           <Link
-            href="/register/org"
+            href={ORGANIZATION_SIGNUP_URL}
             className="font-medium text-primary hover:underline"
           >
             Đăng ký đối tác HomeCare
