@@ -12,6 +12,7 @@ export function OrgEvidenceUploader({
   organizationId,
   value,
   onChange,
+  onUploadingChange,
   onAuthRequired,
   disabled,
   error,
@@ -20,6 +21,7 @@ export function OrgEvidenceUploader({
   organizationId?: string;
   value: string;
   onChange: (nextValue: string) => void;
+  onUploadingChange?: (uploading: boolean) => void;
   onAuthRequired?: () => void;
   disabled?: boolean;
   error?: string;
@@ -35,6 +37,7 @@ export function OrgEvidenceUploader({
       hint={LEGAL_ENTITY_EVIDENCE_GUIDE[legalEntityType]}
       inputLabel="Chọn tài liệu chứng minh pháp lý"
       buttonLabel="Tải tài liệu lên"
+      onUploadingChange={onUploadingChange}
       onAuthRequired={onAuthRequired}
       disabled={disabled}
       error={error}
