@@ -34,6 +34,7 @@ import { toast } from "sonner";
 export default function RegisterOrganizationPage() {
   const router = useRouter();
   const [submitting, setSubmitting] = React.useState(false);
+  const [uploadingEvidence, setUploadingEvidence] = React.useState(false);
   const [requiresLogin, setRequiresLogin] = React.useState(false);
   const [currentUserEmail, setCurrentUserEmail] = React.useState<string | null>(
     null,
@@ -86,6 +87,7 @@ export default function RegisterOrganizationPage() {
   });
 
   async function onSubmit(values: RegisterOrganizationInput) {
+    if (submitting || uploadingEvidence) return;
     setSubmitting(true);
     setRequiresLogin(false);
     try {
@@ -385,6 +387,7 @@ export default function RegisterOrganizationPage() {
                     shouldValidate: true,
                   })
                 }
+                onUploadingChange={setUploadingEvidence}
                 onAuthRequired={() => setRequiresLogin(true)}
                 disabled={submitting}
                 error={form.formState.errors.identityEvidenceRefs?.message}
@@ -418,9 +421,13 @@ export default function RegisterOrganizationPage() {
                 size="lg"
                 className="w-full font-semibold"
                 loading={submitting}
-                disabled={submitting}
+                disabled={submitting || uploadingEvidence}
               >
-                {submitting ? "Đang gửi hồ sơ..." : "Nộp hồ sơ đăng ký"}
+                {submitting
+                  ? "Đang gửi hồ sơ..."
+                  : uploadingEvidence
+                    ? "Đang tải tài liệu..."
+                    : "Nộp hồ sơ đăng ký"}
               </Button>
 
               <p className="text-center text-xs text-muted-foreground">

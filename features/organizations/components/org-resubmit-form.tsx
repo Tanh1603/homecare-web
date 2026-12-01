@@ -30,6 +30,7 @@ export function OrgResubmitForm({
   organization: Organization;
 }) {
   const router = useRouter();
+  const [uploadingEvidence, setUploadingEvidence] = React.useState(false);
 
   const form = useForm<ResubmitOrganizationInput>({
     resolver: zodResolver(resubmitOrganizationSchema),
@@ -226,14 +227,23 @@ export function OrgResubmitForm({
                 shouldValidate: true,
               })
             }
+            onUploadingChange={setUploadingEvidence}
             disabled={submitting}
             error={form.formState.errors.identityEvidenceRefs?.message}
           />
         </div>
       </div>
 
-      <Button type="submit" disabled={submitting} loading={submitting}>
-        {submitting ? "Đang gửi lại..." : "Nộp lại hồ sơ"}
+      <Button
+        type="submit"
+        disabled={submitting || uploadingEvidence}
+        loading={submitting}
+      >
+        {submitting
+          ? "Đang gửi lại..."
+          : uploadingEvidence
+            ? "Đang tải tài liệu..."
+            : "Nộp lại hồ sơ"}
       </Button>
     </form>
   );

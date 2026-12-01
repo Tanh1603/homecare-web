@@ -78,10 +78,20 @@ async function proxyToGateway(
     headers.set("If-Match", ifMatch);
   }
 
-  const body =
-    request.method === "GET" || request.method === "HEAD"
-      ? undefined
-      : await request.text();
+  const contentType = request.headers.get("content-type") ?? "";
+  let body: BodyInit | undefined;
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    const isTextLike =
+      !contentType ||
+      /(json|text|xml|x-www-form-urlencoded)/i.test(contentType);
+    if (isTextLike) {
+      const text = await request.text();
+      if (text) body = text;
+    } else {
+      const buffer = await request.arrayBuffer();
+      if (buffer.byteLength > 0) body = buffer;
+    }
+  }
 
   try {
     const upstream = await fetch(targetUrl, {

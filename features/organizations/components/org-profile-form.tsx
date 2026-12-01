@@ -70,6 +70,7 @@ export function OrgProfileForm({
   const [upgradeEvidenceRefs, setUpgradeEvidenceRefs] = React.useState(
     initialOrganization?.identityEvidenceRefs ?? ""
   );
+  const [uploadingEvidence, setUploadingEvidence] = React.useState(false);
 
   const form = useForm<UpdateOrganizationInput>({
     resolver: zodResolver(updateOrganizationSchema),
@@ -451,6 +452,7 @@ export function OrgProfileForm({
                   organizationId={organizationId}
                   value={upgradeEvidenceRefs}
                   onChange={setUpgradeEvidenceRefs}
+                  onUploadingChange={setUploadingEvidence}
                   disabled={upgrading}
                 />
               </FormField>
@@ -465,8 +467,17 @@ export function OrgProfileForm({
                 >
                   Hủy
                 </Button>
-                <Button type="submit" size="sm" loading={upgrading}>
-                  {upgrading ? "Đang gửi..." : "Gửi yêu cầu nâng cấp"}
+                <Button
+                  type="submit"
+                  size="sm"
+                  loading={upgrading}
+                  disabled={upgrading || uploadingEvidence}
+                >
+                  {upgrading
+                    ? "Đang gửi..."
+                    : uploadingEvidence
+                      ? "Đang tải tài liệu..."
+                      : "Gửi yêu cầu nâng cấp"}
                 </Button>
               </div>
             </form>

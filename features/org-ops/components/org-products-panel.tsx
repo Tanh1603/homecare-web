@@ -17,6 +17,11 @@ import {
 import { toast } from "sonner";
 import type { OrgProductItem } from "../api/org-ops.adapter";
 import { orgOpsHttpApi } from "../api/org-ops.http";
+import {
+  cancelMediaUpload,
+  parseUploadedMediaRefs,
+} from "@/shared/api/media-upload";
+import { FileUploader } from "@/shared/ui/file-uploader";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
 import {
@@ -57,6 +62,7 @@ interface ProductFormValues {
   warrantyMonths: string;
   returnWindowDays: string;
   imageUrl: string;
+  imageMediaId: string;
   description: string;
   status: "ACTIVE" | "INACTIVE";
 }
@@ -71,6 +77,7 @@ const DEFAULT_FORM: ProductFormValues = {
   warrantyMonths: "6",
   returnWindowDays: "7",
   imageUrl: "",
+  imageMediaId: "",
   description: "",
   status: "ACTIVE",
 };
@@ -86,6 +93,7 @@ function toFormValues(p: OrgProductItem): ProductFormValues {
     warrantyMonths: String(p.warrantyMonths ?? 0),
     returnWindowDays: String(p.returnWindowDays ?? 7),
     imageUrl: p.imageUrl ?? "",
+    imageMediaId: p.imageMediaId ?? "",
     description: p.description ?? "",
     status: p.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
   };
@@ -111,6 +119,9 @@ export function OrgProductsPanel({
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [confirmDiscard, setConfirmDiscard] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
+  const [uploadingImage, setUploadingImage] = React.useState(false);
+  const [uploadedImageRef, setUploadedImageRef] = React.useState("");
+  const sessionImageMediaIds = React.useRef(new Set<string>());
   const formRef = React.useRef<HTMLFormElement | null>(null);
 
   // Quick inline stock edit state (Pattern C)
@@ -137,10 +148,19 @@ export function OrgProductsPanel({
     }
   }
 
+  function cancelSessionUploadedImages() {
+    for (const mediaId of sessionImageMediaIds.current) {
+      void cancelMediaUpload(mediaId, { scope: "org", organizationId });
+    }
+    sessionImageMediaIds.current.clear();
+  }
+
   function openCreate() {
     setEditTarget(null);
     setForm(DEFAULT_FORM);
     setInitialForm(DEFAULT_FORM);
+    setUploadedImageRef("");
+    sessionImageMediaIds.current.clear();
     setErrors({});
     setConfirmDiscard(false);
     setEditorOpen(true);
@@ -151,17 +171,20 @@ export function OrgProductsPanel({
     setEditTarget(p);
     setForm(vals);
     setInitialForm(vals);
+    setUploadedImageRef("");
+    sessionImageMediaIds.current.clear();
     setErrors({});
     setConfirmDiscard(false);
     setEditorOpen(true);
   }
 
   function requestCloseEditor() {
-    if (saving) return;
+    if (saving || uploadingImage) return;
     if (isDirty) {
       setConfirmDiscard(true);
       return;
     }
+    cancelSessionUploadedImages();
     setConfirmDiscard(false);
     setEditorOpen(false);
   }
@@ -185,6 +208,7 @@ export function OrgProductsPanel({
 
   async function handleSaveProduct(e: React.FormEvent) {
     e.preventDefault();
+    if (saving || uploadingImage) return;
     if (!validateForm()) return;
     setSaving(true);
     try {
@@ -198,6 +222,7 @@ export function OrgProductsPanel({
         warrantyMonths: Math.max(0, Number(form.warrantyMonths) || 0),
         returnWindowDays: Math.max(0, Number(form.returnWindowDays) || 0),
         imageUrl: form.imageUrl.trim() || undefined,
+        imageMediaId: form.imageMediaId.trim() || undefined,
         description: form.description.trim() || undefined,
         status: form.status,
       };
@@ -219,6 +244,7 @@ export function OrgProductsPanel({
         setProducts((prev) => [created, ...prev]);
         toast.success("Đã thêm sản phẩm mới");
       }
+      sessionImageMediaIds.current.clear();
       setConfirmDiscard(false);
       setEditorOpen(false);
       router.refresh();
@@ -303,7 +329,7 @@ export function OrgProductsPanel({
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={saving}
+                disabled={saving || uploadingImage}
                 onClick={requestCloseEditor}
               >
                 Hủy
@@ -312,13 +338,15 @@ export function OrgProductsPanel({
                 type="submit"
                 size="sm"
                 loading={saving}
-                disabled={saving}
+                disabled={saving || uploadingImage}
               >
                 {saving
                   ? "Đang lưu..."
-                  : editTarget
-                    ? "Lưu cập nhật"
-                    : "Tạo sản phẩm"}
+                  : uploadingImage
+                    ? "Đang tải ảnh..."
+                    : editTarget
+                      ? "Lưu cập nhật"
+                      : "Tạo sản phẩm"}
               </Button>
             </div>
           </div>
@@ -346,6 +374,7 @@ export function OrgProductsPanel({
                   size="sm"
                   variant="destructive"
                   onClick={() => {
+                    cancelSessionUploadedImages();
                     setConfirmDiscard(false);
                     setEditorOpen(false);
                   }}
@@ -519,12 +548,49 @@ export function OrgProductsPanel({
             <div className="space-y-5">
               <FormSection
                 title="Hình ảnh sản phẩm"
-                description="Đường dẫn ảnh minh họa hiển thị trên danh mục sản phẩm."
+                description="Tải ảnh sản phẩm trực tiếp hoặc nhập đường dẫn HTTPS hiển thị trên danh mục."
               >
+                <FileUploader
+                  value={uploadedImageRef}
+                  purpose="CATALOG_PRODUCT_IMAGE"
+                  organizationId={organizationId}
+                  scope="org"
+                  documentType="CATALOG_PRODUCT_IMAGE"
+                  multiple={false}
+                  maxFiles={1}
+                  accept=".jpg,.jpeg,.png,.webp,.gif,image/jpeg,image/png,image/webp,image/gif"
+                  allowedMimeTypes={[
+                    "image/jpeg",
+                    "image/png",
+                    "image/webp",
+                    "image/gif",
+                  ]}
+                  formatLabel="JPG, PNG, WEBP, GIF · Tối đa 10MB"
+                  inputLabel="Chọn ảnh sản phẩm"
+                  buttonLabel="Tải ảnh sản phẩm"
+                  showFileList={false}
+                  onUploadingChange={setUploadingImage}
+                  disabled={saving}
+                  onChange={(next) => {
+                    setUploadedImageRef(next);
+                    const refs = parseUploadedMediaRefs(next);
+                    const uploaded = refs[0];
+                    if (uploaded?.mediaId) {
+                      sessionImageMediaIds.current.add(uploaded.mediaId);
+                      setForm((prev) => ({
+                        ...prev,
+                        imageMediaId: uploaded.mediaId ?? "",
+                        imageUrl: uploaded.publicUrl || prev.imageUrl,
+                      }));
+                    } else {
+                      updateField("imageMediaId", "");
+                    }
+                  }}
+                />
                 <FormField
                   label="URL hình ảnh"
                   htmlFor="prod-image-url"
-                  hint="Hỗ trợ đường dẫn HTTPS ảnh sản phẩm."
+                  hint="Tự động điền sau khi tải ảnh lên, hoặc nhập URL HTTPS thủ công."
                 >
                   <Input
                     id="prod-image-url"

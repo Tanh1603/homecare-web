@@ -43,6 +43,9 @@ export function OrgQualificationsPanel({
   const queryClient = useQueryClient();
   const [drafts, setDrafts] = React.useState<Record<string, string>>({});
   const [removingKey, setRemovingKey] = React.useState<string | null>(null);
+  const [uploadingByCategory, setUploadingByCategory] = React.useState<
+    Record<string, boolean>
+  >({});
 
   const queryKey = ["org", organizationId, "qualifications"] as const;
 
@@ -190,6 +193,7 @@ export function OrgQualificationsPanel({
             const current = items.find((it) => it.category === cat.code);
             const status = current?.status;
             const draft = drafts[cat.code] ?? current?.evidenceRefs ?? "";
+            const isUploading = Boolean(uploadingByCategory[cat.code]);
             const isSaving =
               (upsertMutation.isPending && upsertMutation.variables?.category === cat.code) ||
               (removeMutation.isPending && removeMutation.variables?.category === cat.code);
@@ -233,10 +237,18 @@ export function OrgQualificationsPanel({
                         persistQualification(cat.code, next);
                       }
                     }}
-                    presignUrl="/api/gateway/organizations/evidence/presign"
+                    purpose="PROVIDER_QUALIFICATION"
+                    organizationId={organizationId}
+                    scope="org"
                     documentType={cat.code}
                     inputLabel={`Chọn chứng chỉ ${cat.label}`}
                     buttonLabel="Tải chứng chỉ"
+                    onUploadingChange={(uploading) =>
+                      setUploadingByCategory((prev) => ({
+                        ...prev,
+                        [cat.code]: uploading,
+                      }))
+                    }
                     disabled={isSaving}
                   />
 
@@ -249,7 +261,7 @@ export function OrgQualificationsPanel({
                         handleRemoveFile(cat.code, objectKey, draft)
                       }
                       removingKey={removingKey}
-                      disabled={isSaving}
+                      disabled={isSaving || isUploading}
                     />
                   </div>
                 </div>
@@ -258,10 +270,14 @@ export function OrgQualificationsPanel({
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={!draft.trim() || isSaving}
+                  disabled={!draft.trim() || isSaving || isUploading}
                   onClick={() => persistQualification(cat.code, draft)}
                 >
-                  {isSaving ? "Đang gửi..." : "Gửi duyệt chứng chỉ"}
+                  {isSaving
+                    ? "Đang gửi..."
+                    : isUploading
+                      ? "Đang tải tệp..."
+                      : "Gửi duyệt chứng chỉ"}
                 </Button>
               </div>
             );

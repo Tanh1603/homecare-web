@@ -147,6 +147,7 @@ export interface OrgProductItem {
   returnWindowDays?: number;
   description?: string;
   imageUrl?: string | null;
+  imageMediaId?: string | null;
   unitPrice: number;
   availableQty: number;
   reservedQty: number;
@@ -253,6 +254,7 @@ interface BackendProduct {
   returnWindowDays?: number;
   description?: string;
   imageUrl?: string | null;
+  imageMediaId?: string | null;
   unitPrice: number;
   availableQty: number;
   reservedQty?: number;

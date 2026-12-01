@@ -704,6 +704,7 @@ export const orgOpsHttpApi = {
       returnWindowDays?: number;
       description?: string;
       imageUrl?: string;
+      imageMediaId?: string;
       status: "ACTIVE" | "INACTIVE";
     }
   ): Promise<OrgProductItem> {
@@ -729,6 +730,7 @@ export const orgOpsHttpApi = {
       returnWindowDays: number;
       description: string;
       imageUrl: string;
+      imageMediaId: string;
       status: "ACTIVE" | "INACTIVE";
     }>
   ): Promise<OrgProductItem> {
