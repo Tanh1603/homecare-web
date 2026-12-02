@@ -32,6 +32,7 @@ const ROLE_LABELS: Record<string, string> = {
   ORGANIZATION: "Tổ chức đối tác",
   TECHNICIAN: "Kỹ thuật viên",
   CUSTOMER: "Khách hàng",
+  UNASSIGNED: "Chưa gán vai trò",
 };
 
 export function AdminUsersTable({
