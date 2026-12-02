@@ -39,6 +39,7 @@ export async function provisionSupabaseAccount(
       email: input.email,
       password: input.password,
       email_confirm: true,
+      app_metadata: { account_type: "MANAGED" },
       user_metadata: { full_name: input.fullName },
     }),
     cache: "no-store",
