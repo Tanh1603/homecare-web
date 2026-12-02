@@ -26,6 +26,7 @@ describe("provisionSupabaseAccount", () => {
     });
     const body = JSON.parse(String(mockFetch.mock.calls[0]?.[1]?.body));
     expect(body.email_confirm).toBe(true);
+    expect(body.app_metadata).toEqual({ account_type: "MANAGED" });
     expect(body.user_metadata).toEqual({ full_name: "Nguyễn Văn A" });
   });
 
