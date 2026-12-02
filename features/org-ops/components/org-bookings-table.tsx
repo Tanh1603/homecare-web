@@ -278,7 +278,11 @@ export function OrgBookingsTable({
     if (!rescheduleTarget || rescheduleMutation.isPending) return;
     const startMs = Date.parse(rescheduleStart);
     const endMs = Date.parse(rescheduleEnd);
-    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+    if (!Number.isFinite(startMs) || startMs <= Date.now()) {
+      toast.error("Thời gian bắt đầu phải ở trong tương lai.");
+      return;
+    }
+    if (!Number.isFinite(endMs) || endMs <= startMs) {
       toast.error("Thời gian kết thúc phải sau thời gian bắt đầu.");
       return;
     }
@@ -633,7 +637,8 @@ export function OrgBookingsTable({
                     Lý do: {detailTarget.pendingRescheduleReason}
                   </p>
                 ) : null}
-                {detailTarget.pendingRescheduleBy === "CUSTOMER" ? (
+                {RESCHEDULABLE_BOOKING_STATUSES.has(detailTarget.status) &&
+                detailTarget.pendingRescheduleBy === "CUSTOMER" ? (
                   <div className="flex flex-wrap gap-2 pt-1">
                     <Button
                       type="button"
