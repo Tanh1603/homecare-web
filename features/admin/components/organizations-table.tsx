@@ -12,6 +12,7 @@ import {
   PauseCircle,
   Scale,
   ShieldCheck,
+  Wrench,
   XCircle,
 } from "lucide-react";
 import {
@@ -235,6 +236,12 @@ export function OrganizationsTable({
                       label: "Mở không gian quản lý",
                       icon: FolderKanban,
                       href: `/admin/organizations/${org.id}`,
+                    },
+                    {
+                      id: "technicians",
+                      label: "Quản lý kỹ thuật viên",
+                      icon: Wrench,
+                      href: `/admin/organizations/${org.id}/technicians`,
                     },
                     {
                       id: "inspect",

@@ -11,6 +11,7 @@ import {
 import { requireOrgContext } from "@/shared/auth/guards";
 import { formatOrgRoleLabel } from "@/features/organizations/contracts/organization";
 import { orgOpsApi } from "@/features/org-ops/api/org-ops.adapter";
+import { formatBookingServiceName } from "@/features/org-ops/lib/service-labels";
 import { PageHeader } from "@/shared/ui/page-header";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { EmptyState } from "@/shared/ui/empty-state";
@@ -53,7 +54,7 @@ export default async function OrgDashboardPage() {
         description={`Vai trò của bạn trong tổ chức: ${formatOrgRoleLabel(ctx.activeOrganization.memberRole)}`}
         actions={
           <Button asChild variant="outline" size="sm">
-            <Link href="/org/bookings">Xem tất cả lịch hẹn</Link>
+            <Link href="/org/operations">Mở vận hành dịch vụ</Link>
           </Button>
         }
       />
@@ -61,7 +62,9 @@ export default async function OrgDashboardPage() {
       {/* Unified operational summary strip */}
       <section
         aria-label="Tổng quan vận hành tổ chức"
-        className="rounded-xl border border-border bg-surface shadow-2xs grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border"
+        className={`rounded-xl border border-border bg-surface shadow-2xs grid grid-cols-2 ${
+          supportsCommerce ? "lg:grid-cols-4" : "lg:grid-cols-3"
+        } divide-y sm:divide-y-0 sm:divide-x divide-border`}
       >
         <div className="p-4 sm:p-5 space-y-1">
           <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
@@ -76,18 +79,20 @@ export default async function OrgDashboardPage() {
           </p>
         </div>
 
-        <div className="p-4 sm:p-5 space-y-1">
-          <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-            <span>Đơn hàng linh kiện</span>
-            <Package className="h-4 w-4 text-primary" />
+        {supportsCommerce ? (
+          <div className="p-4 sm:p-5 space-y-1">
+            <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+              <span>Đơn hàng linh kiện</span>
+              <Package className="h-4 w-4 text-primary" />
+            </div>
+            <p className="text-2xl font-bold tracking-tight tabular-nums text-foreground">
+              {orders.length}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {pendingOrders.length} đơn cần xử lý
+            </p>
           </div>
-          <p className="text-2xl font-bold tracking-tight tabular-nums text-foreground">
-            {orders.length}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {pendingOrders.length} đơn cần xử lý
-          </p>
-        </div>
+        ) : null}
 
         <div className="p-4 sm:p-5 space-y-1">
           <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
@@ -128,7 +133,7 @@ export default async function OrgDashboardPage() {
               </p>
             </div>
             <Button asChild variant="outline" size="sm">
-              <Link href="/org/bookings">
+              <Link href="/org/operations?tab=bookings">
                 Điều phối ngay
                 <ArrowUpRight className="h-3.5 w-3.5" />
               </Link>
@@ -154,7 +159,7 @@ export default async function OrgDashboardPage() {
                         <span className="font-mono text-xs text-muted-foreground">
                           #{formatShortId(b.id)}
                         </span>{" "}
-                        · {b.serviceName}
+                        · {formatBookingServiceName(b.serviceName)}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         Khách hàng: {b.customerName} · Thợ:{" "}
@@ -175,43 +180,45 @@ export default async function OrgDashboardPage() {
         </section>
 
         <aside className="lg:col-span-4 space-y-6">
-          <section className="rounded-xl border border-border bg-surface p-5 shadow-2xs space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-foreground">
-                Đơn hàng linh kiện mới
-              </h2>
-              <Link
-                href="/org/orders"
-                className="text-xs font-medium text-primary hover:underline"
-              >
-                Tất cả
-              </Link>
-            </div>
-            {orders.length === 0 ? (
-              <p className="text-xs text-muted-foreground py-2">
-                Chưa có đơn hàng linh kiện nào.
-              </p>
-            ) : (
-              <div className="divide-y divide-border">
-                {orders.slice(0, 4).map((o) => (
-                  <div
-                    key={o.id}
-                    className="flex items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-mono text-xs font-medium text-foreground truncate">
-                        #{formatShortId(o.id)}
-                      </p>
-                      <p className="text-xs text-muted-foreground tabular-nums">
-                        {formatVnd(o.totalAmount)}
-                      </p>
-                    </div>
-                    <StatusBadge status={o.status} />
-                  </div>
-                ))}
+          {supportsCommerce ? (
+            <section className="rounded-xl border border-border bg-surface p-5 shadow-2xs space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-foreground">
+                  Đơn hàng linh kiện mới
+                </h2>
+                <Link
+                  href="/org/commerce?tab=orders"
+                  className="text-xs font-medium text-primary hover:underline"
+                >
+                  Tất cả
+                </Link>
               </div>
-            )}
-          </section>
+              {orders.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-2">
+                  Chưa có đơn hàng linh kiện nào.
+                </p>
+              ) : (
+                <div className="divide-y divide-border">
+                  {orders.slice(0, 4).map((o) => (
+                    <div
+                      key={o.id}
+                      className="flex items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-mono text-xs font-medium text-foreground truncate">
+                          #{formatShortId(o.id)}
+                        </p>
+                        <p className="text-xs text-muted-foreground tabular-nums">
+                          {formatVnd(o.totalAmount)}
+                        </p>
+                      </div>
+                      <StatusBadge status={o.status} />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          ) : null}
 
           <section className="rounded-xl border border-border bg-surface p-5 shadow-2xs space-y-3">
             <h2 className="text-sm font-semibold text-foreground">
@@ -219,12 +226,12 @@ export default async function OrgDashboardPage() {
             </h2>
             <div className="grid gap-2">
               <Link
-                href="/org/technicians"
+                href="/org/workforce"
                 className="flex items-center justify-between rounded-lg border border-border-subtle bg-surface-secondary px-3 py-2.5 text-xs font-medium text-foreground hover:bg-secondary transition-colors"
               >
                 <span className="flex items-center gap-2">
                   <Users className="h-3.5 w-3.5 text-primary" />
-                  Đội ngũ kỹ thuật viên
+                  Đội ngũ &amp; Lịch trực
                 </span>
                 <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" />
               </Link>

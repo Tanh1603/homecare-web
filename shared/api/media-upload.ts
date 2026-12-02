@@ -92,10 +92,14 @@ function normalizeScope(scope?: MediaScope): "personal" | "organization" {
   return scope === "org" || scope === "organization" ? "organization" : "personal";
 }
 
+export function normalizeMediaUrl(mediaUrl: string): string {
+  return mediaUrl.startsWith("/api/v1/")
+    ? mediaUrl.replace(/^\/api\/v1\//, "/api/gateway/")
+    : mediaUrl;
+}
+
 function normalizeUploadUrl(uploadUrl: string): string {
-  return uploadUrl.startsWith("/api/v1/")
-    ? uploadUrl.replace(/^\/api\/v1\//, "/api/gateway/")
-    : uploadUrl;
+  return normalizeMediaUrl(uploadUrl);
 }
 
 function createAbortError(fileName?: string): Error {

@@ -31,58 +31,13 @@ import { StatusBadge } from "@/shared/ui/status-badge";
 import { Textarea } from "@/shared/ui/textarea";
 import { formatVnd } from "@/shared/lib/utils";
 
-export const V01_SERVICE_CATEGORIES = [
-  {
-    code: "AC_CLEANING_MAINTENANCE",
-    label: "Vệ sinh & Bảo dưỡng máy lạnh",
-    minDays: 0,
-    maxDays: 30,
-    requiresQualification: false,
-  },
-  {
-    code: "AC_REPAIR_INSTALL",
-    label: "Sửa chữa & Lắp đặt máy lạnh",
-    minDays: 7,
-    maxDays: 90,
-    requiresQualification: true,
-  },
-  {
-    code: "ELECTRICAL_REPAIR",
-    label: "Sửa chữa điện dân dụng",
-    minDays: 7,
-    maxDays: 90,
-    requiresQualification: true,
-  },
-  {
-    code: "PLUMBING",
-    label: "Sửa chữa ống nước & Thiết bị vệ sinh",
-    minDays: 7,
-    maxDays: 90,
-    requiresQualification: false,
-  },
-  {
-    code: "APPLIANCE_REPAIR",
-    label: "Sửa chữa thiết bị gia dụng",
-    minDays: 7,
-    maxDays: 90,
-    requiresQualification: false,
-  },
-  {
-    code: "WATER_HEATER_GAS",
-    label: "Máy nước nóng & Thiết bị gas",
-    minDays: 7,
-    maxDays: 90,
-    requiresQualification: true,
-  },
-] as const;
+import {
+  getServiceCategoryLabel,
+  getServiceCategoryMeta,
+  V01_SERVICE_CATEGORIES,
+} from "../lib/service-labels";
 
-export function getServiceCategoryMeta(code: string) {
-  return V01_SERVICE_CATEGORIES.find((c) => c.code === code);
-}
-
-export function getServiceCategoryLabel(code: string): string {
-  return getServiceCategoryMeta(code)?.label ?? code;
-}
+export { getServiceCategoryLabel, getServiceCategoryMeta, V01_SERVICE_CATEGORIES };
 
 const coverageAreaDraftSchema = z.object({
   locationCode: z.string(),

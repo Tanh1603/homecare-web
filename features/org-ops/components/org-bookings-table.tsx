@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { CalendarClock, Receipt, Eye, PackageCheck, Scale, UserCheck, XCircle } from "lucide-react";
+import { CalendarClock, Receipt, Eye, PackageCheck, Scale, UserCheck, X, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { OrgDisputeResponseDrawer } from "@/features/disputes/components/org-dispute-response-drawer";
 import { OrgPartsReviewDrawer } from "@/features/warranties/components/org-parts-review-drawer";
@@ -28,6 +29,7 @@ import { RowActionsMenu } from "@/shared/ui/row-actions-menu";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { formatShortId, formatVnd } from "@/shared/lib/utils";
+import { normalizeMediaUrl } from "@/shared/api/media-upload";
 import { OrgBookingPaymentsDrawer } from "./org-booking-payments-drawer";
 import {
   ALLOCATION_LABELS,
@@ -69,9 +71,15 @@ const EXTRA_COST_LABELS: Readonly<Record<string, string>> = {
 export function OrgBookingsTable({
   organizationId,
   initialBookings,
+  selectedBookingId = null,
+  onSelectBooking,
+  splitPane = false,
 }: {
   organizationId: string;
   initialBookings: OrgBookingItem[];
+  selectedBookingId?: string | null;
+  onSelectBooking?: (bookingId: string | null) => void;
+  splitPane?: boolean;
 }) {
   const router = useRouter();
 
@@ -99,6 +107,16 @@ export function OrgBookingsTable({
   const [partsBookingId, setPartsBookingId] = React.useState<string | null>(
     null
   );
+  const [isDesktopSplit, setIsDesktopSplit] = React.useState(false);
+  const lastFetchedIdRef = React.useRef<string | null>(null);
+
+  React.useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1280px)");
+    const sync = () => setIsDesktopSplit(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
 
   const detailMutation = useMutation({
     mutationFn: (bookingId: string) =>
@@ -236,6 +254,8 @@ export function OrgBookingsTable({
 
   const openDetail = React.useCallback(
     (b: OrgBookingItem) => {
+      lastFetchedIdRef.current = b.id;
+      onSelectBooking?.(b.id);
       setDetailTarget({
         id: b.id,
         requesterProfileId: "",
@@ -262,8 +282,32 @@ export function OrgBookingsTable({
       });
       detailMutation.mutate(b.id);
     },
-    [detailMutation]
+    [detailMutation, onSelectBooking]
   );
+
+  const closeDetail = React.useCallback(() => {
+    lastFetchedIdRef.current = null;
+    setDetailTarget(null);
+    onSelectBooking?.(null);
+  }, [onSelectBooking]);
+
+  React.useEffect(() => {
+    if (!selectedBookingId) {
+      if (splitPane) {
+        lastFetchedIdRef.current = null;
+        setDetailTarget(null);
+      }
+      return;
+    }
+    if (lastFetchedIdRef.current === selectedBookingId) return;
+    lastFetchedIdRef.current = selectedBookingId;
+    const match = bookings.find((b) => b.id === selectedBookingId);
+    if (match) {
+      openDetail(match);
+    } else {
+      detailMutation.mutate(selectedBookingId);
+    }
+  }, [selectedBookingId, splitPane, bookings, openDetail, detailMutation]);
 
   function toDatetimeLocalValue(iso?: string | null): string {
     if (!iso) return "";
@@ -305,11 +349,22 @@ export function OrgBookingsTable({
       {
         accessorKey: "id",
         header: "Mã",
-        cell: ({ row }) => (
-          <span className="font-mono text-xs" title={row.original.id}>
-            #{formatShortId(row.original.id)}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const b = row.original;
+          const isSelected = detailTarget?.id === b.id;
+          return (
+            <button
+              type="button"
+              onClick={() => openDetail(b)}
+              className={`font-mono text-xs underline-offset-2 hover:text-primary hover:underline ${
+                isSelected ? "font-semibold text-primary underline" : ""
+              }`}
+              title={b.id}
+            >
+              #{formatShortId(b.id)}
+            </button>
+          );
+        },
       },
       {
         accessorKey: "customerName",
@@ -479,17 +534,440 @@ export function OrgBookingsTable({
     [busyId, openAssignDialog, openDetail]
   );
 
+  const detailBody = detailTarget ? (
+    <div className="space-y-4 text-sm">
+      {(() => {
+        const currentSummary = bookings.find((x) => x.id === detailTarget.id);
+        const canAssignNow = Boolean(
+          bookingAssignmentAction({
+            status: detailTarget.status,
+            allocationStatus: detailTarget.allocationStatus,
+            assignedTechnicianId: detailTarget.assignedTechnicianId,
+          })
+        );
+        const canParts =
+          SAME_ORG_REASSIGN_STATUSES.has(detailTarget.status) ||
+          detailTarget.status === "COMPLETED";
+        const canDispute =
+          detailTarget.status === "DISPUTED" || detailTarget.status === "ACCEPTED";
+        const hasPendingCustResched =
+          RESCHEDULABLE_BOOKING_STATUSES.has(detailTarget.status) &&
+          detailTarget.pendingRescheduleBy === "CUSTOMER";
+        const itemForAction: OrgBookingItem = currentSummary ?? {
+          id: detailTarget.id,
+          customerName: detailTarget.requesterName ?? "Khách hàng",
+          serviceName: detailTarget.serviceName ?? "Dịch vụ",
+          purpose: detailTarget.purpose,
+          technicianId: detailTarget.assignedTechnicianId ?? null,
+          technicianName: detailTarget.assignedTechnicianName ?? null,
+          address: detailTarget.address,
+          addressSnapshot: detailTarget.addressSnapshot ?? null,
+          status: detailTarget.status,
+          allocationStatus: detailTarget.allocationStatus,
+          totalAmount: detailTarget.quotedPrice,
+          scheduledAt: detailTarget.preferredStart ?? null,
+          scheduledEnd: detailTarget.preferredEnd,
+          rescheduleCount: detailTarget.rescheduleCount,
+          pendingRescheduleStart: detailTarget.pendingRescheduleStart,
+          pendingRescheduleEnd: detailTarget.pendingRescheduleEnd,
+          pendingRescheduleBy: detailTarget.pendingRescheduleBy,
+          pendingRescheduleReason: detailTarget.pendingRescheduleReason,
+          createdAt: detailTarget.createdAt,
+          version: detailTarget.version,
+        };
+        const closeIfMobile = () => {
+          if (!(splitPane && isDesktopSplit)) closeDetail();
+        };
+
+        return (
+          <div className="rounded-lg border border-primary/25 bg-accent/35 p-3 space-y-2.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Thao tác tiếp theo
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {hasPendingCustResched ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={confirmRescheduleMutation.isPending}
+                  onClick={() =>
+                    confirmRescheduleMutation.mutate({
+                      bookingId: detailTarget.id,
+                      version: detailTarget.version,
+                      approved: true,
+                    })
+                  }
+                >
+                  Xác nhận đổi lịch từ khách
+                </Button>
+              ) : canAssignNow ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    closeIfMobile();
+                    openAssignDialog(itemForAction);
+                  }}
+                >
+                  <UserCheck className="h-3.5 w-3.5" />
+                  {detailTarget.assignedTechnicianId ? "Đổi kỹ thuật viên" : "Điều phối kỹ thuật viên"}
+                </Button>
+              ) : canParts ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    closeIfMobile();
+                    setPartsBookingId(detailTarget.id);
+                  }}
+                >
+                  <PackageCheck className="h-3.5 w-3.5" />
+                  Duyệt linh kiện
+                </Button>
+              ) : canDispute ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    closeIfMobile();
+                    setDisputeBookingId(detailTarget.id);
+                  }}
+                >
+                  <Scale className="h-3.5 w-3.5" />
+                  Phản hồi tranh chấp
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    closeIfMobile();
+                    setPaymentBookingId(detailTarget.id);
+                  }}
+                >
+                  <Receipt className="h-3.5 w-3.5" />
+                  Thanh toán trực tiếp
+                </Button>
+              )}
+
+              {canAssignNow ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    closeIfMobile();
+                    setPaymentBookingId(detailTarget.id);
+                  }}
+                >
+                  <Receipt className="h-3.5 w-3.5" />
+                  Thanh toán
+                </Button>
+              ) : null}
+
+              {RESCHEDULABLE_BOOKING_STATUSES.has(detailTarget.status) &&
+              (detailTarget.rescheduleCount ?? 0) < 2 &&
+              !detailTarget.pendingRescheduleStart ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    closeIfMobile();
+                    setRescheduleTarget(itemForAction);
+                    setRescheduleStart(toDatetimeLocalValue(detailTarget.preferredStart));
+                    setRescheduleEnd(toDatetimeLocalValue(detailTarget.preferredEnd));
+                    setRescheduleReason("");
+                  }}
+                >
+                  <CalendarClock className="h-3.5 w-3.5" />
+                  Đổi lịch
+                </Button>
+              ) : null}
+
+              {CANCELLABLE_BOOKING_STATUSES.has(detailTarget.status) ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="text-destructive"
+                  onClick={() => {
+                    closeIfMobile();
+                    setCancelTarget(itemForAction);
+                    setReason("");
+                  }}
+                >
+                  <XCircle className="h-3.5 w-3.5" />
+                  Hủy lịch
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        );
+      })()}
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <span className="text-xs text-muted-foreground">Khách hàng</span>
+          <p className="font-medium">
+            {detailTarget.requesterName || "Chưa có tên khách hàng"}
+          </p>
+        </div>
+        <div>
+          <span className="text-xs text-muted-foreground">Kỹ thuật viên</span>
+          {detailTarget.assignedTechnicianId ? (
+            <p className="font-medium">
+              <Link
+                href={`/org/workforce?view=roster&techId=${encodeURIComponent(detailTarget.assignedTechnicianId)}`}
+                className="text-primary hover:underline underline-offset-2"
+              >
+                {detailTarget.assignedTechnicianName ?? "Xem hồ sơ KTV"}
+              </Link>
+            </p>
+          ) : (
+            <p className="font-medium">
+              {detailTarget.assignedTechnicianName ?? "Chưa phân công"}
+            </p>
+          )}
+        </div>
+        <div className="sm:col-span-2">
+          <span className="text-xs text-muted-foreground">Địa chỉ</span>
+          <div className="mt-1 rounded-lg border border-border/70 bg-muted/30 px-3 py-2">
+            <p className="font-medium text-foreground">
+              {detailTarget.address || "—"}
+            </p>
+            {detailTarget.addressSnapshot ? (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="font-medium text-foreground">
+                  {[
+                    detailTarget.addressSnapshot.recipientName,
+                    detailTarget.addressSnapshot.phoneNumber,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+                {detailTarget.addressSnapshot.wardName ||
+                detailTarget.addressSnapshot.provinceName ? (
+                  <span className="inline-flex items-center rounded-md border border-border/60 bg-background px-2 py-0.5 text-[11px]">
+                    {[
+                      detailTarget.addressSnapshot.wardName,
+                      detailTarget.addressSnapshot.provinceName,
+                    ]
+                      .filter(Boolean)
+                      .join(", ")}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        </div>
+        <div>
+          <span className="text-xs text-muted-foreground">Báo giá / Dự kiến</span>
+          <p className="font-medium">{formatVnd(detailTarget.quotedPrice)}</p>
+        </div>
+        <div>
+          <span className="text-xs text-muted-foreground">Trạng thái</span>
+          <div className="mt-0.5">
+            <StatusBadge status={detailTarget.status} domain="booking" />
+          </div>
+        </div>
+        {detailTarget.preferredStart ? (
+          <div>
+            <span className="text-xs text-muted-foreground">Lịch hẹn mong muốn</span>
+            <p className="font-medium">
+              {formatBookingTime(detailTarget.preferredStart, detailTarget.preferredEnd)}
+            </p>
+          </div>
+        ) : null}
+        {detailTarget.createdAt ? (
+          <div>
+            <span className="text-xs text-muted-foreground">Ngày tạo</span>
+            <p className="font-medium">{formatBookingTime(detailTarget.createdAt)}</p>
+          </div>
+        ) : null}
+      </div>
+
+      {detailTarget.pendingRescheduleStart ? (
+        <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-xs">
+              {detailTarget.pendingRescheduleBy === "CUSTOMER"
+                ? "Khách hàng đề xuất đổi lịch"
+                : "Đề xuất đổi lịch đang chờ khách xác nhận"}
+            </span>
+            <Badge variant="outline">
+              {formatBookingTime(
+                detailTarget.pendingRescheduleStart,
+                detailTarget.pendingRescheduleEnd
+              )}
+            </Badge>
+          </div>
+          {detailTarget.pendingRescheduleReason ? (
+            <p className="text-xs text-muted-foreground">
+              Lý do: {detailTarget.pendingRescheduleReason}
+            </p>
+          ) : null}
+          {RESCHEDULABLE_BOOKING_STATUSES.has(detailTarget.status) &&
+          detailTarget.pendingRescheduleBy === "CUSTOMER" ? (
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Button
+                type="button"
+                size="sm"
+                disabled={confirmRescheduleMutation.isPending}
+                onClick={() =>
+                  confirmRescheduleMutation.mutate({
+                    bookingId: detailTarget.id,
+                    version: detailTarget.version,
+                    approved: true,
+                  })
+                }
+              >
+                Đồng ý đổi lịch
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={confirmRescheduleMutation.isPending}
+                onClick={() =>
+                  confirmRescheduleMutation.mutate({
+                    bookingId: detailTarget.id,
+                    version: detailTarget.version,
+                    approved: false,
+                    reason: "Đơn vị không sắp xếp được khung giờ này",
+                  })
+                }
+              >
+                Từ chối đổi lịch
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="space-y-2">
+        <h3 className="font-semibold">Tiến độ &amp; minh chứng công việc</h3>
+        {loadingDetail ? (
+          <div
+            className="space-y-2"
+            role="status"
+            aria-label="Đang tải tiến độ"
+            aria-busy="true"
+          >
+            {[0, 1].map((row) => (
+              <div key={row} className="space-y-3 rounded-lg border border-border p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <Skeleton className="h-5 w-24 rounded-full" />
+                  <Skeleton className="h-3 w-28" />
+                </div>
+                <Skeleton className="h-3 w-4/5" />
+                <div className="flex gap-2">
+                  <Skeleton className="h-16 w-16 rounded-md" />
+                  <Skeleton className="h-16 w-16 rounded-md" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (detailTarget.workUpdates?.length ?? 0) === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            Chưa có cập nhật công việc nào.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {detailTarget.workUpdates?.map((wu) => (
+              <div key={wu.id} className="rounded-lg border border-border p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline">
+                      {WORK_UPDATE_LABELS[wu.kind] ?? "Cập nhật công việc"}
+                    </Badge>
+                    {wu.extraCost && wu.extraCost > 0 ? (
+                      <Badge variant="warning">
+                        {formatVnd(wu.extraCost)} · {EXTRA_COST_LABELS[wu.extraCostStatus ?? "PENDING"] ?? "Phát sinh"}
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <span className="text-xs text-muted-foreground">
+                    {formatBookingTime(wu.createdAt)}
+                  </span>
+                </div>
+                {wu.note ? (
+                  <p className="text-xs text-muted-foreground">{wu.note}</p>
+                ) : null}
+                {wu.evidence && wu.evidence.length > 0 ? (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {wu.evidence.map((ev) => {
+                      const mediaHref = ev.signedUrl ? normalizeMediaUrl(ev.signedUrl) : null;
+                      return mediaHref ? (
+                        <a
+                          key={ev.id}
+                          href={mediaHref}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block rounded border border-border overflow-hidden hover:opacity-85"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={mediaHref}
+                            alt="Minh chứng công việc"
+                            className="h-16 w-16 object-cover"
+                          />
+                        </a>
+                      ) : null;
+                    })}
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  ) : null;
+
   return (
     <>
       {paymentBookingId && <OrgBookingPaymentsDrawer key={paymentBookingId} organizationId={organizationId}
         bookingId={paymentBookingId} onClose={() => setPaymentBookingId(null)} />}
-      <DataTable
-        hideSearch
-        serverSide
-        data={bookings}
-        columns={columns}
-        emptyMessage="Không có lịch hẹn phù hợp với trạng thái đã chọn."
-      />
+      <div
+        className={
+          splitPane && detailTarget
+            ? "grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px] xl:items-start"
+            : ""
+        }
+      >
+        <DataTable
+          hideSearch
+          serverSide
+          data={bookings}
+          columns={columns}
+          emptyMessage="Không có lịch hẹn phù hợp với trạng thái đã chọn."
+        />
+        {splitPane && isDesktopSplit && detailTarget ? (
+          <aside className="rounded-xl border border-border bg-card p-5 shadow-2xs space-y-4 sticky top-4">
+            <div className="flex items-start justify-between gap-2 border-b border-border pb-3">
+              <div>
+                <h2 className="text-sm font-semibold text-foreground">
+                  Chi tiết lịch hẹn #{formatShortId(detailTarget.id)}
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  {formatBookingServiceName(detailTarget.serviceName)}
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label="Đóng chi tiết lịch hẹn"
+                onClick={closeDetail}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+            {detailBody}
+          </aside>
+        ) : null}
+      </div>
 
       <OrgDisputeResponseDrawer
         organizationId={organizationId}
@@ -529,239 +1007,25 @@ export function OrgBookingsTable({
                 : b
             )
           );
+          if (detailTarget?.id === targetId) {
+            detailMutation.mutate(targetId);
+          }
           setAssignTarget(null);
           router.refresh();
         }}
       />
 
-      <ContextInspector
-        open={Boolean(detailTarget)}
-        onClose={() => setDetailTarget(null)}
-        title={`Chi tiết lịch hẹn #${formatShortId(detailTarget?.id ?? "")}`}
-        subtitle={detailTarget ? formatBookingServiceName(detailTarget.serviceName) : undefined}
-        className="max-w-lg"
-      >
-        {detailTarget ? (
-          <div className="space-y-4 text-sm">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <span className="text-xs text-muted-foreground">Khách hàng</span>
-                <p className="font-medium">
-                  {detailTarget.requesterName || "Chưa có tên khách hàng"}
-                </p>
-              </div>
-              <div>
-                <span className="text-xs text-muted-foreground">
-                  Kỹ thuật viên
-                </span>
-                <p className="font-medium">
-                  {detailTarget.assignedTechnicianName ?? "Chưa phân công"}
-                </p>
-              </div>
-              <div>
-                <span className="text-xs text-muted-foreground">Địa chỉ</span>
-                <div className="mt-1 rounded-lg border border-border/70 bg-muted/30 px-3 py-2">
-                  <p className="font-medium text-foreground">
-                    {detailTarget.address || "—"}
-                  </p>
-                  {detailTarget.addressSnapshot ? (
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                      <span className="font-medium text-foreground">
-                        {[
-                          detailTarget.addressSnapshot.recipientName,
-                          detailTarget.addressSnapshot.phoneNumber,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                      {detailTarget.addressSnapshot.wardName ||
-                      detailTarget.addressSnapshot.provinceName ? (
-                        <span className="inline-flex items-center rounded-md border border-border/60 bg-background px-2 py-0.5 text-[11px]">
-                          {[
-                            detailTarget.addressSnapshot.wardName,
-                            detailTarget.addressSnapshot.provinceName,
-                          ]
-                            .filter(Boolean)
-                            .join(", ")}
-                        </span>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-              <div>
-                <span className="text-xs text-muted-foreground">Báo giá</span>
-                <p className="font-medium">
-                  {formatVnd(detailTarget.quotedPrice)}
-                </p>
-              </div>
-              {detailTarget.preferredStart ? (
-                <div>
-                  <span className="text-xs text-muted-foreground">
-                    Lịch hẹn mong muốn
-                  </span>
-                  <p className="font-medium">
-                    {formatBookingTime(detailTarget.preferredStart, detailTarget.preferredEnd)}
-                  </p>
-                </div>
-              ) : null}
-              {detailTarget.createdAt ? (
-                <div>
-                  <span className="text-xs text-muted-foreground">
-                    Ngày tạo
-                  </span>
-                  <p className="font-medium">
-                    {formatBookingTime(detailTarget.createdAt)}
-                  </p>
-                </div>
-              ) : null}
-            </div>
-
-            {detailTarget.pendingRescheduleStart ? (
-              <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-xs">
-                    {detailTarget.pendingRescheduleBy === "CUSTOMER"
-                      ? "Khách hàng đề xuất đổi lịch"
-                      : "Đề xuất đổi lịch đang chờ khách xác nhận"}
-                  </span>
-                  <Badge variant="outline">
-                    {formatBookingTime(
-                      detailTarget.pendingRescheduleStart,
-                      detailTarget.pendingRescheduleEnd
-                    )}
-                  </Badge>
-                </div>
-                {detailTarget.pendingRescheduleReason ? (
-                  <p className="text-xs text-muted-foreground">
-                    Lý do: {detailTarget.pendingRescheduleReason}
-                  </p>
-                ) : null}
-                {RESCHEDULABLE_BOOKING_STATUSES.has(detailTarget.status) &&
-                detailTarget.pendingRescheduleBy === "CUSTOMER" ? (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={confirmRescheduleMutation.isPending}
-                      onClick={() =>
-                        confirmRescheduleMutation.mutate({
-                          bookingId: detailTarget.id,
-                          version: detailTarget.version,
-                          approved: true,
-                        })
-                      }
-                    >
-                      Đồng ý đổi lịch
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={confirmRescheduleMutation.isPending}
-                      onClick={() =>
-                        confirmRescheduleMutation.mutate({
-                          bookingId: detailTarget.id,
-                          version: detailTarget.version,
-                          approved: false,
-                          reason: "Đơn vị không sắp xếp được khung giờ này",
-                        })
-                      }
-                    >
-                      Từ chối đổi lịch
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            <div className="space-y-2">
-              <h3 className="font-semibold">
-                Tiến độ & minh chứng công việc
-              </h3>
-              {loadingDetail ? (
-                <div
-                  className="space-y-2"
-                  role="status"
-                  aria-label="Đang tải tiến độ"
-                  aria-busy="true"
-                >
-                  {[0, 1].map((row) => (
-                    <div
-                      key={row}
-                      className="space-y-3 rounded-lg border border-border p-3"
-                    >
-                      <div className="flex items-center justify-between gap-3">
-                        <Skeleton className="h-5 w-24 rounded-full" />
-                        <Skeleton className="h-3 w-28" />
-                      </div>
-                      <Skeleton className="h-3 w-4/5" />
-                      <div className="flex gap-2">
-                        <Skeleton className="h-16 w-16 rounded-md" />
-                        <Skeleton className="h-16 w-16 rounded-md" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (detailTarget.workUpdates?.length ?? 0) === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  Chưa có cập nhật công việc nào.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {detailTarget.workUpdates?.map((wu) => (
-                    <div
-                      key={wu.id}
-                      className="rounded-lg border border-border p-3 space-y-2"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <Badge variant="outline">{WORK_UPDATE_LABELS[wu.kind] ?? "Cập nhật công việc"}</Badge>
-                          {wu.extraCost && wu.extraCost > 0 ? (
-                            <Badge variant="warning">
-                              {formatVnd(wu.extraCost)} · {EXTRA_COST_LABELS[wu.extraCostStatus ?? "PENDING"] ?? "Phát sinh"}
-                            </Badge>
-                          ) : null}
-                        </div>
-                        <span className="text-xs text-muted-foreground">
-                          {formatBookingTime(wu.createdAt)}
-                        </span>
-                      </div>
-                      {wu.note ? (
-                        <p className="text-xs text-muted-foreground">
-                          {wu.note}
-                        </p>
-                      ) : null}
-                      {wu.evidence && wu.evidence.length > 0 ? (
-                        <div className="flex flex-wrap gap-2 pt-1">
-                          {wu.evidence.map((ev) =>
-                            ev.signedUrl ? (
-                              <a
-                                key={ev.id}
-                                href={ev.signedUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="block rounded border border-border overflow-hidden hover:opacity-85"
-                              >
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
-                                  src={ev.signedUrl}
-                                  alt="Minh chứng công việc"
-                                  className="h-16 w-16 object-cover"
-                                />
-                              </a>
-                            ) : null
-                          )}
-                        </div>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        ) : null}
-      </ContextInspector>
+      {!(splitPane && isDesktopSplit) ? (
+        <ContextInspector
+          open={Boolean(detailTarget)}
+          onClose={closeDetail}
+          title={`Chi tiết lịch hẹn #${formatShortId(detailTarget?.id ?? "")}`}
+          subtitle={detailTarget ? formatBookingServiceName(detailTarget.serviceName) : undefined}
+          className="max-w-lg"
+        >
+          {detailBody}
+        </ContextInspector>
+      ) : null}
 
       <Dialog
         open={Boolean(cancelTarget)}

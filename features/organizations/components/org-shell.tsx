@@ -2,14 +2,12 @@
 
 import type { ReactNode } from "react";
 import {
+  BriefcaseBusiness,
   CalendarCheck,
-  CalendarDays,
-  FileText,
   LayoutDashboard,
-  Package,
-  RotateCcw,
   Settings,
   ShieldCheck,
+  ShoppingBag,
   Users,
   Wrench,
 } from "lucide-react";
@@ -17,40 +15,111 @@ import { PortalShell, type NavGroup } from "@/shared/ui/portal-shell";
 import type { OrganizationMembership } from "../contracts/organization";
 import { OrgSwitcher } from "./org-switcher";
 
-const ORG_NAV_GROUPS: NavGroup[] = [
-  {
-    id: "operations",
-    label: "Vận hành hàng ngày",
-    icon: CalendarCheck,
-    defaultHref: "/org",
-    items: [
-      { href: "/org", label: "Tổng quan", icon: LayoutDashboard },
-      { href: "/org/requests", label: "Yêu cầu & Báo giá", icon: FileText },
-      { href: "/org/bookings", label: "Đặt lịch dịch vụ", icon: CalendarCheck },
-      { href: "/org/orders", label: "Đơn hàng linh kiện", icon: Package },
-      { href: "/org/returns", label: "Trả hàng / Hoàn tiền", icon: RotateCcw },
-    ],
-  },
-  {
-    id: "resources",
-    label: "Dịch vụ & Bảo hành",
-    icon: Wrench,
-    defaultHref: "/org/technicians",
-    items: [
-      { href: "/org/schedules", label: "Lịch làm việc", icon: CalendarDays },
-      { href: "/org/technicians", label: "Kỹ thuật viên", icon: Users },
-      { href: "/org/services", label: "Dịch vụ cung cấp", icon: Wrench },
-      { href: "/org/warranties", label: "Bảo hành điện tử", icon: ShieldCheck },
-    ],
-  },
-  {
-    id: "organization",
-    label: "Tổ chức",
-    icon: Settings,
-    defaultHref: "/org/settings",
-    items: [{ href: "/org/settings", label: "Cài đặt tổ chức", icon: Settings }],
-  },
-];
+export function buildOrgNavGroups(orgType?: string | null): NavGroup[] {
+  const supportsCommerce = orgType === "COMMERCE" || orgType === "BOTH";
+  const supportsService = orgType !== "COMMERCE";
+
+  const groups: NavGroup[] = [
+    {
+      id: "overview",
+      label: "Tổng quan",
+      icon: LayoutDashboard,
+      defaultHref: "/org",
+      items: [{ href: "/org", label: "Tổng quan", icon: LayoutDashboard }],
+    },
+  ];
+
+  if (supportsService) {
+    groups.push(
+      {
+        id: "service-ops",
+        label: "Vận hành dịch vụ",
+        icon: CalendarCheck,
+        defaultHref: "/org/operations",
+        items: [
+          {
+            href: "/org/operations",
+            label: "Yêu cầu & Lịch hẹn",
+            icon: CalendarCheck,
+          },
+        ],
+      },
+      {
+        id: "workforce",
+        label: "Nhân sự & Lịch làm việc",
+        icon: Users,
+        defaultHref: "/org/workforce",
+        items: [
+          {
+            href: "/org/workforce",
+            label: "Đội ngũ & Lịch trực",
+            icon: Users,
+          },
+        ],
+      },
+      {
+        id: "catalog",
+        label: "Danh mục & Năng lực",
+        icon: Wrench,
+        defaultHref: "/org/services",
+        items: [
+          {
+            href: "/org/services",
+            label: "Dịch vụ & Chứng chỉ",
+            icon: Wrench,
+          },
+        ],
+      }
+    );
+  }
+
+  if (supportsCommerce) {
+    groups.push({
+      id: "commerce",
+      label: "Thương mại",
+      icon: ShoppingBag,
+      defaultHref: "/org/commerce",
+      items: [
+        {
+          href: "/org/commerce",
+          label: "Đơn hàng & Sản phẩm",
+          icon: ShoppingBag,
+        },
+      ],
+    });
+  }
+
+  groups.push(
+    {
+      id: "after-sales",
+      label: "Hậu mãi & Bảo hành",
+      icon: ShieldCheck,
+      defaultHref: "/org/warranties",
+      items: [
+        {
+          href: "/org/warranties",
+          label: "Bảo hành điện tử",
+          icon: ShieldCheck,
+        },
+      ],
+    },
+    {
+      id: "organization",
+      label: "Tổ chức",
+      icon: BriefcaseBusiness,
+      defaultHref: "/org/settings",
+      items: [
+        {
+          href: "/org/settings",
+          label: "Cài đặt tổ chức",
+          icon: Settings,
+        },
+      ],
+    }
+  );
+
+  return groups;
+}
 
 export function OrgShell({
   userEmail,
@@ -63,12 +132,13 @@ export function OrgShell({
   activeOrganization: OrganizationMembership;
   children: ReactNode;
 }) {
+  const navGroups = buildOrgNavGroups(activeOrganization.type);
   return (
     <PortalShell
       portalTitle="HomeCare Partner"
       portalBadge="ORGANIZATION"
       userEmail={userEmail}
-      navGroups={ORG_NAV_GROUPS}
+      navGroups={navGroups}
       headerSlot={
         <OrgSwitcher
           memberships={memberships}

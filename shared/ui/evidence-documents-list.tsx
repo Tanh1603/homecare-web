@@ -6,6 +6,7 @@ import { ExternalLink, FileText, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { unwrapApiResponse, type ApiResponse } from "@/shared/api/api-envelope";
 import {
+  normalizeMediaUrl,
   parseUploadedMediaRefs,
   type UploadedMediaRef,
 } from "@/shared/api/media-upload";
@@ -95,7 +96,7 @@ export function EvidenceDocumentsList({
           if (!res.ok) return null;
           const json = (await res.json()) as ApiResponse<{ signedUrl?: string }>;
           const data = unwrapApiResponse(json);
-          return data.signedUrl ? ([cacheKey, data.signedUrl] as const) : null;
+          return data.signedUrl ? ([cacheKey, normalizeMediaUrl(data.signedUrl)] as const) : null;
         } catch {
           return null;
         }
@@ -134,9 +135,10 @@ export function EvidenceDocumentsList({
         toast.error("Không thể tạo liên kết xem tài liệu.");
         return;
       }
+      const safeUrl = normalizeMediaUrl(data.signedUrl);
       failedCacheKeys.current.delete(cacheKey);
-      setSignedUrls((prev) => ({ ...prev, [cacheKey]: data.signedUrl! }));
-      window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+      setSignedUrls((prev) => ({ ...prev, [cacheKey]: safeUrl }));
+      window.open(safeUrl, "_blank", "noopener,noreferrer");
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Không thể mở tài liệu."

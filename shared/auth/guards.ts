@@ -5,6 +5,7 @@ import {
   extractRolesFromJwt,
   hasOrgPortalRole,
   isAdminRole,
+  isMobileOnlyRole,
 } from "@/shared/auth/roles";
 import {
   type OrganizationMembership,
@@ -86,10 +87,16 @@ export async function requireOrgContext(): Promise<OrgContext> {
   if (!ctx) redirect("/login?next=/org");
 
   const memberships = await getUserMemberships();
-  if (memberships.length === 0 && !hasOrgPortalRole(ctx.roles)) {
-    redirect("/register/org");
-  }
   if (memberships.length === 0) {
+    if (isAdminRole(ctx.roles)) {
+      redirect("/admin");
+    }
+    if (isMobileOnlyRole(ctx.roles)) {
+      redirect("/unauthorized?reason=mobile_only");
+    }
+    if (!hasOrgPortalRole(ctx.roles)) {
+      redirect("/register/org");
+    }
     redirect("/unauthorized");
   }
 

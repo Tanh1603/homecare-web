@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Calendar,
@@ -737,9 +738,19 @@ export function OrgScheduleCalendar({
                             </div>
                             <div className="text-muted-foreground">
                               Nguồn: {slot.source}
-                              {slot.allocatedBookingId
-                                ? ` · Booking #${slot.allocatedBookingId.slice(0, 8)}`
-                                : ""}
+                              {slot.allocatedBookingId ? (
+                                <>
+                                  {" · "}
+                                  <Link
+                                    href={`/org/operations?tab=bookings&selected=${encodeURIComponent(
+                                      slot.allocatedBookingId
+                                    )}`}
+                                    className="font-medium text-primary hover:underline underline-offset-2"
+                                  >
+                                    Booking #{slot.allocatedBookingId.slice(0, 8)}
+                                  </Link>
+                                </>
+                              ) : null}
                             </div>
                           </div>
                           <Badge
@@ -780,6 +791,15 @@ export function OrgScheduleCalendar({
                         onClick={() => setInspectorTab("exceptions")}
                       >
                         Đổi giờ / Thêm giờ ngày này
+                      </Button>
+                      <Button asChild size="sm" variant="ghost">
+                        <Link
+                          href={`/org/workforce?view=roster&techId=${encodeURIComponent(
+                            inspectorTech.technicianId
+                          )}`}
+                        >
+                          Mở hồ sơ KTV
+                        </Link>
                       </Button>
                     </div>
                   ) : null}
