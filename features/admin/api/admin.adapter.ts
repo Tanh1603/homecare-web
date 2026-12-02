@@ -74,6 +74,23 @@ interface SupabaseAdminUserRaw {
   app_metadata?: Record<string, unknown>;
 }
 
+export function isSupabaseUserSuspended(user: SupabaseAdminUserRaw): boolean {
+  const statusClaim =
+    typeof user.app_metadata?.user_status === "string"
+      ? user.app_metadata.user_status.trim().toUpperCase()
+      : "";
+  if (statusClaim === "SUSPENDED" || statusClaim === "BANNED") {
+    return true;
+  }
+  if (typeof user.banned_until === "string" && user.banned_until.trim()) {
+    const bannedUntilMs = Date.parse(user.banned_until);
+    if (!Number.isNaN(bannedUntilMs) && bannedUntilMs > Date.now()) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function resolveSupabaseRole(
   user: SupabaseAdminUserRaw,
   dbRoles: string[] = []
@@ -166,7 +183,7 @@ async function listUsersFromSupabaseAdmin(): Promise<AdminUserItem[]> {
         fullName: metaName?.trim() || email.split("@")[0] || u.id,
         email,
         role: resolveSupabaseRole(u, dbRolesByUser.get(u.id) ?? []),
-        status: u.banned_until ? "SUSPENDED" : "ACTIVE",
+        status: isSupabaseUserSuspended(u) ? "SUSPENDED" : "ACTIVE",
         createdAt: u.created_at ?? new Date().toISOString(),
       };
     });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveSupabaseRole } from "../api/admin.adapter";
+import { isSupabaseUserSuspended, resolveSupabaseRole } from "../api/admin.adapter";
 
 describe("resolveSupabaseRole", () => {
   it("ignores untrusted user_metadata.role spoofing", () => {
@@ -35,5 +35,49 @@ describe("resolveSupabaseRole", () => {
         ["TECHNICIAN"]
       )
     ).toBe("ORGANIZATION");
+  });
+});
+
+describe("isSupabaseUserSuspended", () => {
+  it("recognizes app_metadata.user_status and future vs expired banned_until", () => {
+    expect(
+      isSupabaseUserSuspended({
+        id: "u-expired",
+        banned_until: "2020-01-01T00:00:00Z",
+        app_metadata: {},
+      })
+    ).toBe(false);
+
+    expect(
+      isSupabaseUserSuspended({
+        id: "u-future",
+        banned_until: "2099-01-01T00:00:00Z",
+        app_metadata: {},
+      })
+    ).toBe(true);
+
+    expect(
+      isSupabaseUserSuspended({
+        id: "u-suspended",
+        banned_until: null,
+        app_metadata: { user_status: "SUSPENDED" },
+      })
+    ).toBe(true);
+
+    expect(
+      isSupabaseUserSuspended({
+        id: "u-banned",
+        banned_until: null,
+        app_metadata: { user_status: "BANNED" },
+      })
+    ).toBe(true);
+
+    expect(
+      isSupabaseUserSuspended({
+        id: "u-active",
+        banned_until: null,
+        app_metadata: { user_status: "ACTIVE" },
+      })
+    ).toBe(false);
   });
 });
