@@ -74,16 +74,32 @@ interface SupabaseAdminUserRaw {
   app_metadata?: Record<string, unknown>;
 }
 
-function resolveSupabaseRole(
+export function isSupabaseUserSuspended(user: SupabaseAdminUserRaw): boolean {
+  const statusClaim =
+    typeof user.app_metadata?.user_status === "string"
+      ? user.app_metadata.user_status.trim().toUpperCase()
+      : "";
+  if (statusClaim === "SUSPENDED" || statusClaim === "BANNED") {
+    return true;
+  }
+  if (typeof user.banned_until === "string" && user.banned_until.trim()) {
+    const bannedUntilMs = Date.parse(user.banned_until);
+    if (!Number.isNaN(bannedUntilMs) && bannedUntilMs > Date.now()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function resolveSupabaseRole(
   user: SupabaseAdminUserRaw,
   dbRoles: string[] = []
 ): string {
   const candidates: string[] = [...dbRoles];
   const appRoles = user.app_metadata?.roles;
   const appUserRoles = user.app_metadata?.user_roles;
-  const metaRole = user.user_metadata?.role;
 
-  for (const source of [appRoles, appUserRoles, metaRole]) {
+  for (const source of [appRoles, appUserRoles]) {
     if (Array.isArray(source)) {
       source.forEach((v) => {
         if (typeof v === "string" && v.trim()) candidates.push(v.trim());
@@ -98,7 +114,14 @@ function resolveSupabaseRole(
       return preferred;
     }
   }
-  return candidates[0]?.toUpperCase() ?? "CUSTOMER";
+  if (candidates.length === 0) {
+    const accountType =
+      typeof user.app_metadata?.account_type === "string"
+        ? user.app_metadata.account_type.trim().toUpperCase()
+        : "";
+    return accountType === "MANAGED" ? "UNASSIGNED" : "CUSTOMER";
+  }
+  return candidates[0].toUpperCase();
 }
 
 async function listUsersFromSupabaseAdmin(): Promise<AdminUserItem[]> {
@@ -160,7 +183,7 @@ async function listUsersFromSupabaseAdmin(): Promise<AdminUserItem[]> {
         fullName: metaName?.trim() || email.split("@")[0] || u.id,
         email,
         role: resolveSupabaseRole(u, dbRolesByUser.get(u.id) ?? []),
-        status: u.banned_until ? "SUSPENDED" : "ACTIVE",
+        status: isSupabaseUserSuspended(u) ? "SUSPENDED" : "ACTIVE",
         createdAt: u.created_at ?? new Date().toISOString(),
       };
     });

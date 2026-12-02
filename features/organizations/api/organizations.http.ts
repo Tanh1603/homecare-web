@@ -1,8 +1,9 @@
 import { extractPageItems } from "@/shared/api/api-envelope";
 import { gatewayHeaders, requestGateway } from "@/shared/api/http-client";
 import {
+  cancelMediaUpload,
   requestPresignedUpload,
-  uploadFileViaPresignedUrl,
+  uploadMediaFile,
   type PresignedUploadResponse,
 } from "@/shared/api/media-upload";
 import {
@@ -116,14 +117,24 @@ export const organizationsHttpAdapter = {
 
   async uploadEvidenceFile(
     file: File,
-    documentType = "LEGAL_DOCUMENT"
+    documentType = "LEGAL_DOCUMENT",
+    options?: {
+      signal?: AbortSignal;
+      onProgress?: (percentage: number) => void;
+    }
   ): Promise<OrganizationEvidenceRef> {
-    return uploadFileViaPresignedUrl({
-      presignUrl: "/api/gateway/organizations/evidence/presign",
+    return uploadMediaFile({
+      purpose: "ORG_LEGAL_EVIDENCE",
       file,
       documentType,
       scope: "personal",
+      signal: options?.signal,
+      onProgress: options?.onProgress,
     });
+  },
+
+  async cancelEvidenceUpload(mediaId: string): Promise<void> {
+    return cancelMediaUpload(mediaId, { scope: "personal" });
   },
 
   async review(

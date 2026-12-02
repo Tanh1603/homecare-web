@@ -5,7 +5,10 @@ import Image from "next/image";
 import { ExternalLink, FileText, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { unwrapApiResponse, type ApiResponse } from "@/shared/api/api-envelope";
-import { parseUploadedMediaRefs } from "@/shared/api/media-upload";
+import {
+  parseUploadedMediaRefs,
+  type UploadedMediaRef,
+} from "@/shared/api/media-upload";
 import { Badge } from "@/shared/ui/badge";
 import {
   Attachment,
@@ -31,6 +34,20 @@ function isImageMedia(contentType?: string, nameOrKey?: string): boolean {
   return Boolean(nameOrKey && /\.(png|jpe?g|webp|gif)$/i.test(nameOrKey));
 }
 
+function getItemCacheKey(item: UploadedMediaRef): string {
+  return item.mediaId ? `media:${item.mediaId}` : item.objectKey;
+}
+
+function buildSignedUrlEndpoint(
+  organizationId: string,
+  item: UploadedMediaRef
+): string {
+  const query = item.mediaId
+    ? `mediaId=${encodeURIComponent(item.mediaId)}`
+    : `objectKey=${encodeURIComponent(item.objectKey)}`;
+  return `/api/gateway/organizations/${encodeURIComponent(organizationId)}/evidence/signed-url?${query}`;
+}
+
 export function EvidenceDocumentsList({
   value,
   organizationId,
@@ -51,29 +68,34 @@ export function EvidenceDocumentsList({
   const items = React.useMemo(() => parseUploadedMediaRefs(value), [value]);
   const [openingKey, setOpeningKey] = React.useState<string | null>(null);
   const [signedUrls, setSignedUrls] = React.useState<Record<string, string>>({});
+  const failedCacheKeys = React.useRef(new Set<string>());
 
   React.useEffect(() => {
     if (!organizationId || items.length === 0) return;
-    const imageItems = items.filter(
-      (it) =>
+    const imageItems = items.filter((it) => {
+      const cacheKey = getItemCacheKey(it);
+      return (
         isImageMedia(it.contentType, it.fileName || it.objectKey) &&
+        !it.publicUrl &&
         !/^https?:\/\//i.test(it.objectKey) &&
         !localUrls?.has(it.objectKey) &&
-        !signedUrls[it.objectKey]
-    );
+        !signedUrls[cacheKey] &&
+        !failedCacheKeys.current.has(cacheKey)
+      );
+    });
     if (imageItems.length === 0) return;
     let cancelled = false;
     void Promise.all(
       imageItems.map(async (it) => {
+        const cacheKey = getItemCacheKey(it);
         try {
-          const res = await fetch(
-            `/api/gateway/organizations/${encodeURIComponent(organizationId)}/evidence/signed-url?objectKey=${encodeURIComponent(it.objectKey)}`,
-            { headers: { "x-homecare-scope": "personal" } }
-          );
+          const res = await fetch(buildSignedUrlEndpoint(organizationId, it), {
+            headers: { "x-homecare-scope": "personal" },
+          });
           if (!res.ok) return null;
           const json = (await res.json()) as ApiResponse<{ signedUrl?: string }>;
           const data = unwrapApiResponse(json);
-          return data.signedUrl ? ([it.objectKey, data.signedUrl] as const) : null;
+          return data.signedUrl ? ([cacheKey, data.signedUrl] as const) : null;
         } catch {
           return null;
         }
@@ -93,26 +115,27 @@ export function EvidenceDocumentsList({
     };
   }, [items, organizationId, localUrls, signedUrls]);
 
-  async function handleOpenSigned(objectKey: string) {
+  async function handleOpenSigned(item: UploadedMediaRef) {
     if (!organizationId) return;
-    const cached = signedUrls[objectKey];
+    const cacheKey = getItemCacheKey(item);
+    const cached = signedUrls[cacheKey];
     if (cached) {
       window.open(cached, "_blank", "noopener,noreferrer");
       return;
     }
-    setOpeningKey(objectKey);
+    setOpeningKey(item.objectKey);
     try {
-      const res = await fetch(
-        `/api/gateway/organizations/${encodeURIComponent(organizationId)}/evidence/signed-url?objectKey=${encodeURIComponent(objectKey)}`,
-        { headers: { "x-homecare-scope": "personal" } }
-      );
+      const res = await fetch(buildSignedUrlEndpoint(organizationId, item), {
+        headers: { "x-homecare-scope": "personal" },
+      });
       const json = (await res.json()) as ApiResponse<{ signedUrl?: string }>;
       const data = unwrapApiResponse(json);
       if (!data.signedUrl) {
         toast.error("Không thể tạo liên kết xem tài liệu.");
         return;
       }
-      setSignedUrls((prev) => ({ ...prev, [objectKey]: data.signedUrl! }));
+      failedCacheKeys.current.delete(cacheKey);
+      setSignedUrls((prev) => ({ ...prev, [cacheKey]: data.signedUrl! }));
       window.open(data.signedUrl, "_blank", "noopener,noreferrer");
     } catch (err) {
       toast.error(
@@ -144,10 +167,16 @@ export function EvidenceDocumentsList({
         const typeLabel =
           DEFAULT_DOCUMENT_TYPE_LABELS[item.documentType ?? ""] ??
           item.documentType;
-        const viewUrl = localUrls?.get(item.objectKey) ?? (
-          /^https?:\/\//i.test(item.objectKey) ? item.objectKey : undefined
-        );
-        const previewSrc = viewUrl ?? signedUrls[item.objectKey];
+        const cacheKey = getItemCacheKey(item);
+        const directPublicUrl =
+          item.publicUrl && /^https?:\/\//i.test(item.publicUrl)
+            ? item.publicUrl
+            : undefined;
+        const viewUrl =
+          localUrls?.get(item.objectKey) ??
+          directPublicUrl ??
+          (/^https?:\/\//i.test(item.objectKey) ? item.objectKey : undefined);
+        const previewSrc = viewUrl ?? signedUrls[cacheKey];
         const showThumb =
           Boolean(previewSrc) &&
           isImageMedia(item.contentType, item.fileName || item.objectKey);
@@ -156,7 +185,7 @@ export function EvidenceDocumentsList({
 
         return (
           <Attachment
-            key={`${item.bucket}-${item.objectKey}`}
+            key={`${item.mediaId ?? item.bucket}-${item.objectKey}`}
             size="sm"
             role="listitem"
             className="w-full rounded-lg border-border bg-surface-secondary/70"
@@ -169,6 +198,16 @@ export function EvidenceDocumentsList({
                   width={40}
                   height={40}
                   unoptimized
+                  onError={() => {
+                    if (!viewUrl && signedUrls[cacheKey]) {
+                      failedCacheKeys.current.add(cacheKey);
+                      setSignedUrls((prev) => {
+                        const next = { ...prev };
+                        delete next[cacheKey];
+                        return next;
+                      });
+                    }
+                  }}
                   className="h-full w-full object-cover"
                 />
               ) : (
@@ -207,7 +246,7 @@ export function EvidenceDocumentsList({
                   variant="ghost"
                   size="sm"
                   disabled={isOpening || isRemoving || disabled}
-                  onClick={() => void handleOpenSigned(item.objectKey)}
+                  onClick={() => void handleOpenSigned(item)}
                   className="h-7 px-2 text-xs text-primary"
                   aria-label={`Xem ${item.fileName}`}
                 >
