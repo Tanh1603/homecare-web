@@ -22,6 +22,11 @@ export interface OrgBookingItem {
   allocationStatus?: string;
   purpose?: "REPAIR" | "INSTALLATION" | string;
   productReady?: boolean;
+  rescheduleCount?: number;
+  pendingRescheduleStart?: string | null;
+  pendingRescheduleEnd?: string | null;
+  pendingRescheduleBy?: string | null;
+  pendingRescheduleReason?: string | null;
   version?: number;
 }
 
@@ -188,6 +193,11 @@ interface BackendBooking {
   allocationStatus?: string;
   purpose?: string;
   productReady?: boolean;
+  rescheduleCount?: number;
+  pendingRescheduleStart?: string | null;
+  pendingRescheduleEnd?: string | null;
+  pendingRescheduleBy?: string | null;
+  pendingRescheduleReason?: string | null;
   version?: number;
 }
 
@@ -296,6 +306,11 @@ export function mapBooking(b: BackendBooking): OrgBookingItem {
     allocationStatus: b.allocationStatus,
     purpose: b.purpose,
     productReady: b.productReady,
+    rescheduleCount: b.rescheduleCount,
+    pendingRescheduleStart: b.pendingRescheduleStart ?? null,
+    pendingRescheduleEnd: b.pendingRescheduleEnd ?? null,
+    pendingRescheduleBy: b.pendingRescheduleBy ?? null,
+    pendingRescheduleReason: b.pendingRescheduleReason ?? null,
     version: b.version,
   };
 }

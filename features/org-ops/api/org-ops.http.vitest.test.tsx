@@ -138,4 +138,55 @@ describe("manual refund HTTP contract", () => {
       })
     );
   });
+
+  it("sends If-Match and payload on requestReschedule and confirmReschedule", async () => {
+    const requestSpy = vi
+      .spyOn(browserHttpClient, "request")
+      .mockResolvedValue({
+        status: 200,
+        data: { success: true, data: { id: "bk-1", status: "ASSIGNED", version: 4 } },
+      });
+
+    await orgOpsHttpApi.requestReschedule("org-1", "bk-1", 3, {
+      preferredStart: "2026-12-05T02:00:00.000Z",
+      preferredEnd: "2026-12-05T04:00:00.000Z",
+      reason: "  Đổi ca KTV  ",
+    });
+
+    expect(requestSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "/bookings/bk-1/reschedule-request",
+        method: "POST",
+        headers: expect.objectContaining({
+          "X-Organization-Id": "org-1",
+          "If-Match": '"v3"',
+        }),
+        data: {
+          preferredStart: "2026-12-05T02:00:00.000Z",
+          preferredEnd: "2026-12-05T04:00:00.000Z",
+          reason: "Đổi ca KTV",
+        },
+      })
+    );
+
+    await orgOpsHttpApi.confirmReschedule("org-1", "bk-1", 4, {
+      approved: true,
+      reason: "  OK  ",
+    });
+
+    expect(requestSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "/bookings/bk-1/reschedule-confirm",
+        method: "POST",
+        headers: expect.objectContaining({
+          "X-Organization-Id": "org-1",
+          "If-Match": '"v4"',
+        }),
+        data: {
+          approved: true,
+          reason: "OK",
+        },
+      })
+    );
+  });
 });

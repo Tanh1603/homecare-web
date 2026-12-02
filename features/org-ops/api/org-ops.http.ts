@@ -299,6 +299,11 @@ export interface BookingDetailDto {
   quotedPrice: number;
   preferredStart?: string | null;
   preferredEnd?: string | null;
+  rescheduleCount?: number;
+  pendingRescheduleStart?: string | null;
+  pendingRescheduleEnd?: string | null;
+  pendingRescheduleBy?: string | null;
+  pendingRescheduleReason?: string | null;
   createdAt?: string;
   version?: number;
   workUpdates?: BookingWorkUpdateDto[];
@@ -441,6 +446,41 @@ export const orgOpsHttpApi = {
       method: "POST",
       headers: gatewayHeaders({ organizationId, version }),
       data: { reason: reason?.trim() || "Hủy bởi đối tác" },
+    });
+  },
+
+  async requestReschedule(
+    organizationId: string,
+    bookingId: string,
+    version: number | undefined,
+    input: { preferredStart: string; preferredEnd: string; reason?: string }
+  ): Promise<BookingDetailDto> {
+    return requestGateway<BookingDetailDto>({
+      url: `/bookings/${encodeURIComponent(bookingId)}/reschedule-request`,
+      method: "POST",
+      headers: gatewayHeaders({ organizationId, version }),
+      data: {
+        preferredStart: input.preferredStart,
+        preferredEnd: input.preferredEnd,
+        reason: input.reason?.trim() || undefined,
+      },
+    });
+  },
+
+  async confirmReschedule(
+    organizationId: string,
+    bookingId: string,
+    version: number | undefined,
+    input: { approved: boolean; reason?: string }
+  ): Promise<BookingDetailDto> {
+    return requestGateway<BookingDetailDto>({
+      url: `/bookings/${encodeURIComponent(bookingId)}/reschedule-confirm`,
+      method: "POST",
+      headers: gatewayHeaders({ organizationId, version }),
+      data: {
+        approved: input.approved,
+        reason: input.reason?.trim() || undefined,
+      },
     });
   },
 

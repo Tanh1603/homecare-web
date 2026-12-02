@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { Receipt, Eye, PackageCheck, Scale, UserCheck, XCircle } from "lucide-react";
+import { CalendarClock, Receipt, Eye, PackageCheck, Scale, UserCheck, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { OrgDisputeResponseDrawer } from "@/features/disputes/components/org-dispute-response-drawer";
 import { OrgPartsReviewDrawer } from "@/features/warranties/components/org-parts-review-drawer";
@@ -42,13 +42,11 @@ import {
 
 export { assignmentUnavailableLabel, bookingAssignmentAction, formatBookingServiceName };
 
-const TERMINAL_BOOKING_STATUSES = new Set([
-  "COMPLETED",
-  "ACCEPTED",
-  "CUSTOMER_NO_SHOW",
-  "CLOSED_UNRESOLVED",
-  "CANCELLED",
-  "EXPIRED",
+const CANCELLABLE_BOOKING_STATUSES = new Set(["REQUESTED", "ASSIGNED"]);
+const RESCHEDULABLE_BOOKING_STATUSES = new Set([
+  "REQUESTED",
+  "ASSIGNED",
+  "WAITING_FOR_PARTS",
 ]);
 
 const WORK_UPDATE_LABELS: Readonly<Record<string, string>> = {
@@ -62,6 +60,7 @@ const WORK_UPDATE_LABELS: Readonly<Record<string, string>> = {
 
 const EXTRA_COST_LABELS: Readonly<Record<string, string>> = {
   PENDING: "Chờ duyệt",
+  PENDING_APPROVAL: "Chờ duyệt",
   APPROVED: "Đã duyệt",
   REJECTED: "Đã từ chối",
   EXPIRED: "Hết hạn",
@@ -83,6 +82,11 @@ export function OrgBookingsTable({
     null
   );
   const [reason, setReason] = React.useState("");
+  const [rescheduleTarget, setRescheduleTarget] =
+    React.useState<OrgBookingItem | null>(null);
+  const [rescheduleStart, setRescheduleStart] = React.useState("");
+  const [rescheduleEnd, setRescheduleEnd] = React.useState("");
+  const [rescheduleReason, setRescheduleReason] = React.useState("");
 
   const [assignTarget, setAssignTarget] =
     React.useState<OrgBookingItem | null>(null);
@@ -135,6 +139,89 @@ export function OrgBookingsTable({
     },
   });
 
+  const rescheduleMutation = useMutation({
+    mutationFn: (vars: {
+      target: OrgBookingItem;
+      preferredStart: string;
+      preferredEnd: string;
+      reason: string;
+    }) =>
+      orgOpsHttpApi.requestReschedule(
+        organizationId,
+        vars.target.id,
+        vars.target.version,
+        {
+          preferredStart: vars.preferredStart,
+          preferredEnd: vars.preferredEnd,
+          reason: vars.reason,
+        }
+      ),
+    onSuccess: (updated, vars) => {
+      setBookings((prev) =>
+        prev.map((b) =>
+          b.id === vars.target.id
+            ? {
+                ...b,
+                pendingRescheduleStart: updated.pendingRescheduleStart ?? vars.preferredStart,
+                pendingRescheduleEnd: updated.pendingRescheduleEnd ?? vars.preferredEnd,
+                pendingRescheduleBy: updated.pendingRescheduleBy ?? "PROVIDER",
+                pendingRescheduleReason: updated.pendingRescheduleReason ?? (vars.reason || null),
+                version: updated.version ?? b.version,
+              }
+            : b
+        )
+      );
+      toast.success("Đã gửi đề xuất đổi lịch hẹn");
+      setRescheduleTarget(null);
+      setRescheduleReason("");
+      router.refresh();
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Không thể gửi đề xuất đổi lịch");
+    },
+  });
+
+  const confirmRescheduleMutation = useMutation({
+    mutationFn: (vars: {
+      bookingId: string;
+      version?: number;
+      approved: boolean;
+      reason?: string;
+    }) =>
+      orgOpsHttpApi.confirmReschedule(
+        organizationId,
+        vars.bookingId,
+        vars.version,
+        { approved: vars.approved, reason: vars.reason }
+      ),
+    onSuccess: (updated, vars) => {
+      setDetailTarget(updated);
+      setBookings((prev) =>
+        prev.map((b) =>
+          b.id === vars.bookingId
+            ? {
+                ...b,
+                status: updated.status,
+                scheduledAt: updated.preferredStart ?? b.scheduledAt,
+                scheduledEnd: updated.preferredEnd ?? b.scheduledEnd,
+                rescheduleCount: updated.rescheduleCount ?? b.rescheduleCount,
+                pendingRescheduleStart: updated.pendingRescheduleStart ?? null,
+                pendingRescheduleEnd: updated.pendingRescheduleEnd ?? null,
+                pendingRescheduleBy: updated.pendingRescheduleBy ?? null,
+                pendingRescheduleReason: updated.pendingRescheduleReason ?? null,
+                version: updated.version ?? b.version,
+              }
+            : b
+        )
+      );
+      toast.success(vars.approved ? "Đã chấp nhận đổi lịch hẹn" : "Đã từ chối đề xuất đổi lịch");
+      router.refresh();
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Không thể xử lý đề xuất đổi lịch");
+    },
+  });
+
   const busyId = cancelMutation.isPending
     ? cancelMutation.variables?.target.id ?? null
     : null;
@@ -164,13 +251,44 @@ export function OrgBookingsTable({
         quotedPrice: b.totalAmount,
         preferredStart: b.scheduledAt,
         preferredEnd: b.scheduledEnd,
+        rescheduleCount: b.rescheduleCount,
+        pendingRescheduleStart: b.pendingRescheduleStart ?? null,
+        pendingRescheduleEnd: b.pendingRescheduleEnd ?? null,
+        pendingRescheduleBy: b.pendingRescheduleBy ?? null,
+        pendingRescheduleReason: b.pendingRescheduleReason ?? null,
         createdAt: b.createdAt,
+        version: b.version,
         workUpdates: [],
       });
       detailMutation.mutate(b.id);
     },
     [detailMutation]
   );
+
+  function toDatetimeLocalValue(iso?: string | null): string {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function handleRescheduleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!rescheduleTarget || rescheduleMutation.isPending) return;
+    const startMs = Date.parse(rescheduleStart);
+    const endMs = Date.parse(rescheduleEnd);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+      toast.error("Thời gian kết thúc phải sau thời gian bắt đầu.");
+      return;
+    }
+    rescheduleMutation.mutate({
+      target: rescheduleTarget,
+      preferredStart: new Date(startMs).toISOString(),
+      preferredEnd: new Date(endMs).toISOString(),
+      reason: rescheduleReason,
+    });
+  }
 
   function handleCancelConfirm(e: React.FormEvent) {
     e.preventDefault();
@@ -266,7 +384,11 @@ export function OrgBookingsTable({
             b.status === "DISPUTED" || b.status === "ACCEPTED";
           const canReviewParts =
             SAME_ORG_REASSIGN_STATUSES.has(b.status) || b.status === "COMPLETED";
-          const canCancel = !TERMINAL_BOOKING_STATUSES.has(b.status);
+          const canReschedule =
+            RESCHEDULABLE_BOOKING_STATUSES.has(b.status) &&
+            (b.rescheduleCount ?? 0) < 2 &&
+            !b.pendingRescheduleStart;
+          const canCancel = CANCELLABLE_BOOKING_STATUSES.has(b.status);
           return (
             <div className="text-right">
               <RowActionsMenu
@@ -305,6 +427,18 @@ export function OrgBookingsTable({
                         icon: PackageCheck,
                         hidden: !canReviewParts,
                         onSelect: () => setPartsBookingId(b.id),
+                      },
+                      {
+                        id: "reschedule",
+                        label: "Đề xuất đổi lịch",
+                        icon: CalendarClock,
+                        hidden: !canReschedule,
+                        onSelect: () => {
+                          setRescheduleTarget(b);
+                          setRescheduleStart(toDatetimeLocalValue(b.scheduledAt));
+                          setRescheduleEnd(toDatetimeLocalValue(b.scheduledEnd));
+                          setRescheduleReason("");
+                        },
                       },
                       {
                         id: "dispute-response",
@@ -479,6 +613,63 @@ export function OrgBookingsTable({
               ) : null}
             </div>
 
+            {detailTarget.pendingRescheduleStart ? (
+              <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-xs">
+                    {detailTarget.pendingRescheduleBy === "CUSTOMER"
+                      ? "Khách hàng đề xuất đổi lịch"
+                      : "Đề xuất đổi lịch đang chờ khách xác nhận"}
+                  </span>
+                  <Badge variant="outline">
+                    {formatBookingTime(
+                      detailTarget.pendingRescheduleStart,
+                      detailTarget.pendingRescheduleEnd
+                    )}
+                  </Badge>
+                </div>
+                {detailTarget.pendingRescheduleReason ? (
+                  <p className="text-xs text-muted-foreground">
+                    Lý do: {detailTarget.pendingRescheduleReason}
+                  </p>
+                ) : null}
+                {detailTarget.pendingRescheduleBy === "CUSTOMER" ? (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={confirmRescheduleMutation.isPending}
+                      onClick={() =>
+                        confirmRescheduleMutation.mutate({
+                          bookingId: detailTarget.id,
+                          version: detailTarget.version,
+                          approved: true,
+                        })
+                      }
+                    >
+                      Đồng ý đổi lịch
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={confirmRescheduleMutation.isPending}
+                      onClick={() =>
+                        confirmRescheduleMutation.mutate({
+                          bookingId: detailTarget.id,
+                          version: detailTarget.version,
+                          approved: false,
+                          reason: "Đơn vị không sắp xếp được khung giờ này",
+                        })
+                      }
+                    >
+                      Từ chối đổi lịch
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
             <div className="space-y-2">
               <h3 className="font-semibold">
                 Tiến độ & minh chứng công việc
@@ -612,6 +803,70 @@ export function OrgBookingsTable({
                 disabled={Boolean(busyId)}
               >
                 {busyId ? "Đang xử lý..." : "Xác nhận hủy"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(rescheduleTarget)}
+        onOpenChange={(open) => {
+          if (!open && !rescheduleMutation.isPending) setRescheduleTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Đề xuất đổi lịch hẹn</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleRescheduleSubmit} className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Gửi đề xuất đổi thời gian cho lịch{" "}
+              <span className="font-medium text-foreground">
+                {rescheduleTarget && formatBookingServiceName(rescheduleTarget.serviceName)}
+              </span>
+              . Khách hàng cần xác nhận trước khi áp dụng.
+            </p>
+            <div className="space-y-1.5">
+              <Label htmlFor="booking-reschedule-start">Thời gian bắt đầu mới</Label>
+              <Input
+                id="booking-reschedule-start"
+                type="datetime-local"
+                required
+                value={rescheduleStart}
+                onChange={(e) => setRescheduleStart(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="booking-reschedule-end">Thời gian kết thúc mới</Label>
+              <Input
+                id="booking-reschedule-end"
+                type="datetime-local"
+                required
+                value={rescheduleEnd}
+                onChange={(e) => setRescheduleEnd(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="booking-reschedule-reason">Lý do đổi lịch</Label>
+              <Input
+                id="booking-reschedule-reason"
+                value={rescheduleReason}
+                onChange={(e) => setRescheduleReason(e.target.value)}
+                placeholder="VD: Kỹ thuật viên gặp sự cố kẹt xe / điều phối lại..."
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={rescheduleMutation.isPending}
+                onClick={() => setRescheduleTarget(null)}
+              >
+                Đóng
+              </Button>
+              <Button type="submit" disabled={rescheduleMutation.isPending}>
+                {rescheduleMutation.isPending ? "Đang gửi..." : "Gửi đề xuất"}
               </Button>
             </div>
           </form>
