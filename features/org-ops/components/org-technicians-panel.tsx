@@ -57,9 +57,15 @@ function specialtyLabel(code: string): string {
 export function OrgTechniciansPanel({
   organizationId,
   initialTechnicians,
+  selectedTechnicianId = null,
+  onSelectTechnician,
+  onOpenCalendar,
 }: {
   organizationId: string;
   initialTechnicians: OrgTechnicianItem[];
+  selectedTechnicianId?: string | null;
+  onSelectTechnician?: (techId: string | null) => void;
+  onOpenCalendar?: () => void;
 }) {
   const router = useRouter();
   const [techs, setTechs] =
@@ -324,13 +330,32 @@ export function OrgTechniciansPanel({
     await loadScheduleMutation.mutateAsync(techId).catch(() => {});
   }
 
+  const lastSyncedTechIdRef = React.useRef<string | null>(null);
+
   const openSchedules = React.useCallback(
     (t: OrgTechnicianItem) => {
+      lastSyncedTechIdRef.current = t.id;
       setScheduleTech(t);
+      onSelectTechnician?.(t.id);
       loadScheduleMutation.mutate(t.id);
     },
-    [loadScheduleMutation]
+    [loadScheduleMutation, onSelectTechnician]
   );
+
+  React.useEffect(() => {
+    if (!selectedTechnicianId) {
+      if (lastSyncedTechIdRef.current) {
+        lastSyncedTechIdRef.current = null;
+        setScheduleTech(null);
+      }
+      return;
+    }
+    if (lastSyncedTechIdRef.current === selectedTechnicianId) return;
+    const match = techs.find((t) => t.id === selectedTechnicianId);
+    if (match) {
+      openSchedules(match);
+    }
+  }, [selectedTechnicianId, techs, openSchedules]);
 
   function handleAddSchedule(e: React.FormEvent) {
     e.preventDefault();
@@ -449,12 +474,19 @@ export function OrgTechniciansPanel({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button asChild size="sm" variant="outline">
-          <Link href="/org/schedules">
+        {onOpenCalendar ? (
+          <Button type="button" size="sm" variant="outline" onClick={onOpenCalendar}>
             <Calendar className="h-4 w-4" />
             Lịch làm việc tập trung
-          </Link>
-        </Button>
+          </Button>
+        ) : (
+          <Button asChild size="sm" variant="outline">
+            <Link href="/org/workforce?view=calendar">
+              <Calendar className="h-4 w-4" />
+              Lịch làm việc tập trung
+            </Link>
+          </Button>
+        )}
         <Button size="sm" onClick={openCreate}>
           <Plus className="h-4 w-4" />
           Thêm kỹ thuật viên
@@ -591,7 +623,10 @@ export function OrgTechniciansPanel({
 
       <ContextInspector
         open={Boolean(scheduleTech)}
-        onClose={() => setScheduleTech(null)}
+        onClose={() => {
+          setScheduleTech(null);
+          onSelectTechnician?.(null);
+        }}
         title={`Lịch làm việc — ${scheduleTech?.fullName ?? ""}`}
         subtitle="Thiết lập lịch tuần định kỳ, ngày nghỉ / đổi ca ngoại lệ và xem khung giờ thực tế nhận Booking."
         className="max-w-2xl"

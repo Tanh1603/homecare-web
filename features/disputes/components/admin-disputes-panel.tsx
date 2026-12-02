@@ -31,6 +31,7 @@ import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
 import { RowActionsMenu } from "@/shared/ui/row-actions-menu";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { formatDate, formatShortId } from "@/shared/lib/utils";
+import { normalizeMediaUrl } from "@/shared/api/media-upload";
 
 const TERMINAL_STATUSES = new Set(["RESOLVED", "ESCALATED", "CLOSED"]);
 
@@ -427,11 +428,12 @@ export function AdminDisputesPanel({
               ) : null}
               {d.evidence?.length ? (
                 <div className="mt-1.5 flex flex-wrap gap-2">
-                  {d.evidence.map((ev, idx) =>
-                    ev.signedUrl ? (
+                  {d.evidence.map((ev, idx) => {
+                    const mediaHref = ev.signedUrl ? normalizeMediaUrl(ev.signedUrl) : null;
+                    return mediaHref ? (
                       <a
                         key={ev.id}
-                        href={ev.signedUrl}
+                        href={mediaHref}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
@@ -439,8 +441,8 @@ export function AdminDisputesPanel({
                         Bằng chứng {idx + 1} ({ev.uploaderRole})
                         <ExternalLink className="h-3 w-3" />
                       </a>
-                    ) : null
-                  )}
+                    ) : null;
+                  })}
                 </div>
               ) : null}
             </div>

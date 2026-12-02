@@ -18,21 +18,19 @@ import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
 import { Skeleton } from "@/shared/ui/skeleton";
-import { getServiceCategoryMeta } from "./org-services-panel";
+import {
+  formatBookingServiceName,
+  getServiceCategoryMeta,
+  PURPOSE_LABELS,
+} from "../lib/service-labels";
+
+export { formatBookingServiceName, PURPOSE_LABELS };
 
 export const SAME_ORG_REASSIGN_STATUSES = new Set([
   "WAITING_FOR_PARTS",
   "REVISION_REQUESTED",
   "IN_PROGRESS",
 ]);
-
-export const PURPOSE_LABELS: Readonly<Record<string, string>> = {
-  DIAGNOSTIC: "Khảo sát",
-  REPAIR: "Sửa chữa",
-  INSTALLATION: "Lắp đặt",
-  REPLACEMENT: "Thay thế",
-  WARRANTY_REWORK: "Xử lý bảo hành",
-};
 
 export const ALLOCATION_LABELS: Readonly<Record<string, string>> = {
   UNALLOCATED: "Chưa phân công",
@@ -55,12 +53,6 @@ export function formatBookingTime(value?: string | null, end?: string | null) {
   return endTimestamp > timestamp
     ? bookingTime.formatRange(timestamp, endTimestamp)
     : bookingTime.format(timestamp);
-}
-
-export function formatBookingServiceName(name: string) {
-  const category = /^([A-Z][A-Z0-9_]*)\s*\(([A-Z_]+)\)$/.exec(name);
-  if (!category) return getServiceCategoryMeta(name)?.label ?? name;
-  return getServiceCategoryMeta(category[1])?.label ?? PURPOSE_LABELS[category[2]] ?? "Dịch vụ";
 }
 
 export function assignmentUnavailableLabel(reason?: string | null): string | null {

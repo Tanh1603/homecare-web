@@ -4,6 +4,7 @@ export const WEB_ORG_ROLES = [
   "PROVIDER",
   "MERCHANT",
 ] as const;
+export const MOBILE_ONLY_ROLES = ["CUSTOMER", "TECHNICIAN"] as const;
 
 export type WebRole = typeof WEB_ADMIN_ROLE | (typeof WEB_ORG_ROLES)[number];
 
@@ -61,5 +62,12 @@ export function isAdminRole(roles: string[]): boolean {
 export function hasOrgPortalRole(roles: string[]): boolean {
   return roles.some((r) =>
     (WEB_ORG_ROLES as readonly string[]).includes(r)
+  );
+}
+
+export function isMobileOnlyRole(roles: string[]): boolean {
+  if (isAdminRole(roles) || hasOrgPortalRole(roles)) return false;
+  return roles.some((r) =>
+    (MOBILE_ONLY_ROLES as readonly string[]).includes(r)
   );
 }

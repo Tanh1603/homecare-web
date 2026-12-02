@@ -10,7 +10,6 @@ import {
   SlidersHorizontal,
   Star,
   Users,
-  Wrench,
 } from "lucide-react";
 import { PortalShell, type NavGroup } from "@/shared/ui/portal-shell";
 
@@ -34,7 +33,6 @@ const ADMIN_NAV_GROUPS: NavGroup[] = [
         icon: Building2,
       },
       { href: "/admin/users", label: "Người dùng", icon: Users },
-      { href: "/admin/technicians", label: "Kỹ thuật viên", icon: Wrench },
     ],
   },
   {

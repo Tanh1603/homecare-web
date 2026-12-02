@@ -237,12 +237,12 @@ export default async function AdminDashboardPage() {
                 <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" />
               </Link>
               <Link
-                href="/admin/technicians"
+                href="/admin/organizations"
                 className="flex items-center justify-between rounded-lg border border-border-subtle bg-surface-secondary px-3 py-2.5 text-xs font-medium text-foreground hover:bg-secondary transition-colors"
               >
                 <span className="flex items-center gap-2">
                   <Wrench className="h-3.5 w-3.5 text-success" />
-                  Giám sát kỹ thuật viên
+                  Tổ chức &amp; Kỹ thuật viên
                 </span>
                 <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" />
               </Link>
