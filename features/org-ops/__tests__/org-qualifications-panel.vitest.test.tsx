@@ -17,75 +17,104 @@ describe("OrgQualificationsPanel", () => {
     cleanup();
   });
 
-  it("loads saved qualification files with signed image preview and deletes last file via BE endpoints", async () => {
-    const initialRefs = JSON.stringify([
-      {
-        documentType: "AC_REPAIR_INSTALL",
-        fileName: "chung-chi-dien-lanh.png",
-        objectKey: "organizations/user-1/cert-1.png",
-        bucket: "organization-evidence",
-        contentType: "image/png",
-      },
-    ]);
-
+  it("loads reusable credential cards with multi-category reuse badge, signed preview, expiry input, and deletes last file", async () => {
     const requestSpy = vi
       .spyOn(browserHttpClient, "request")
       .mockImplementation(async (config) => {
         const url = String(config.url ?? "");
         const method = String(config.method ?? "GET").toUpperCase();
-        if (url === "/service-categories" && method === "GET") {
+        if (url === "/providers/current/eligibility" && method === "GET") {
           return {
             status: 200,
             data: {
               success: true,
               data: [
                 {
-                  id: "cat-2",
-                  code: "AC_REPAIR_INSTALL",
-                  name: "Sửa chữa & Lắp đặt máy lạnh",
-                  displayOrder: 2,
+                  categoryId: "cat-2",
+                  categoryCode: "AC_REPAIR_INSTALL",
+                  categoryName: "Sửa chữa & Lắp đặt máy lạnh",
+                  riskLevel: "HIGH",
                   active: true,
                   requiresQualification: true,
-                  minWorkmanshipDays: 7,
-                  maxWorkmanshipDays: 90,
-                  defaultWorkmanshipDays: 30,
+                  eligible: false,
+                  requirements: [
+                    {
+                      requirementId: "req-1",
+                      credentialTypeId: "ctype-1",
+                      credentialTypeCode: "REFRIGERATION_LICENSE",
+                      credentialTypeName: "Chứng chỉ hành nghề điện lạnh",
+                      targetScope: "ORGANIZATION",
+                      required: true,
+                      requiresExpiry: true,
+                      effectiveStatus: "PENDING",
+                      satisfied: false,
+                      statusReason: "Đang chờ Admin xét duyệt",
+                      documents: [],
+                    },
+                  ],
                 },
                 {
-                  id: "cat-5",
-                  code: "SOLAR_PANEL_CARE",
-                  name: "Bảo trì điện mặt trời",
-                  displayOrder: 5,
+                  categoryId: "cat-5",
+                  categoryCode: "SOLAR_PANEL_CARE",
+                  categoryName: "Bảo trì điện mặt trời",
+                  riskLevel: "MEDIUM",
                   active: true,
                   requiresQualification: true,
-                  minWorkmanshipDays: 14,
-                  maxWorkmanshipDays: 180,
-                  defaultWorkmanshipDays: 30,
+                  eligible: false,
+                  requirements: [
+                    {
+                      requirementId: "req-2",
+                      credentialTypeId: "ctype-1",
+                      credentialTypeCode: "REFRIGERATION_LICENSE",
+                      credentialTypeName: "Chứng chỉ hành nghề điện lạnh",
+                      targetScope: "ORGANIZATION",
+                      required: true,
+                      requiresExpiry: true,
+                      effectiveStatus: "PENDING",
+                      satisfied: false,
+                      statusReason: "Đang chờ Admin xét duyệt",
+                      documents: [],
+                    },
+                  ],
                 },
               ],
             },
           };
         }
-        if (url === "/providers/current/qualifications" && method === "GET") {
+        if (url === "/providers/current/credentials" && method === "GET") {
           return {
             status: 200,
             data: {
               success: true,
               data: [
                 {
-                  id: "q-1",
-                  providerId: "p-1",
-                  category: "AC_REPAIR_INSTALL",
-                  status: "UNVERIFIED",
-                  evidenceRefs: initialRefs,
+                  id: "cred-1",
+                  ownerType: "ORGANIZATION",
+                  ownerId: "p-1",
+                  credentialTypeId: "ctype-1",
+                  credentialTypeCode: "REFRIGERATION_LICENSE",
+                  credentialTypeName: "Chứng chỉ hành nghề điện lạnh",
+                  expiresAt: "2027-12-31T23:59:59Z",
+                  status: "PENDING",
+                  effectiveStatus: "PENDING",
+                  requiredByCategoryCodes: ["AC_REPAIR_INSTALL", "SOLAR_PANEL_CARE"],
+                  documents: [
+                    {
+                      id: "doc-1",
+                      objectKey: "organizations/user-1/cert-1.png",
+                      bucket: "organization-evidence",
+                      fileName: "chung-chi-dien-lanh.png",
+                      contentType: "image/png",
+                    },
+                  ],
+                  createdAt: "2026-12-03T00:00:00Z",
+                  updatedAt: "2026-12-03T00:00:00Z",
                 },
               ],
             },
           };
         }
-        if (
-          url === "/providers/current/qualifications/AC_REPAIR_INSTALL" &&
-          method === "DELETE"
-        ) {
+        if (url === "/providers/current/credentials/cred-1" && method === "DELETE") {
           return { status: 204, data: null };
         }
         if (url.startsWith("/organizations/org-1/evidence") && method === "DELETE") {
@@ -118,7 +147,11 @@ describe("OrgQualificationsPanel", () => {
     expect(
       await screen.findByText("chung-chi-dien-lanh.png")
     ).toBeInTheDocument();
-    expect(await screen.findByText("Bảo trì điện mặt trời")).toBeInTheDocument();
+    expect(screen.getByText("Áp dụng 2 danh mục")).toBeInTheDocument();
+    expect(screen.getByText("Bảo trì điện mặt trời")).toBeInTheDocument();
+    expect(
+      (screen.getByLabelText(/Ngày hết hạn/i) as HTMLInputElement).value
+    ).toBe("2027-12-31");
 
     await waitFor(() => {
       const img = screen.getByAltText("chung-chi-dien-lanh.png") as HTMLImageElement;
@@ -132,7 +165,7 @@ describe("OrgQualificationsPanel", () => {
     await waitFor(() => {
       expect(requestSpy).toHaveBeenCalledWith(
         expect.objectContaining({
-          url: "/providers/current/qualifications/AC_REPAIR_INSTALL",
+          url: "/providers/current/credentials/cred-1",
           method: "DELETE",
         })
       );

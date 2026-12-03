@@ -1,3 +1,101 @@
+export type CategoryRiskLevel = "LOW" | "MEDIUM" | "HIGH";
+export type CredentialTargetScope = "ORGANIZATION" | "TECHNICIAN";
+export type CredentialStatus = "PENDING" | "VERIFIED" | "REJECTED" | "REVOKED";
+export type EffectiveRequirementStatus =
+  | "VERIFIED"
+  | "PENDING"
+  | "REJECTED"
+  | "REVOKED"
+  | "EXPIRED"
+  | "MISSING"
+  | "BLOCKED";
+
+export interface CategoryRequirementItem {
+  id: string;
+  credentialTypeId: string;
+  credentialTypeCode: string;
+  credentialTypeName: string;
+  targetScope: CredentialTargetScope;
+  required: boolean;
+  requiresExpiry: boolean;
+  displayOrder: number;
+}
+
+export interface CredentialTypeItem {
+  id: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  defaultTargetScope: CredentialTargetScope;
+  defaultRequiresExpiry: boolean;
+  active: boolean;
+  linkedRequirementCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CredentialDocumentSummary {
+  id: string;
+  mediaId?: string | null;
+  objectKey?: string | null;
+  bucket?: string | null;
+  fileName?: string | null;
+  contentType?: string | null;
+  fileSize?: number | null;
+}
+
+export interface CredentialItem {
+  id: string;
+  ownerType: CredentialTargetScope;
+  ownerId: string;
+  credentialTypeId: string;
+  credentialTypeCode: string;
+  credentialTypeName: string;
+  certificateNumber?: string | null;
+  issuedBy?: string | null;
+  issuedAt?: string | null;
+  expiresAt?: string | null;
+  status: CredentialStatus;
+  effectiveStatus: EffectiveRequirementStatus;
+  rejectionReason?: string | null;
+  verifiedBy?: string | null;
+  verifiedAt?: string | null;
+  requiredByCategoryCodes: string[];
+  documents: CredentialDocumentSummary[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RequirementEligibilityItem {
+  requirementId: string;
+  credentialTypeId: string;
+  credentialTypeCode: string;
+  credentialTypeName: string;
+  targetScope: CredentialTargetScope;
+  required: boolean;
+  requiresExpiry: boolean;
+  effectiveStatus: EffectiveRequirementStatus;
+  satisfied: boolean;
+  statusReason: string;
+  credentialId?: string | null;
+  credentialStatus?: CredentialStatus | null;
+  expiresAt?: string | null;
+  rejectionReason?: string | null;
+  documents: CredentialDocumentSummary[];
+}
+
+export interface CategoryEligibilityItem {
+  categoryId: string;
+  categoryCode: string;
+  categoryName: string;
+  riskLevel: CategoryRiskLevel;
+  active: boolean;
+  requiresQualification: boolean;
+  eligible: boolean;
+  blockingReason?: string | null;
+  requirements: RequirementEligibilityItem[];
+}
+
 export interface ServiceCategoryItem {
   id: string;
   code: string;
@@ -9,9 +107,11 @@ export interface ServiceCategoryItem {
   displayOrder: number;
   active: boolean;
   requiresQualification: boolean;
+  riskLevel?: CategoryRiskLevel;
   minWorkmanshipDays: number;
   maxWorkmanshipDays: number;
   defaultWorkmanshipDays: number;
+  requirements?: CategoryRequirementItem[];
 }
 
 export interface AdminServiceCategoryItem extends ServiceCategoryItem {
@@ -33,6 +133,12 @@ export const CATEGORY_ICON_OPTIONS = [
   { value: "sparkles", label: "Vệ sinh chuyên sâu (sparkles)" },
   { value: "settings", label: "Thiết bị thông minh (settings)" },
 ] as const;
+
+export const RISK_LEVEL_LABELS: Readonly<Record<CategoryRiskLevel, string>> = {
+  LOW: "Thấp",
+  MEDIUM: "Trung bình",
+  HIGH: "Cao",
+};
 
 /**
  * Historical/loading fallback for legacy service category codes when DB categories

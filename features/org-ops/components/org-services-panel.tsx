@@ -6,7 +6,7 @@ import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm, useWatch } from "react-hook-form";
-import { Award, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Award, CheckCircle2, Clock, Pencil, Plus, ShieldAlert, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
 import type {
@@ -38,8 +38,46 @@ import {
   resolveCategoryMeta,
   resolveServiceCategoryName,
   useActiveServiceCategories,
+  type CategoryEligibilityItem,
+  type EffectiveRequirementStatus,
   type ServiceCategoryItem,
 } from "@/shared/api/service-categories";
+
+function getCategoryEligibilityBadge(el?: CategoryEligibilityItem): {
+  label: string;
+  variant: "success" | "destructive" | "warning" | "secondary";
+} {
+  if (!el) {
+    return { label: "Chưa có hồ sơ", variant: "secondary" };
+  }
+  if (el.eligible) {
+    return { label: "Đã xác minh", variant: "success" };
+  }
+  if (el.requirements.some((r) => r.effectiveStatus === "EXPIRED")) {
+    return { label: "Hết hạn", variant: "destructive" };
+  }
+  if (el.requirements.some((r) => r.effectiveStatus === "PENDING")) {
+    return { label: "Chờ duyệt", variant: "secondary" };
+  }
+  if (
+    el.requirements.some(
+      (r) => r.effectiveStatus === "REJECTED" || r.effectiveStatus === "REVOKED"
+    )
+  ) {
+    return { label: "Cần nộp lại", variant: "destructive" };
+  }
+  return { label: "Chưa nộp", variant: "warning" };
+}
+
+const REQUIREMENT_STATUS_TEXT: Record<EffectiveRequirementStatus, string> = {
+  VERIFIED: "Đã xác minh",
+  PENDING: "Chờ duyệt",
+  EXPIRED: "Hết hạn",
+  REJECTED: "Từ chối",
+  REVOKED: "Đã thu hồi",
+  MISSING: "Chưa nộp",
+  BLOCKED: "Chưa hỗ trợ (03.3)",
+};
 
 const coverageAreaDraftSchema = z.object({
   locationCode: z.string(),
@@ -49,6 +87,7 @@ const coverageAreaDraftSchema = z.object({
 
 function createServiceFormSchema(
   categoryLookup: ReadonlyMap<string, ServiceCategoryItem>,
+  eligibilityByCategory: ReadonlyMap<string, CategoryEligibilityItem>,
   existingEditCategory?: string | null
 ) {
   return z
@@ -116,6 +155,15 @@ function createServiceFormSchema(
           path: ["coverageAreas"],
           message:
             "Cần ít nhất 1 khu vực phục vụ (Tỉnh/Thành hoặc Phường/Xã) trước khi bật Đang hoạt động.",
+        });
+      }
+      const elig = eligibilityByCategory.get(data.category.trim().toUpperCase());
+      if (data.active && elig && !elig.eligible) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["active"],
+          message:
+            "Chưa đáp ứng đủ hồ sơ chứng chỉ hợp lệ để kích hoạt. Hãy lưu dưới dạng Tạm ngưng (Nháp) hoặc hoàn tất hồ sơ.",
         });
       }
     });
@@ -205,9 +253,25 @@ export function OrgServicesPanel({
     () => buildCategoryLookup(activeCategories),
     [activeCategories]
   );
+  const eligibilityQuery = useQuery({
+    queryKey: ["org", organizationId, "eligibility"],
+    queryFn: () => orgOpsHttpApi.listCurrentEligibility(organizationId),
+  });
+  const eligibilityByCategory = React.useMemo(() => {
+    const map = new Map<string, CategoryEligibilityItem>();
+    for (const el of eligibilityQuery.data ?? []) {
+      map.set(el.categoryCode.trim().toUpperCase(), el);
+    }
+    return map;
+  }, [eligibilityQuery.data]);
   const serviceFormSchema = React.useMemo(
-    () => createServiceFormSchema(categoryLookup, editTarget?.category),
-    [categoryLookup, editTarget?.category]
+    () =>
+      createServiceFormSchema(
+        categoryLookup,
+        eligibilityByCategory,
+        editTarget?.category
+      ),
+    [categoryLookup, eligibilityByCategory, editTarget?.category]
   );
 
   const form = useForm<ServiceFormValues>({
@@ -227,17 +291,15 @@ export function OrgServicesPanel({
   const currentPriceType = watchedValues.priceType ?? "FIXED";
   const currentInspectionPolicy = watchedValues.inspectionFeePolicy ?? "NO_FEE";
   const selectedCategoryMeta = resolveCategoryMeta(currentCategory, categoryLookup);
+  const selectedEligibility = eligibilityByCategory.get(
+    currentCategory.trim().toUpperCase()
+  );
   const isEditingInactiveCategory =
     Boolean(editTarget) &&
     !categoriesQuery.isPending &&
     activeCategories.length > 0 &&
     !categoryLookup.has(currentCategory.trim().toUpperCase());
   const errors = form.formState.errors;
-
-  const qualificationsQuery = useQuery({
-    queryKey: ["org", organizationId, "qualifications"],
-    queryFn: () => orgOpsHttpApi.listCurrentQualifications(organizationId),
-  });
 
   const provinces = useQuery({
     queryKey: ["locations", "provinces"],
@@ -540,19 +602,17 @@ export function OrgServicesPanel({
                   <Badge variant="outline" className="text-[11px] font-normal">
                     Cần chứng chỉ
                   </Badge>
-                  {qualificationsQuery.data ? (
-                    <Badge variant="secondary" className="text-[11px] font-normal">
-                      {(() => {
-                        const status = qualificationsQuery.data.find(
-                          (qualification) => qualification.category === s.category
-                        )?.status;
-                        if (status === "VERIFIED") return "Đã xác minh";
-                        if (status === "UNVERIFIED") return "Chờ duyệt";
-                        if (status === "REJECTED") return "Cần nộp lại";
-                        if (status === "REVOKED") return "Đã thu hồi";
-                        return "Chưa có hồ sơ";
-                      })()}
-                    </Badge>
+                  {eligibilityQuery.data ? (
+                    (() => {
+                      const info = getCategoryEligibilityBadge(
+                        eligibilityByCategory.get(s.category.trim().toUpperCase())
+                      );
+                      return (
+                        <Badge variant={info.variant} className="text-[11px] font-normal">
+                          {info.label}
+                        </Badge>
+                      );
+                    })()
                   ) : null}
                 </>
               ) : null}
@@ -643,7 +703,7 @@ export function OrgServicesPanel({
         },
       },
     ],
-    [categoryLookup, deleteMutation, openEdit, qualificationsQuery.data]
+    [categoryLookup, deleteMutation, eligibilityByCategory, eligibilityQuery.data, openEdit]
   );
 
   const highRiskCategories = React.useMemo(
@@ -663,23 +723,17 @@ export function OrgServicesPanel({
           </p>
           <div className="flex flex-wrap gap-2">
             {highRiskCategories.map((cat) => {
-              const qual = qualificationsQuery.data?.find((q) => q.category === cat.code);
-              const badgeLabel =
-                qual?.status === "VERIFIED"
-                  ? "Đã xác minh"
-                  : qual?.status === "UNVERIFIED"
-                    ? "Chờ duyệt"
-                    : qual?.status === "REJECTED" || qual?.status === "REVOKED"
-                      ? "Cần nộp lại"
-                      : "Chưa nộp";
+              const info = getCategoryEligibilityBadge(
+                eligibilityByCategory.get(cat.code.trim().toUpperCase())
+              );
               return (
                 <Badge
                   key={cat.code}
-                  variant={qual?.status === "VERIFIED" ? "success" : "secondary"}
+                  variant={info.variant}
                   className="gap-1.5"
                 >
                   <span>{cat.name}:</span>
-                  <span className="font-semibold">{badgeLabel}</span>
+                  <span className="font-semibold">{info.label}</span>
                 </Badge>
               );
             })}
@@ -727,7 +781,9 @@ export function OrgServicesPanel({
         <div className="space-y-3">
           {services.map((s) => {
             const catMeta = resolveCategoryMeta(s.category, categoryLookup);
-            const qual = qualificationsQuery.data?.find((q) => q.category === s.category);
+            const info = getCategoryEligibilityBadge(
+              eligibilityByCategory.get(s.category.trim().toUpperCase())
+            );
             const covCount = (s.coverageAreas ?? []).filter((c) => c.active !== false).length;
             return (
               <div key={s.id} className="rounded-xl border border-border bg-card p-4 space-y-2.5">
@@ -750,8 +806,8 @@ export function OrgServicesPanel({
                         : "Liên hệ"}
                   </span>
                   {catMeta?.requiresQualification ? (
-                    <Badge variant={qual?.status === "VERIFIED" ? "success" : "warning"}>
-                      {qual?.status === "VERIFIED" ? "Đủ chứng chỉ" : "Cần chứng chỉ xác minh"}
+                    <Badge variant={info.variant}>
+                      {info.label === "Đã xác minh" ? "Đủ chứng chỉ" : info.label}
                     </Badge>
                   ) : null}
                 </div>
@@ -795,13 +851,25 @@ export function OrgServicesPanel({
         isDirty={form.formState.isDirty}
         saving={saveMutation.isPending}
         submitLabel={editTarget ? "Lưu cập nhật" : "Tạo dịch vụ"}
-        onSubmit={form.handleSubmit((values) =>
+        onSubmit={form.handleSubmit((values) => {
+          if (
+            values.active &&
+            selectedEligibility &&
+            !selectedEligibility.eligible
+          ) {
+            form.setError("active", {
+              type: "manual",
+              message:
+                "Chưa đáp ứng đủ hồ sơ chứng chỉ hợp lệ để kích hoạt. Hãy lưu dưới dạng Tạm ngưng (Nháp) hoặc hoàn tất hồ sơ.",
+            });
+            return;
+          }
           saveMutation.mutate({
             values,
             target: editTarget,
             prevAreas: initialCoverageAreas,
-          })
-        )}
+          });
+        })}
         size="lg"
       >
         <FormSection
@@ -890,19 +958,66 @@ export function OrgServicesPanel({
             </Alert>
           ) : null}
           {selectedCategoryMeta?.requiresQualification ? (
-            <Alert>
-              <AlertDescription>
-                Danh mục <strong>{selectedCategoryMeta.name}</strong> thuộc nhóm
-                rủi ro cao: cần nộp và được Admin xác minh tại{" "}
-                <Link
-                  href="/org/services?tab=qualifications#qualifications"
-                  className="font-medium underline underline-offset-2 hover:text-primary"
-                >
-                  Cài đặt tổ chức → Chứng chỉ chuyên môn
-                </Link>{" "}
-                trước khi bật trạng thái <strong>Đang hoạt động</strong>.
-              </AlertDescription>
-            </Alert>
+            <div
+              className="space-y-2.5 rounded-lg border border-border bg-surface-secondary/40 p-3"
+              aria-label="Checklist điều kiện kích hoạt dịch vụ"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-foreground">
+                  Điều kiện chứng chỉ danh mục {selectedCategoryMeta.name}
+                </span>
+                <Badge variant={selectedEligibility?.eligible ? "success" : "warning"}>
+                  {selectedEligibility?.eligible ? "Đủ điều kiện kích hoạt" : "Chưa đủ điều kiện"}
+                </Badge>
+              </div>
+              {selectedEligibility?.requirements.length ? (
+                <ul className="space-y-1.5 text-xs">
+                  {selectedEligibility.requirements.map((req) => (
+                    <li
+                      key={req.requirementId}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/60 bg-card px-2.5 py-1.5"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        {req.effectiveStatus === "VERIFIED" ? (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                        ) : req.effectiveStatus === "PENDING" ? (
+                          <Clock className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                        ) : (
+                          <ShieldAlert className="h-3.5 w-3.5 text-destructive" aria-hidden="true" />
+                        )}
+                        <span className="font-medium text-foreground">
+                          {req.credentialTypeName}
+                        </span>
+                      </div>
+                      <span className="text-muted-foreground">
+                        {REQUIREMENT_STATUS_TEXT[req.effectiveStatus]}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Danh mục này yêu cầu chứng chỉ xác minh trước khi kích hoạt.
+                </p>
+              )}
+              {!selectedEligibility?.eligible ? (
+                <p className="text-xs text-muted-foreground">
+                  Bạn vẫn có thể lưu dịch vụ ở trạng thái <strong>Tạm ngưng</strong> và bổ sung hồ sơ tại{" "}
+                  <Link
+                    href="/org/services?tab=qualifications#qualifications"
+                    className="font-medium underline underline-offset-2 hover:text-primary"
+                  >
+                    Cài đặt tổ chức → Chứng chỉ chuyên môn
+                  </Link>
+                  .
+                </p>
+              ) : null}
+              {errors.active?.message ? (
+                <p role="alert" className="text-xs font-medium text-destructive">
+                  {errors.active.message}
+                </p>
+              ) : null}
+            </div>
           ) : null}
           <FormField
             label="Mô tả quy trình"

@@ -18,6 +18,20 @@ vi.mock("@/features/admin/api/admin.http", () => ({
     createServiceCategory: vi.fn(),
     updateServiceCategory: vi.fn(),
     updateServiceCategoryStatus: vi.fn(),
+    listCredentialTypes: vi.fn().mockResolvedValue([
+      {
+        id: "ctype-1",
+        code: "ELECTRICAL_SAFETY_CERT",
+        name: "Chứng chỉ an toàn điện",
+        defaultTargetScope: "ORGANIZATION",
+        defaultRequiresExpiry: true,
+        active: true,
+        linkedRequirementCount: 1,
+        createdAt: "2026-12-03T00:00:00Z",
+        updatedAt: "2026-12-03T00:00:00Z",
+      },
+    ]),
+    createCredentialType: vi.fn(),
   },
 }));
 
@@ -223,6 +237,98 @@ describe("AdminCategoriesPanel", () => {
       expect(adminHttpApi.updateServiceCategory).toHaveBeenCalledWith(
         "cat-1",
         expect.objectContaining({ name: "Vệ sinh máy lạnh Pro" })
+      );
+    });
+  });
+
+  it("supports quick-creating credential type, risk level selection, policy preview, and technician publish guard", async () => {
+    vi.mocked(adminHttpApi.listServiceCategories).mockResolvedValue({
+      items: sampleCategories,
+      pagination: { page: 1, size: 20, totalItems: 2, totalPages: 1 },
+    });
+    vi.mocked(adminHttpApi.createCredentialType).mockResolvedValue({
+      id: "ctype-new",
+      code: "SOLAR_SAFE",
+      name: "An toàn điện mặt trời",
+      defaultTargetScope: "ORGANIZATION",
+      defaultRequiresExpiry: true,
+      active: true,
+      linkedRequirementCount: 0,
+      createdAt: "2026-12-03T00:00:00Z",
+      updatedAt: "2026-12-03T00:00:00Z",
+    });
+    vi.mocked(adminHttpApi.createServiceCategory).mockResolvedValue({
+      ...sampleCategories[0],
+      id: "cat-solar",
+      code: "SOLAR_PANEL_CARE",
+      name: "Lắp đặt & bảo trì điện mặt trời",
+      riskLevel: "MEDIUM",
+      active: false,
+      requiresQualification: true,
+    });
+
+    renderWithQuery(<AdminCategoriesPanel />);
+    await screen.findByText("Vệ sinh & Bảo dưỡng máy lạnh");
+
+    fireEvent.click(screen.getByRole("button", { name: /Thêm danh mục/i }));
+    await waitFor(() => expect(adminHttpApi.listCredentialTypes).toHaveBeenCalled());
+
+    fireEvent.change(screen.getByLabelText(/Tên danh mục/i), {
+      target: { value: "Lắp đặt & bảo trì điện mặt trời" },
+    });
+    fireEvent.change(screen.getByLabelText(/Mã danh mục/i), {
+      target: { value: "SOLAR_PANEL_CARE" },
+    });
+    fireEvent.click(screen.getByLabelText("Trung bình"));
+
+    // Quick-create credential type inline
+    fireEvent.click(screen.getByRole("button", { name: /\+ Tạo loại chứng chỉ mới/i }));
+    fireEvent.change(screen.getByLabelText(/Tên loại chứng chỉ/i), {
+      target: { value: "An toàn điện mặt trời" },
+    });
+    fireEvent.change(screen.getByLabelText(/Mã loại chứng chỉ/i), {
+      target: { value: "SOLAR_SAFE" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Tạo & thêm vào danh mục/i }));
+
+    await waitFor(() => {
+      expect(adminHttpApi.createCredentialType).toHaveBeenCalledWith(
+        expect.objectContaining({ code: "SOLAR_SAFE", name: "An toàn điện mặt trời" })
+      );
+    });
+
+    // Switch requirement scope to TECHNICIAN while active=true -> publish guard warns & disables submit
+    fireEvent.change(screen.getByLabelText("Phạm vi áp dụng yêu cầu 1"), {
+      target: { value: "TECHNICIAN" },
+    });
+    expect(screen.getByText(/MVP-03\.3/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Tạo danh mục/i })).toBeDisabled();
+
+    // Preview policy
+    fireEvent.click(screen.getByRole("button", { name: /Xem chính sách cấu hình/i }));
+    expect(screen.getByText(/Tóm tắt chính sách danh mục/i)).toBeInTheDocument();
+
+    // Switch category initial status to INACTIVE -> saving draft succeeds
+    fireEvent.change(screen.getByLabelText(/Trạng thái ban đầu/i), {
+      target: { value: "INACTIVE" },
+    });
+    expect(screen.getByRole("button", { name: /Tạo danh mục/i })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: /Tạo danh mục/i }));
+
+    await waitFor(() => {
+      expect(adminHttpApi.createServiceCategory).toHaveBeenCalledWith(
+        expect.objectContaining({
+          code: "SOLAR_PANEL_CARE",
+          riskLevel: "MEDIUM",
+          active: false,
+          requirements: [
+            expect.objectContaining({
+              credentialTypeId: "ctype-new",
+              targetScope: "TECHNICIAN",
+              required: true,
+            }),
+          ],
+        })
       );
     });
   });

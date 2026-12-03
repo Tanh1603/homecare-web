@@ -22,6 +22,7 @@ import { adminHttpApi } from "../api/admin.http";
 import { AdminCategoryDrawer } from "./admin-category-drawer";
 import {
   ACTIVE_SERVICE_CATEGORIES_QUERY_KEY,
+  RISK_LEVEL_LABELS,
   type AdminServiceCategoryItem,
 } from "@/shared/api/service-categories";
 import { Badge } from "@/shared/ui/badge";
@@ -152,13 +153,33 @@ export function AdminCategoriesPanel() {
       },
       {
         id: "qualification",
-        header: "Chứng chỉ",
-        cell: ({ row }) =>
-          row.original.requiresQualification ? (
-            <Badge variant="outline">Bắt buộc xác minh</Badge>
-          ) : (
-            <span className="text-xs text-muted-foreground">Không bắt buộc</span>
-          ),
+        header: "Rủi ro & Chứng chỉ",
+        cell: ({ row }) => {
+          const item = row.original;
+          const risk = item.riskLevel ?? (item.requiresQualification ? "HIGH" : "LOW");
+          const reqCount = item.requirements?.length ?? item.qualificationCount ?? 0;
+          return (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge
+                variant={risk === "HIGH" ? "destructive" : risk === "MEDIUM" ? "warning" : "secondary"}
+                className="text-[11px]"
+              >
+                {RISK_LEVEL_LABELS[risk]}
+              </Badge>
+              {reqCount > 0 ? (
+                <Badge variant="outline" className="text-[11px]">
+                  {reqCount} hồ sơ
+                </Badge>
+              ) : item.requiresQualification ? (
+                <Badge variant="outline" className="text-[11px]">
+                  Bắt buộc xác minh
+                </Badge>
+              ) : (
+                <span className="text-xs text-muted-foreground">Không bắt buộc</span>
+              )}
+            </div>
+          );
+        },
       },
       {
         id: "workmanship",
