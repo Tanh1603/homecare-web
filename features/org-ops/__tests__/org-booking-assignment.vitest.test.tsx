@@ -3,8 +3,8 @@ import type { BookingDetailDto } from "../api/org-ops.http";
 import {
   assignmentUnavailableLabel,
   bookingAssignmentAction,
-  formatBookingServiceName,
-} from "../components/org-bookings-table";
+} from "../components/org-booking-assign-dialog";
+import { formatBookingServiceName } from "../lib/service-labels";
 
 const booking: BookingDetailDto = {
   id: "booking",

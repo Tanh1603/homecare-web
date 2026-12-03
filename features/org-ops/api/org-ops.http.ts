@@ -617,6 +617,10 @@ export const orgOpsHttpApi = {
     });
   },
 
+  async getServiceRequest(organizationId:string, requestId:string):Promise<OrgServiceRequestItem> {
+    return requestGateway({url:`/service-requests/${encodeURIComponent(requestId)}`,method:"GET",headers:gatewayHeaders({organizationId})});
+  },
+
   async listServiceRequests(
     organizationId: string,
     page = 1,

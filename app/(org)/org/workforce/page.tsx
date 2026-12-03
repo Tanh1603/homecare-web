@@ -9,7 +9,7 @@ const MANAGE_ROLES = new Set(["ORG_OWNER", "ORG_ADMIN", "OWNER", "MANAGER"]);
 export default async function OrgWorkforcePage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string; techId?: string; page?: string }>;
+  searchParams: Promise<{ techId?: string; page?: string }>;
 }) {
   const ctx = await requireOrgContext();
   if (ctx.activeOrganization.organizationStatus !== "APPROVED") {
@@ -17,16 +17,16 @@ export default async function OrgWorkforcePage({
   }
 
   const sp = await searchParams;
-  const activeView = sp.view === "calendar" ? "calendar" : "roster";
   const selectedTechId = sp.techId?.trim() || null;
   const page = Math.max(1, Number(sp.page) || 1);
   const orgId = ctx.activeOrganization.organizationId;
   const canManage = MANAGE_ROLES.has(ctx.activeOrganization.role);
 
-  const [rosterPage, calendarList] = await Promise.all([
-    orgOpsApi.listTechniciansPage(orgId, page, 20, true),
-    orgOpsApi.listTechniciansPage(orgId, 1, 100, false),
-  ]);
+  const rosterPage = await orgOpsApi.listTechniciansPage(orgId, page, 20, true);
+  const initialSelectedTechnician = selectedTechId
+    ? rosterPage.items.find((technician) => technician.id === selectedTechId) ??
+      await orgOpsApi.findTechnicianById(orgId, selectedTechId)
+    : null;
 
   return (
     <div className="space-y-6">
@@ -36,12 +36,10 @@ export default async function OrgWorkforcePage({
       />
       <OrgWorkforceWorkspace
         organizationId={orgId}
-        activeView={activeView}
         selectedTechId={selectedTechId}
+        initialSelectedTechnician={initialSelectedTechnician}
         canManage={canManage}
         rosterTechnicians={rosterPage.items}
-        rosterPagination={rosterPage.pagination}
-        calendarTechnicians={calendarList.items}
       />
     </div>
   );

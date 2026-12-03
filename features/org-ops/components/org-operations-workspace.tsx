@@ -1,30 +1,26 @@
 "use client";
 
-import * as React from "react";
-import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { CalendarCheck, FileText } from "lucide-react";
-import type {
-  OrgBookingItem,
-  OrgServiceRequestItem,
-} from "../api/org-ops.adapter";
-import { OrgRequestsPanel } from "./org-requests-panel";
-import { OrgBookingsTable } from "./org-bookings-table";
+import type { PaginationMeta } from "@/shared/api/api-envelope";
+import { formatDate, formatDateTime, formatShortId, formatVnd } from "@/shared/lib/utils";
+import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
-import { EmptyState } from "@/shared/ui/empty-state";
+import { Input } from "@/shared/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
 import { ServerPagination } from "@/shared/ui/server-pagination";
-import { cn } from "@/shared/lib/utils";
-
-const BOOKING_QUEUE_PRESETS = [
-  { label: "Đang xử lý", queue: "active", purpose: undefined, status: undefined },
-  { label: "Chờ điều phối khảo sát", queue: "active", purpose: "DIAGNOSTIC", status: "REQUESTED" },
-  { label: "Đang khảo sát", queue: "active", purpose: "DIAGNOSTIC", status: "IN_PROGRESS" },
-  { label: "Chờ điều phối sửa chữa", queue: "active", purpose: "REPAIR", status: "REQUESTED" },
-  { label: "Đang sửa chữa", queue: "active", purpose: "REPAIR", status: "IN_PROGRESS" },
-  { label: "Chờ nghiệm thu", queue: "active", purpose: undefined, status: "COMPLETED_PENDING_ACCEPTANCE" },
-  { label: "Lịch sử", queue: "history", purpose: undefined, status: undefined },
-] as const;
+import { StatusBadge } from "@/shared/ui/status-badge";
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from "@/shared/ui/table";
+import { ArrowRight } from "lucide-react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import type { OperationCase } from "../lib/operation-cases";
+import { formatBookingServiceName, getServiceCategoryLabel } from "../lib/service-labels";
 
 export const BOOKING_STATUS_OPTIONS = {
   REQUESTED: "Chờ điều phối",
@@ -49,228 +45,240 @@ export const BOOKING_PURPOSE_OPTIONS = {
   WARRANTY_REWORK: "Bảo hành",
 } as const;
 
+function buildCaseHref(caseKey: string): string {
+  return `/org/operations/${encodeURIComponent(caseKey)}`;
+}
+
+function resolvePrimaryBooking(serviceCase: OperationCase) {
+  const req = serviceCase.request;
+  if (req?.repairBookingId) {
+    const repair = serviceCase.bookings.find((b) => b.id === req.repairBookingId);
+    if (repair) return repair;
+  }
+  if (req?.diagnosticBookingId) {
+    const diag = serviceCase.bookings.find((b) => b.id === req.diagnosticBookingId);
+    if (diag) return diag;
+  }
+  return serviceCase.bookings[0] ?? null;
+}
+
+function resolveCasePriceLabel(serviceCase: OperationCase): string {
+  const booking = resolvePrimaryBooking(serviceCase);
+  if (booking && booking.totalAmount > 0) {
+    return formatVnd(booking.totalAmount);
+  }
+  if (serviceCase.request?.agreedFixedPrice && serviceCase.request.agreedFixedPrice > 0) {
+    return formatVnd(serviceCase.request.agreedFixedPrice);
+  }
+  if (serviceCase.request?.priceType === "QUOTE_REQUIRED") {
+    return "Chờ báo giá";
+  }
+  return "Chưa chốt giá";
+}
+
 export function OrgOperationsWorkspace({
-  organizationId,
-  activeTab,
-  selectedId = null,
-  initialRequests,
-  requestsError = null,
-  initialBookings,
-  bookingsPagination,
-  bookingQueue = "active",
-  bookingPurpose,
-  bookingStatus,
+  items,
+  pagination,
+  error,
 }: {
   organizationId: string;
-  activeTab: "requests" | "bookings";
-  selectedId?: string | null;
-  initialRequests: OrgServiceRequestItem[];
-  requestsError?: string | null;
-  initialBookings: OrgBookingItem[];
-  bookingsPagination: { page: number; totalPages: number; totalItems: number };
-  bookingQueue?: "active" | "history" | "all";
-  bookingPurpose?: string;
-  bookingStatus?: string;
+  items: OperationCase[];
+  pagination: PaginationMeta;
+  error?: string | null;
 }) {
   const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-
-  const updateUrl = React.useCallback(
-    (patch: Record<string, string | null | undefined>) => {
-      const next = new URLSearchParams(searchParams?.toString() ?? "");
-      for (const [k, v] of Object.entries(patch)) {
-        if (v === null || v === undefined || v === "") next.delete(k);
-        else next.set(k, v);
-      }
-      const qs = next.toString();
-      router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-    },
-    [pathname, router, searchParams]
-  );
-
-  const urlTab = searchParams?.get("tab") === "bookings" ? "bookings" : activeTab;
-  const currentTab =
-    searchParams?.get("tab") === "requests" ? "requests" : urlTab;
-  const currentSelected = searchParams?.get("selected") ?? selectedId;
-
-  const switchTab = React.useCallback(
-    (nextTab: "requests" | "bookings") => {
-      updateUrl({
-        tab: nextTab,
-        selected: null,
-        page: null,
-        status: null,
-        purpose: null,
-        queue: null,
-      });
-    },
-    [updateUrl]
-  );
-
-  const openLinkedBooking = React.useCallback(
-    (bookingId: string) => {
-      updateUrl({
-        tab: "bookings",
-        selected: bookingId,
-        queue: "all",
-        status: null,
-        purpose: null,
-        page: null,
-      });
-    },
-    [updateUrl]
+  const params = useSearchParams();
+  const retained = Object.fromEntries(new URLSearchParams(params?.toString()).entries());
+  const requestStatuses = Object.fromEntries(
+    items.filter((item) => item.request).map((item) => [item.status, item.status])
   );
 
   return (
-    <div className="space-y-6">
-      <div
-        role="tablist"
-        aria-label="Phân hệ vận hành dịch vụ"
-        className="flex flex-wrap items-center gap-2 border-b border-border pb-3"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={currentTab === "requests"}
-          onClick={() => switchTab("requests")}
-          className={cn(
-            "inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors",
-            currentTab === "requests"
-              ? "border-primary/30 bg-accent text-accent-foreground"
-              : "border-border bg-card text-muted-foreground hover:text-foreground"
-          )}
-        >
-          <FileText className="h-3.5 w-3.5" />
-          Yêu cầu &amp; Báo giá ({initialRequests.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={currentTab === "bookings"}
-          onClick={() => switchTab("bookings")}
-          className={cn(
-            "inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors",
-            currentTab === "bookings"
-              ? "border-primary/30 bg-accent text-accent-foreground"
-              : "border-border bg-card text-muted-foreground hover:text-foreground"
-          )}
-        >
-          <CalendarCheck className="h-3.5 w-3.5" />
-          Điều phối &amp; Lịch hẹn ({bookingsPagination.totalItems})
-        </button>
-      </div>
-
-      {currentTab === "requests" ? (
-        <OrgRequestsPanel
-          organizationId={organizationId}
-          initialRequests={initialRequests}
-          initialError={requestsError}
-          selectedRequestId={currentSelected}
-          onSelectRequest={(id) => updateUrl({ tab: "requests", selected: id })}
-          onOpenBooking={openLinkedBooking}
-        />
-      ) : (
-        <div className="space-y-5">
-          <nav aria-label="Hàng đợi nhanh" className="flex flex-wrap gap-2">
-            {BOOKING_QUEUE_PRESETS.map((preset) => {
-              const activePreset =
-                bookingQueue === preset.queue &&
-                (bookingPurpose ?? undefined) === preset.purpose &&
-                (bookingStatus ?? undefined) === preset.status;
-              const params = new URLSearchParams({
-                tab: "bookings",
-                queue: preset.queue,
-              });
-              if (preset.purpose) params.set("purpose", preset.purpose);
-              if (preset.status) params.set("status", preset.status);
-              return (
-                <Button
-                  key={preset.label}
-                  asChild
-                  size="sm"
-                  variant={activePreset ? "default" : "outline"}
-                >
-                  <Link href={`/org/operations?${params.toString()}`}>
-                    {preset.label}
-                  </Link>
-                </Button>
-              );
-            })}
-          </nav>
-
-          <form
-            action="/org/operations"
-            method="get"
-            className="flex flex-wrap items-end gap-3"
-          >
-            <input type="hidden" name="tab" value="bookings" />
-            <label className="grid gap-1 text-sm">
-              Hàng đợi
-              <NativeSelect name="queue" defaultValue={bookingQueue}>
-                <NativeSelectOption value="active">Đang xử lý</NativeSelectOption>
-                <NativeSelectOption value="history">Lịch sử</NativeSelectOption>
-                <NativeSelectOption value="all">Tất cả lịch</NativeSelectOption>
-              </NativeSelect>
-            </label>
-            <label className="grid gap-1 text-sm">
-              Loại lịch
-              <NativeSelect name="purpose" defaultValue={bookingPurpose ?? ""}>
-                <NativeSelectOption value="">Tất cả loại lịch</NativeSelectOption>
-                {Object.entries(BOOKING_PURPOSE_OPTIONS).map(([key, label]) => (
-                  <NativeSelectOption key={key} value={key}>
-                    {label}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </label>
-            <label className="grid gap-1 text-sm">
-              Trạng thái
-              <NativeSelect name="status" defaultValue={bookingStatus ?? ""}>
-                <NativeSelectOption value="">Tất cả trạng thái</NativeSelectOption>
-                {Object.entries(BOOKING_STATUS_OPTIONS).map(([key, label]) => (
-                  <NativeSelectOption key={key} value={key}>
-                    {label}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </label>
-            <Button type="submit">Áp dụng bộ lọc</Button>
-          </form>
-
-          {initialBookings.length === 0 ? (
-            <EmptyState
-              icon={CalendarCheck}
-              title="Không có lịch hẹn phù hợp"
-              description="Đổi bộ lọc để xem các lịch hẹn khác."
-            />
-          ) : (
-            <OrgBookingsTable
-              key={initialBookings.map((b) => `${b.id}:${b.version}`).join(",")}
-              organizationId={organizationId}
-              initialBookings={initialBookings}
-              selectedBookingId={currentSelected}
-              onSelectBooking={(id) =>
-                updateUrl({ tab: "bookings", selected: id })
-              }
-              splitPane
-            />
-          )}
-
-          <ServerPagination
-            page={bookingsPagination.page}
-            totalPages={bookingsPagination.totalPages}
-            totalItems={bookingsPagination.totalItems}
-            basePath="/org/operations"
-            searchParams={{
-              tab: "bookings",
-              status: bookingStatus,
-              purpose: bookingPurpose,
-              queue: bookingQueue,
-            }}
+    <div className="min-w-0 space-y-5">
+      <form action="/org/operations" className="flex flex-wrap items-end gap-3">
+        <label className="grid min-w-0 basis-full gap-1 text-sm sm:flex-1 sm:basis-64">
+          Tìm hồ sơ
+          <Input
+            name="search"
+            defaultValue={params?.get("search") ?? ""}
+            placeholder="Khách hàng, mã hồ sơ, dịch vụ"
           />
+        </label>
+        <label className="grid gap-1 text-sm">
+          Hàng đợi
+          <NativeSelect name="queue" defaultValue={params?.get("queue") ?? "active"}>
+            <NativeSelectOption value="active">Đang xử lý</NativeSelectOption>
+            <NativeSelectOption value="history">Lịch sử</NativeSelectOption>
+            <NativeSelectOption value="all">Tất cả</NativeSelectOption>
+          </NativeSelect>
+        </label>
+        <label className="grid gap-1 text-sm">
+          Trạng thái
+          <NativeSelect name="status" defaultValue={params?.get("status") ?? ""}>
+            <NativeSelectOption value="">Tất cả trạng thái</NativeSelectOption>
+            {Object.entries({ ...requestStatuses, ...BOOKING_STATUS_OPTIONS }).map(([value, label]) => (
+              <NativeSelectOption key={value} value={value}>
+                {label}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </label>
+        <Button type="submit">Tìm hồ sơ</Button>
+      </form>
+
+      {error ? (
+        <div role="alert" className="space-y-3 rounded-lg border border-destructive p-4">
+          <p>Không thể tải hồ sơ. {error}</p>
+          <Button variant="outline" onClick={() => router.refresh()}>
+            Tải lại
+          </Button>
         </div>
-      )}
+      ) : null}
+
+      <section aria-label="Danh sách hồ sơ" className="min-w-0 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">
+            Hồ sơ dịch vụ <span className="text-muted-foreground">({pagination.totalItems})</span>
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Nhấn vào badge trạng thái hoặc mã hồ sơ để mở trang xử lý chi tiết.
+          </p>
+        </div>
+
+        {!items.length && !error ? (
+          <p className="rounded-lg border border-border py-8 text-center text-sm text-muted-foreground">
+            Không có hồ sơ phù hợp. Thử đổi hàng đợi hoặc từ khóa.
+          </p>
+        ) : (
+          <div className="rounded-lg border border-border bg-card">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Mã hồ sơ &amp; Quy trình</TableHead>
+                  <TableHead>Khách hàng &amp; Địa chỉ</TableHead>
+                  <TableHead>Dịch vụ</TableHead>
+                  <TableHead>Trạng thái &amp; Tiến độ</TableHead>
+                  <TableHead className="hidden lg:table-cell">Lịch hẹn &amp; KTV</TableHead>
+                  <TableHead className="hidden sm:table-cell text-right">Chi phí</TableHead>
+                  <TableHead className="text-right">Thao tác</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {items.map((c) => {
+                  const req = c.request;
+                  const primaryBooking = resolvePrimaryBooking(c);
+                  const detailHref = buildCaseHref(c.key);
+                  const rawId = req?.id ?? primaryBooking?.id ?? "";
+                  const customerName = req?.requesterName ?? primaryBooking?.customerName ?? "Khách hàng";
+                  const address = req?.address ?? primaryBooking?.address ?? "Chưa có địa chỉ";
+                  const serviceTitle = req
+                    ? getServiceCategoryLabel(req.serviceCategory)
+                    : formatBookingServiceName(primaryBooking?.serviceName ?? "Dịch vụ");
+                  const scheduleRaw = primaryBooking?.scheduledAt ?? req?.preferredStart ?? null;
+                  const techName = primaryBooking?.technicianName;
+                  const isRequestOnly = Boolean(req && !c.bookings.length);
+
+                  return (
+                    <TableRow key={c.key}>
+                      <TableCell className="align-top">
+                        <div className="flex flex-col gap-1">
+                          <Link
+                            href={detailHref}
+                            className="inline-flex w-fit items-center gap-1.5 font-mono text-xs font-semibold text-primary hover:underline"
+                          >
+                            #{formatShortId(rawId)}
+                          </Link>
+                          <div className="flex flex-wrap gap-1">
+                            {req ? (
+                              <Badge variant="outline" className="text-[11px]">
+                                {req.priceType === "FIXED" ? "Giá cố định" : "Cần báo giá"}
+                              </Badge>
+                            ) : (
+                              <Badge variant="outline" className="text-[11px]">
+                                Lịch trực tiếp
+                              </Badge>
+                            )}
+                          </div>
+                          {c.createdAt ? (
+                            <span className="text-[11px] text-muted-foreground">
+                              Tạo: {formatDate(c.createdAt)}
+                            </span>
+                          ) : null}
+                        </div>
+                      </TableCell>
+
+                      <TableCell className="max-w-55 align-top">
+                        <p className="font-medium text-foreground wrap-break-word">{customerName}</p>
+                        <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground wrap-break-word">
+                          {address}
+                        </p>
+                      </TableCell>
+
+                      <TableCell className="max-w-45 align-top">
+                        <p className="font-medium text-foreground wrap-break-word">{serviceTitle}</p>
+                        {primaryBooking?.purpose ? (
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            {BOOKING_PURPOSE_OPTIONS[
+                              primaryBooking.purpose as keyof typeof BOOKING_PURPOSE_OPTIONS
+                            ] ?? primaryBooking.purpose}
+                          </p>
+                        ) : req?.requiresOnsiteSurvey ? (
+                          <p className="mt-0.5 text-xs text-muted-foreground">Có khảo sát tại nhà</p>
+                        ) : null}
+                      </TableCell>
+
+                      <TableCell className="align-top">
+                        <div className="flex flex-col items-start gap-1">
+                          <Link
+                            href={detailHref}
+                            aria-label={`Mở hồ sơ ${customerName} (${formatShortId(rawId)})`}
+                            className="inline-flex rounded-md transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-primary"
+                          >
+                            {isRequestOnly ? (
+                              <Badge variant="secondary">
+                                {requestStatuses[c.status] ?? c.status}
+                              </Badge>
+                            ) : (
+                              <StatusBadge status={c.status} domain="booking" />
+                            )}
+                          </Link>
+                          {/* <span className="text-xs text-muted-foreground">{ownerLabel}</span> */}
+                        </div>
+                      </TableCell>
+
+                      <TableCell className="hidden lg:table-cell align-top">
+                        <div className="space-y-0.5 text-xs">
+                          <p className="text-foreground">
+                            {scheduleRaw ? formatDateTime(scheduleRaw) : "Chưa có khung giờ"}
+                          </p>
+                          <p className="text-muted-foreground">
+                            KTV: {techName ?? "Chưa điều phối"}
+                          </p>
+                        </div>
+                      </TableCell>
+
+                      <TableCell className="hidden sm:table-cell align-top text-right font-medium">
+                        {resolveCasePriceLabel(c)}
+                      </TableCell>
+
+                      <TableCell className="align-top text-right">
+                        <Button asChild size="sm" variant="outline">
+                          <Link href={detailHref}>
+                            Chi tiết
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </Link>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+
+        <ServerPagination {...pagination} basePath="/org/operations" searchParams={retained} />
+      </section>
     </div>
   );
 }
