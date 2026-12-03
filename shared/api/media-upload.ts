@@ -2,14 +2,11 @@ import { unwrapApiResponse, type ApiResponse } from "./api-envelope";
 import { gatewayHeaders, requestGateway } from "./http-client";
 
 export type MediaPurpose =
-  | "ORG_LEGAL_EVIDENCE"
-  | "ORG_APPEAL_EVIDENCE"
-  | "PROVIDER_QUALIFICATION"
-  | "BOOKING_WORK_EVIDENCE"
-  | "CATALOG_PRODUCT_IMAGE"
-  | "WARRANTY_EVIDENCE"
-  | "USER_AVATAR"
-  | "SERVICE_REQUEST_ATTACHMENT";
+  | "PRIVATE_DOCUMENT"
+  | "PRIVATE_EVIDENCE"
+  | "PRIVATE_IMAGE"
+  | "PUBLIC_IMAGE"
+  | "PUBLIC_AVATAR";
 
 export type MediaScope = "personal" | "org" | "organization";
 

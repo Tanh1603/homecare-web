@@ -552,7 +552,7 @@ export function OrgProductsPanel({
               >
                 <FileUploader
                   value={uploadedImageRef}
-                  purpose="CATALOG_PRODUCT_IMAGE"
+                  purpose="PUBLIC_IMAGE"
                   organizationId={organizationId}
                   scope="org"
                   documentType="CATALOG_PRODUCT_IMAGE"
