@@ -34,6 +34,64 @@ vi.mock("@/shared/api/http-client", () => ({
   gatewayHeaders: () => ({ "x-homecare-scope": "personal" }),
   requestGateway: vi.fn(async ({ url }: { url: string }) => {
     switch (url) {
+      case "/service-categories":
+        return [
+          {
+            id: "cat-1",
+            code: "AC_CLEANING_MAINTENANCE",
+            name: "Vệ sinh & Bảo dưỡng máy lạnh",
+            displayOrder: 1,
+            active: true,
+            requiresQualification: false,
+            minWorkmanshipDays: 0,
+            maxWorkmanshipDays: 30,
+            defaultWorkmanshipDays: 14,
+          },
+          {
+            id: "cat-2",
+            code: "AC_REPAIR_INSTALL",
+            name: "Sửa chữa & Lắp đặt máy lạnh",
+            displayOrder: 2,
+            active: true,
+            requiresQualification: true,
+            minWorkmanshipDays: 7,
+            maxWorkmanshipDays: 90,
+            defaultWorkmanshipDays: 30,
+          },
+          {
+            id: "cat-3",
+            code: "ELECTRICAL_REPAIR",
+            name: "Sửa chữa điện dân dụng",
+            displayOrder: 3,
+            active: true,
+            requiresQualification: true,
+            minWorkmanshipDays: 7,
+            maxWorkmanshipDays: 90,
+            defaultWorkmanshipDays: 30,
+          },
+          {
+            id: "cat-4",
+            code: "PLUMBING",
+            name: "Sửa chữa ống nước & Thiết bị vệ sinh",
+            displayOrder: 4,
+            active: true,
+            requiresQualification: false,
+            minWorkmanshipDays: 7,
+            maxWorkmanshipDays: 90,
+            defaultWorkmanshipDays: 30,
+          },
+          {
+            id: "cat-5",
+            code: "SOLAR_PANEL_CARE",
+            name: "Bảo trì điện mặt trời",
+            displayOrder: 5,
+            active: true,
+            requiresQualification: true,
+            minWorkmanshipDays: 14,
+            maxWorkmanshipDays: 180,
+            defaultWorkmanshipDays: 30,
+          },
+        ];
       case "/locations/provinces":
         return [
           { officialCode: "01", name: "Thành phố Hà Nội" },
@@ -89,9 +147,9 @@ describe("OrgServicesPanel", () => {
     );
 
     expect(
-      screen.getAllByText("Sửa chữa & Lắp đặt máy lạnh").length
-    ).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("Cần chứng chỉ")).toBeInTheDocument();
+      await screen.findByText("Sửa chữa & Lắp đặt máy lạnh")
+    ).toBeInTheDocument();
+    expect(await screen.findByText("Cần chứng chỉ")).toBeInTheDocument();
     expect((await screen.findAllByText("Chờ duyệt")).length).toBeGreaterThanOrEqual(1);
 
     fireEvent.click(screen.getByRole("button", { name: /Thêm dịch vụ/i }));
@@ -147,6 +205,7 @@ describe("OrgServicesPanel", () => {
 
     renderWithQuery(<OrgServicesPanel organizationId="org-1" initialServices={[]} />);
     fireEvent.click(screen.getByRole("button", { name: /Thêm dịch vụ/i }));
+    await screen.findByRole("option", { name: /Vệ sinh & Bảo dưỡng máy lạnh/i });
 
     fireEvent.change(screen.getByLabelText(/Tên dịch vụ/i), {
       target: { value: "Sửa ống nước gia đình" },
@@ -226,6 +285,7 @@ describe("OrgServicesPanel", () => {
     createMock.mockResolvedValue(sampleService);
     renderWithQuery(<OrgServicesPanel organizationId="org-1" initialServices={[]} />);
     fireEvent.click(screen.getByRole("button", { name: "Thêm dịch vụ" }));
+    await screen.findByRole("option", { name: /Vệ sinh & Bảo dưỡng máy lạnh/i });
     fireEvent.change(screen.getByLabelText(/Tên dịch vụ/i), {
       target: { value: sampleService.name },
     });

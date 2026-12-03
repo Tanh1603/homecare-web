@@ -28,13 +28,14 @@ export default async function OrgDashboardPage() {
   const supportsCommerce =
     ctx.activeOrganization.type === "COMMERCE" ||
     ctx.activeOrganization.type === "BOTH";
-  const [bookings, orders, technicians, warranties] = await Promise.all([
+  const [bookings, orders, technicians, warranties, categoryLookup] = await Promise.all([
     orgOpsApi.listBookings(orgId),
     supportsCommerce
       ? orgOpsApi.listOrders(orgId).catch(() => [])
       : Promise.resolve([]),
     orgOpsApi.listTechnicians(orgId),
     orgOpsApi.listWarranties(orgId),
+    orgOpsApi.listServiceCategoryLookup(orgId),
   ]);
 
   const activeBookings = bookings.filter(
@@ -159,7 +160,7 @@ export default async function OrgDashboardPage() {
                         <span className="font-mono text-xs text-muted-foreground">
                           #{formatShortId(b.id)}
                         </span>{" "}
-                        · {formatBookingServiceName(b.serviceName)}
+                        · {formatBookingServiceName(b.serviceName, categoryLookup)}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         Khách hàng: {b.customerName} · Thợ:{" "}

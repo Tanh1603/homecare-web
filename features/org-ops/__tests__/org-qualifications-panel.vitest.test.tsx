@@ -33,6 +33,38 @@ describe("OrgQualificationsPanel", () => {
       .mockImplementation(async (config) => {
         const url = String(config.url ?? "");
         const method = String(config.method ?? "GET").toUpperCase();
+        if (url === "/service-categories" && method === "GET") {
+          return {
+            status: 200,
+            data: {
+              success: true,
+              data: [
+                {
+                  id: "cat-2",
+                  code: "AC_REPAIR_INSTALL",
+                  name: "Sửa chữa & Lắp đặt máy lạnh",
+                  displayOrder: 2,
+                  active: true,
+                  requiresQualification: true,
+                  minWorkmanshipDays: 7,
+                  maxWorkmanshipDays: 90,
+                  defaultWorkmanshipDays: 30,
+                },
+                {
+                  id: "cat-5",
+                  code: "SOLAR_PANEL_CARE",
+                  name: "Bảo trì điện mặt trời",
+                  displayOrder: 5,
+                  active: true,
+                  requiresQualification: true,
+                  minWorkmanshipDays: 14,
+                  maxWorkmanshipDays: 180,
+                  defaultWorkmanshipDays: 30,
+                },
+              ],
+            },
+          };
+        }
         if (url === "/providers/current/qualifications" && method === "GET") {
           return {
             status: 200,
@@ -86,6 +118,7 @@ describe("OrgQualificationsPanel", () => {
     expect(
       await screen.findByText("chung-chi-dien-lanh.png")
     ).toBeInTheDocument();
+    expect(await screen.findByText("Bảo trì điện mặt trời")).toBeInTheDocument();
 
     await waitFor(() => {
       const img = screen.getByAltText("chung-chi-dien-lanh.png") as HTMLImageElement;

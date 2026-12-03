@@ -1,11 +1,7 @@
-export const SERVICE_CATEGORY_LABELS: Record<string, string> = {
-  AC_CLEANING_MAINTENANCE: "Vệ sinh & Bảo dưỡng máy lạnh",
-  AC_REPAIR_INSTALL: "Sửa chữa & Lắp đặt máy lạnh",
-  ELECTRICAL_REPAIR: "Sửa chữa điện dân dụng",
-  PLUMBING: "Sửa chữa ống nước & Thiết bị vệ sinh",
-  APPLIANCE_REPAIR: "Sửa chữa thiết bị gia dụng",
-  WATER_HEATER_GAS: "Máy nước nóng & Thiết bị gas",
-};
+import {
+  resolveServiceCategoryName,
+  type ServiceCategoryItem,
+} from "@/shared/api/service-category-lookup";
 
 export const PRODUCT_TYPE_LABELS: Record<string, string> = {
   SMALL_PART: "Linh kiện nhỏ",
@@ -33,8 +29,11 @@ export const ORG_STATUS_LABELS: Record<string, string> = {
   BANNED: "Cấm vĩnh viễn",
 };
 
-export function formatServiceCategory(code: string): string {
-  return SERVICE_CATEGORY_LABELS[code] ?? code;
+export function formatServiceCategory(
+  code: string,
+  lookup?: ReadonlyMap<string, ServiceCategoryItem>
+): string {
+  return resolveServiceCategoryName(code, lookup);
 }
 
 export function formatProductType(code?: string | null): string {

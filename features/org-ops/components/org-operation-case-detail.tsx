@@ -26,6 +26,10 @@ import {
   type OperationCase,
 } from "../lib/operation-cases";
 import { formatBookingServiceName, getServiceCategoryLabel } from "../lib/service-labels";
+import {
+  buildCategoryLookup,
+  useActiveServiceCategories,
+} from "@/shared/api/service-categories";
 import { OrgBookingAssignDialog, bookingAssignmentAction, formatBookingTime } from "./org-booking-assign-dialog";
 import { OrgBookingPaymentsDrawer } from "./org-booking-payments-drawer";
 import { canIssueRevisedQuotation, hasRecordedOnsiteSurvey, OrgQuotationDrawer } from "./org-quotation-drawer";
@@ -122,6 +126,11 @@ export function OrgOperationCaseDetail({
   const router = useRouter();
   const queryClient = useQueryClient();
   const request = serviceCase.request;
+  const categoriesQuery = useActiveServiceCategories();
+  const categoryLookup = React.useMemo(
+    () => buildCategoryLookup(categoriesQuery.data),
+    [categoriesQuery.data]
+  );
 
   const appointmentIds = React.useMemo(
     () =>
@@ -345,8 +354,8 @@ export function OrgOperationCaseDetail({
   }
 
   const caseTitle = request
-    ? getServiceCategoryLabel(request.serviceCategory)
-    : formatBookingServiceName(activeBooking?.serviceName ?? serviceCase.bookings[0]?.serviceName ?? "Dịch vụ");
+    ? getServiceCategoryLabel(request.serviceCategory, categoryLookup)
+    : formatBookingServiceName(activeBooking?.serviceName ?? serviceCase.bookings[0]?.serviceName ?? "Dịch vụ", categoryLookup);
 
   const pseudoRequestForRevisedQuote: OrgServiceRequestItem = request ?? {
     id: activeBooking?.id ?? "",

@@ -5,7 +5,11 @@ import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { OrgTechnicianItem } from "../api/org-ops.adapter";
 import { orgOpsHttpApi } from "../api/org-ops.http";
-import { getServiceCategoryLabel, V01_SERVICE_CATEGORIES } from "../lib/service-labels";
+import { getServiceCategoryLabel } from "../lib/service-labels";
+import {
+  buildCategoryLookup,
+  useActiveServiceCategories,
+} from "@/shared/api/service-categories";
 import {
   AccountProvisioningStep,
   type ProvisionedAccountInfo,
@@ -14,8 +18,6 @@ import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, 
 import { FormDrawer, FormField, FormSection } from "@/shared/ui/form-drawer";
 import { Input } from "@/shared/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
-
-const specialtyOptions: readonly { code: string; label: string }[] = V01_SERVICE_CATEGORIES;
 
 export function TechnicianFormDrawer(props: {
   organizationId: string;
@@ -63,6 +65,20 @@ function TechnicianFormDrawerInner({
   );
   const [experienceYears, setExperienceYears] = React.useState(initialExp);
   const [status, setStatus] = React.useState<"ACTIVE" | "INACTIVE">(initialStatus);
+
+  const categoriesQuery = useActiveServiceCategories();
+  const categoryLookup = React.useMemo(
+    () => buildCategoryLookup(categoriesQuery.data),
+    [categoriesQuery.data]
+  );
+  const specialtyOptions = React.useMemo(
+    () =>
+      (categoriesQuery.data ?? []).map((cat) => ({
+        code: cat.code,
+        label: cat.name,
+      })),
+    [categoriesQuery.data]
+  );
 
   const currentSnapshot = JSON.stringify({
     provisionedId: provisioned?.userId ?? null,
@@ -187,19 +203,27 @@ function TechnicianFormDrawerInner({
                 </ComboboxContent>
               </Combobox>
               <div className="mt-2 flex flex-wrap gap-2">
-                {selectedSpecialties.map((code) => (
-                  <button
-                    key={code}
-                    type="button"
-                    className="rounded-md border px-2 py-1 text-sm hover:bg-muted"
-                    aria-label={`Bỏ ${getServiceCategoryLabel(code)}`}
-                    onClick={() =>
-                      setSelectedSpecialties((current) => current.filter((item) => item !== code))
-                    }
-                  >
-                    {getServiceCategoryLabel(code)} ×
-                  </button>
-                ))}
+                {selectedSpecialties.map((code) => {
+                  const label = getServiceCategoryLabel(code, categoryLookup);
+                  const isInactiveOrUnknown =
+                    !categoriesQuery.isPending &&
+                    code.trim().toUpperCase() !== "ALL" &&
+                    !categoryLookup.has(code.trim().toUpperCase());
+                  return (
+                    <button
+                      key={code}
+                      type="button"
+                      className="rounded-md border px-2 py-1 text-sm hover:bg-muted"
+                      aria-label={`Bỏ ${label}`}
+                      onClick={() =>
+                        setSelectedSpecialties((current) => current.filter((item) => item !== code))
+                      }
+                    >
+                      {label}
+                      {isInactiveOrUnknown ? " (tạm ngưng)" : ""} ×
+                    </button>
+                  );
+                })}
               </div>
             </FormField>
             <div className="grid gap-3 sm:grid-cols-2">

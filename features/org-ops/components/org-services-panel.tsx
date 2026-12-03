@@ -32,13 +32,14 @@ import { StatusBadge } from "@/shared/ui/status-badge";
 import { Textarea } from "@/shared/ui/textarea";
 import { formatVnd } from "@/shared/lib/utils";
 
+import { getServiceCategoryLabel } from "../lib/service-labels";
 import {
-  getServiceCategoryLabel,
-  getServiceCategoryMeta,
-  V01_SERVICE_CATEGORIES,
-} from "../lib/service-labels";
-
-export { getServiceCategoryLabel, getServiceCategoryMeta, V01_SERVICE_CATEGORIES };
+  buildCategoryLookup,
+  resolveCategoryMeta,
+  resolveServiceCategoryName,
+  useActiveServiceCategories,
+  type ServiceCategoryItem,
+} from "@/shared/api/service-categories";
 
 const coverageAreaDraftSchema = z.object({
   locationCode: z.string(),
@@ -46,74 +47,93 @@ const coverageAreaDraftSchema = z.object({
   name: z.string().optional(),
 });
 
-const serviceFormSchema = z
-  .object({
-    name: z.string().trim().min(1, "Vui lòng nhập tên dịch vụ"),
-    category: z.string().trim().min(1, "Vui lòng nhập danh mục"),
-    basePrice: z.string(),
-    priceType: z.enum(["FIXED", "QUOTE_REQUIRED"]),
-    inspectionFee: z.string(),
-    inspectionFeePolicy: z.enum(["NO_FEE", "CREDIT_FULL", "NON_CREDITABLE"]),
-    workmanshipDurationDays: z.string(),
-    coverageAreas: z.array(coverageAreaDraftSchema),
-    duration: z.string().refine((val) => {
-      const n = Number(val);
-      return Number.isFinite(n) && n >= 15;
-    }, "Thời lượng tối thiểu 15 phút"),
-    description: z.string(),
-    active: z.boolean(),
-  })
-  .superRefine((data, ctx) => {
-    const basePrice = Number(data.basePrice);
-    if (!Number.isSafeInteger(basePrice) || basePrice < 0 ||
-      (data.priceType === "FIXED" && !data.basePrice.trim())) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["basePrice"],
-        message: "Vui lòng nhập giá hợp lệ, theo đơn vị VNĐ.",
-      });
-    }
-    const fee = Number(data.inspectionFee);
-    if (data.inspectionFeePolicy !== "NO_FEE" && (!Number.isSafeInteger(fee) || fee <= 0)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["inspectionFee"],
-        message: "Vui lòng nhập phí khảo sát lớn hơn 0 VNĐ.",
-      });
-    }
-    const catMeta = getServiceCategoryMeta(data.category);
-    if (!catMeta) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["category"],
-        message: "Vui lòng chọn danh mục dịch vụ hợp lệ",
-      });
-    } else {
-      const wDaysRaw = data.workmanshipDurationDays.trim();
-      const wDays = wDaysRaw === "" ? Number.NaN : Number(wDaysRaw);
-      if (
-        !Number.isInteger(wDays) ||
-        wDays < catMeta.minDays ||
-        wDays > catMeta.maxDays
-      ) {
+function createServiceFormSchema(
+  categoryLookup: ReadonlyMap<string, ServiceCategoryItem>,
+  existingEditCategory?: string | null
+) {
+  return z
+    .object({
+      name: z.string().trim().min(1, "Vui lòng nhập tên dịch vụ"),
+      category: z.string().trim().min(1, "Vui lòng nhập danh mục"),
+      basePrice: z.string(),
+      priceType: z.enum(["FIXED", "QUOTE_REQUIRED"]),
+      inspectionFee: z.string(),
+      inspectionFeePolicy: z.enum(["NO_FEE", "CREDIT_FULL", "NON_CREDITABLE"]),
+      workmanshipDurationDays: z.string(),
+      coverageAreas: z.array(coverageAreaDraftSchema),
+      duration: z.string().refine((val) => {
+        const n = Number(val);
+        return Number.isFinite(n) && n >= 15;
+      }, "Thời lượng tối thiểu 15 phút"),
+      description: z.string(),
+      active: z.boolean(),
+    })
+    .superRefine((data, ctx) => {
+      const basePrice = Number(data.basePrice);
+      if (!Number.isSafeInteger(basePrice) || basePrice < 0 ||
+        (data.priceType === "FIXED" && !data.basePrice.trim())) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          path: ["workmanshipDurationDays"],
-          message: `Bảo hành tay nghề cho ${catMeta.label} phải từ ${catMeta.minDays} đến ${catMeta.maxDays} ngày`,
+          path: ["basePrice"],
+          message: "Vui lòng nhập giá hợp lệ, theo đơn vị VNĐ.",
         });
       }
-    }
-    if (data.active && data.coverageAreas.length === 0) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["coverageAreas"],
-        message:
-          "Cần ít nhất 1 khu vực phục vụ (Tỉnh/Thành hoặc Phường/Xã) trước khi bật Đang hoạt động.",
-      });
-    }
-  });
+      const fee = Number(data.inspectionFee);
+      if (data.inspectionFeePolicy !== "NO_FEE" && (!Number.isSafeInteger(fee) || fee <= 0)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["inspectionFee"],
+          message: "Vui lòng nhập phí khảo sát lớn hơn 0 VNĐ.",
+        });
+      }
+      const catMeta = resolveCategoryMeta(data.category, categoryLookup);
+      const keepingExistingCategory =
+        Boolean(existingEditCategory) &&
+        data.category.trim().toUpperCase() === existingEditCategory!.trim().toUpperCase();
+      if (!catMeta && categoryLookup.size > 0 && !keepingExistingCategory) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["category"],
+          message: "Vui lòng chọn danh mục dịch vụ hợp lệ",
+        });
+      } else {
+        const wDaysRaw = data.workmanshipDurationDays.trim();
+        const wDays = wDaysRaw === "" ? Number.NaN : Number(wDaysRaw);
+        const minDays = catMeta?.minWorkmanshipDays ?? 0;
+        const maxDays = catMeta?.maxWorkmanshipDays ?? 3650;
+        if (!Number.isInteger(wDays) || wDays < minDays || wDays > maxDays) {
+          const catLabel = catMeta?.name ?? resolveServiceCategoryName(data.category, categoryLookup);
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["workmanshipDurationDays"],
+            message: `Bảo hành tay nghề cho ${catLabel} phải từ ${minDays} đến ${maxDays} ngày`,
+          });
+        }
+      }
+      if (data.active && data.coverageAreas.length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["coverageAreas"],
+          message:
+            "Cần ít nhất 1 khu vực phục vụ (Tỉnh/Thành hoặc Phường/Xã) trước khi bật Đang hoạt động.",
+        });
+      }
+    });
+}
 
-type ServiceFormValues = z.infer<typeof serviceFormSchema>;
+type ServiceFormValues = {
+  name: string;
+  category: string;
+  basePrice: string;
+  priceType: "FIXED" | "QUOTE_REQUIRED";
+  inspectionFee: string;
+  inspectionFeePolicy: "NO_FEE" | "CREDIT_FULL" | "NON_CREDITABLE";
+  workmanshipDurationDays: string;
+  coverageAreas: CoverageDraftItem[];
+  duration: string;
+  description: string;
+  active: boolean;
+};
 type CoverageDraftItem = z.infer<typeof coverageAreaDraftSchema>;
 
 interface LocationOption {
@@ -176,6 +196,20 @@ export function OrgServicesPanel({
   const [coverageProvinceDraft, setCoverageProvinceDraft] = React.useState("");
   const [coverageWardDraft, setCoverageWardDraft] = React.useState("");
 
+  const categoriesQuery = useActiveServiceCategories();
+  const activeCategories = React.useMemo(
+    () => categoriesQuery.data ?? [],
+    [categoriesQuery.data]
+  );
+  const categoryLookup = React.useMemo(
+    () => buildCategoryLookup(activeCategories),
+    [activeCategories]
+  );
+  const serviceFormSchema = React.useMemo(
+    () => createServiceFormSchema(categoryLookup, editTarget?.category),
+    [categoryLookup, editTarget?.category]
+  );
+
   const form = useForm<ServiceFormValues>({
     resolver: zodResolver(serviceFormSchema),
     defaultValues: DEFAULT_SERVICE_FORM,
@@ -192,7 +226,12 @@ export function OrgServicesPanel({
   const currentActive = watchedValues.active ?? false;
   const currentPriceType = watchedValues.priceType ?? "FIXED";
   const currentInspectionPolicy = watchedValues.inspectionFeePolicy ?? "NO_FEE";
-  const selectedCategoryMeta = getServiceCategoryMeta(currentCategory);
+  const selectedCategoryMeta = resolveCategoryMeta(currentCategory, categoryLookup);
+  const isEditingInactiveCategory =
+    Boolean(editTarget) &&
+    !categoriesQuery.isPending &&
+    activeCategories.length > 0 &&
+    !categoryLookup.has(currentCategory.trim().toUpperCase());
   const errors = form.formState.errors;
 
   const qualificationsQuery = useQuery({
@@ -356,7 +395,7 @@ export function OrgServicesPanel({
   });
 
   function handleCategoryChange(nextCategory: string) {
-    const nextMeta = getServiceCategoryMeta(nextCategory);
+    const nextMeta = resolveCategoryMeta(nextCategory, categoryLookup);
     form.setValue("category", nextCategory, {
       shouldDirty: true,
       shouldValidate: false,
@@ -364,10 +403,10 @@ export function OrgServicesPanel({
     if (nextMeta) {
       const parsed = Number(form.getValues("workmanshipDurationDays"));
       let nextDays = form.getValues("workmanshipDurationDays");
-      if (!Number.isFinite(parsed) || parsed < nextMeta.minDays) {
-        nextDays = String(nextMeta.minDays);
-      } else if (parsed > nextMeta.maxDays) {
-        nextDays = String(nextMeta.maxDays);
+      if (!Number.isFinite(parsed) || parsed < nextMeta.minWorkmanshipDays) {
+        nextDays = String(nextMeta.minWorkmanshipDays);
+      } else if (parsed > nextMeta.maxWorkmanshipDays) {
+        nextDays = String(nextMeta.maxWorkmanshipDays);
       }
       form.setValue("workmanshipDurationDays", nextDays, {
         shouldDirty: true,
@@ -417,12 +456,19 @@ export function OrgServicesPanel({
   const openCreate = React.useCallback(() => {
     setEditTarget(null);
     setInitialCoverageAreas([]);
-    form.reset(DEFAULT_SERVICE_FORM);
+    const firstCat = activeCategories[0];
+    form.reset({
+      ...DEFAULT_SERVICE_FORM,
+      category: firstCat?.code ?? DEFAULT_SERVICE_FORM.category,
+      workmanshipDurationDays: firstCat
+        ? String(firstCat.defaultWorkmanshipDays)
+        : DEFAULT_SERVICE_FORM.workmanshipDurationDays,
+    });
     setCoverageLevelDraft("PROVINCE");
     setCoverageProvinceDraft("");
     setCoverageWardDraft("");
     setDrawerOpen(true);
-  }, [form]);
+  }, [activeCategories, form]);
 
   const openEdit = React.useCallback(
     (s: OrgServiceItem) => {
@@ -485,10 +531,11 @@ export function OrgServicesPanel({
         header: "Danh mục",
         cell: ({ row }) => {
           const s = row.original;
+          const catMeta = resolveCategoryMeta(s.category, categoryLookup);
           return (
             <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
-              <span>{getServiceCategoryLabel(s.category)}</span>
-              {getServiceCategoryMeta(s.category)?.requiresQualification ? (
+              <span>{getServiceCategoryLabel(s.category, categoryLookup)}</span>
+              {catMeta?.requiresQualification ? (
                 <>
                   <Badge variant="outline" className="text-[11px] font-normal">
                     Cần chứng chỉ
@@ -596,10 +643,13 @@ export function OrgServicesPanel({
         },
       },
     ],
-    [deleteMutation, openEdit, qualificationsQuery.data]
+    [categoryLookup, deleteMutation, openEdit, qualificationsQuery.data]
   );
 
-  const highRiskCategories = V01_SERVICE_CATEGORIES.filter((c) => c.requiresQualification);
+  const highRiskCategories = React.useMemo(
+    () => activeCategories.filter((c) => c.requiresQualification),
+    [activeCategories]
+  );
 
   return (
     <div className="min-w-0 space-y-4">
@@ -628,7 +678,7 @@ export function OrgServicesPanel({
                   variant={qual?.status === "VERIFIED" ? "success" : "secondary"}
                   className="gap-1.5"
                 >
-                  <span>{cat.label}:</span>
+                  <span>{cat.name}:</span>
                   <span className="font-semibold">{badgeLabel}</span>
                 </Badge>
               );
@@ -676,7 +726,7 @@ export function OrgServicesPanel({
       ) : (
         <div className="space-y-3">
           {services.map((s) => {
-            const catMeta = getServiceCategoryMeta(s.category);
+            const catMeta = resolveCategoryMeta(s.category, categoryLookup);
             const qual = qualificationsQuery.data?.find((q) => q.category === s.category);
             const covCount = (s.coverageAreas ?? []).filter((c) => c.active !== false).length;
             return (
@@ -685,7 +735,7 @@ export function OrgServicesPanel({
                   <div className="min-w-0 space-y-1">
                     <p className="font-medium text-foreground">{s.name}</p>
                     <p className="text-xs text-muted-foreground">
-                      {getServiceCategoryLabel(s.category)} ·{" "}
+                      {getServiceCategoryLabel(s.category, categoryLookup)} ·{" "}
                       {covCount > 0 ? `${covCount} khu vực` : "Chưa cấu hình"}
                     </p>
                   </div>
@@ -783,14 +833,36 @@ export function OrgServicesPanel({
                 onChange={(e) => handleCategoryChange(e.target.value)}
                 required
               >
-                {V01_SERVICE_CATEGORIES.map((cat) => (
+                {editTarget &&
+                !categoriesQuery.isPending &&
+                activeCategories.length > 0 &&
+                !activeCategories.some(
+                  (c) => c.code.toUpperCase() === editTarget.category.trim().toUpperCase()
+                ) ? (
+                  <NativeSelectOption value={editTarget.category}>
+                    {resolveServiceCategoryName(editTarget.category, categoryLookup)} (Tạm ngưng)
+                  </NativeSelectOption>
+                ) : null}
+                {activeCategories.map((cat) => (
                   <NativeSelectOption key={cat.code} value={cat.code}>
                     {cat.requiresQualification
-                      ? `${cat.label} (Cần chứng chỉ)`
-                      : cat.label}
+                      ? `${cat.name} (Cần chứng chỉ)`
+                      : cat.name}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
+              {categoriesQuery.isError ? (
+                <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-destructive">
+                  <span>Không thể tải danh mục dịch vụ.</span>
+                  <button
+                    type="button"
+                    className="font-medium underline underline-offset-2"
+                    onClick={() => void categoriesQuery.refetch()}
+                  >
+                    Thử lại
+                  </button>
+                </div>
+              ) : null}
             </FormField>
             <FormField label="Trạng thái hiển thị" htmlFor="svc-active">
               <NativeSelect
@@ -808,10 +880,19 @@ export function OrgServicesPanel({
               </NativeSelect>
             </FormField>
           </div>
+          {isEditingInactiveCategory ? (
+            <Alert variant="destructive">
+              <AlertDescription>
+                Danh mục{" "}
+                <strong>{resolveServiceCategoryName(currentCategory, categoryLookup)}</strong>{" "}
+                hiện đang tạm ngưng. Bạn chỉ có thể cập nhật thông tin gói hiện có hoặc chuyển sang danh mục đang hoạt động khác.
+              </AlertDescription>
+            </Alert>
+          ) : null}
           {selectedCategoryMeta?.requiresQualification ? (
             <Alert>
               <AlertDescription>
-                Danh mục <strong>{selectedCategoryMeta.label}</strong> thuộc nhóm
+                Danh mục <strong>{selectedCategoryMeta.name}</strong> thuộc nhóm
                 rủi ro cao: cần nộp và được Admin xác minh tại{" "}
                 <Link
                   href="/org/services?tab=qualifications#qualifications"
@@ -918,7 +999,7 @@ export function OrgServicesPanel({
               required
               hint={
                 selectedCategoryMeta
-                  ? `Trong khoảng ${selectedCategoryMeta.minDays} – ${selectedCategoryMeta.maxDays} ngày`
+                  ? `Trong khoảng ${selectedCategoryMeta.minWorkmanshipDays} – ${selectedCategoryMeta.maxWorkmanshipDays} ngày`
                   : undefined
               }
               error={errors.workmanshipDurationDays?.message}
@@ -926,8 +1007,8 @@ export function OrgServicesPanel({
               <Input
                 id="svc-warranty"
                 type="number"
-                min={selectedCategoryMeta?.minDays ?? 0}
-                max={selectedCategoryMeta?.maxDays ?? 90}
+                min={selectedCategoryMeta?.minWorkmanshipDays ?? 0}
+                max={selectedCategoryMeta?.maxWorkmanshipDays ?? 3650}
                 {...form.register("workmanshipDurationDays")}
               />
             </FormField>

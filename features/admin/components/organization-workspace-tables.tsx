@@ -25,6 +25,7 @@ import {
   formatProductType,
   formatServiceCategory,
 } from "@/features/admin/lib/admin-labels";
+import { useAdminCategoryLookup } from "@/features/admin/components/admin-category-lookup";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
@@ -270,6 +271,7 @@ export function OrgWorkspaceServicesTable({
   initialQuery?: string;
 }) {
   const [inspected, setInspected] = React.useState<OrgServiceItem | null>(null);
+  const categoryLookup = useAdminCategoryLookup();
 
   return (
     <div className="space-y-4">
@@ -339,7 +341,7 @@ export function OrgWorkspaceServicesTable({
                     ) : null}
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
-                    {formatServiceCategory(service.category)}
+                    {formatServiceCategory(service.category, categoryLookup)}
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
                     {formatPriceType(service.priceType)}
@@ -396,7 +398,7 @@ export function OrgWorkspaceServicesTable({
         onClose={() => setInspected(null)}
         title={inspected?.name ?? "Chi tiết dịch vụ"}
         subtitle={
-          inspected ? formatServiceCategory(inspected.category) : undefined
+          inspected ? formatServiceCategory(inspected.category, categoryLookup) : undefined
         }
       >
         {inspected ? (
@@ -669,6 +671,7 @@ export function OrgWorkspaceCoveragePanel({
   const [filter, setFilter] = React.useState<"ALL" | "MISSING" | "CONFIGURED">(
     "ALL"
   );
+  const categoryLookup = useAdminCategoryLookup();
 
   const filtered = React.useMemo(() => {
     if (filter === "MISSING") {
@@ -762,7 +765,7 @@ export function OrgWorkspaceCoveragePanel({
                       {entry.serviceName}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {formatServiceCategory(entry.serviceCategory)}
+                      {formatServiceCategory(entry.serviceCategory, categoryLookup)}
                     </p>
                   </TableCell>
                   <TableCell>

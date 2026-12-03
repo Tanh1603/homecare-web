@@ -4,6 +4,10 @@ import {
   type PageResponse,
 } from "@/shared/api/api-envelope";
 import { gatewayFetch } from "@/shared/api/gateway-client";
+import {
+  buildCategoryLookup,
+  type ServiceCategoryItem,
+} from "@/shared/api/service-category-lookup";
 import { buildOperationCases, collectOperationPages, paginateOperationCases, type OperationCaseFilters } from "../lib/operation-cases";
 import type { AddressSnapshotDto } from "@/features/org-ops/api/org-ops.http";
 
@@ -598,5 +602,19 @@ export const orgOpsApi = {
       })),
       pagination: extractPaginationMeta(data, page, size),
     };
+  },
+
+  async listServiceCategoryLookup(
+    organizationId: string
+  ): Promise<ReadonlyMap<string, ServiceCategoryItem>> {
+    try {
+      const data = await gatewayFetch<ServiceCategoryItem[]>(
+        "/service-categories",
+        { organizationId }
+      );
+      return buildCategoryLookup(Array.isArray(data) ? data : []);
+    } catch {
+      return buildCategoryLookup([]);
+    }
   },
 };
