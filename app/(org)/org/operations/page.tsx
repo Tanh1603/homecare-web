@@ -1,87 +1,65 @@
-import { redirect } from "next/navigation";
+import { orgOpsApi } from "@/features/org-ops/api/org-ops.adapter";
+import { OrgOperationsWorkspace } from "@/features/org-ops/components/org-operations-workspace";
 import { requireOrgContext } from "@/shared/auth/guards";
-import { gatewayFetch } from "@/shared/api/gateway-client";
-import { extractPageItems } from "@/shared/api/api-envelope";
-import { orgOpsApi, type OrgServiceRequestItem } from "@/features/org-ops/api/org-ops.adapter";
-import {
-  BOOKING_PURPOSE_OPTIONS,
-  BOOKING_STATUS_OPTIONS,
-  OrgOperationsWorkspace,
-} from "@/features/org-ops/components/org-operations-workspace";
 import { PageHeader } from "@/shared/ui/page-header";
+import { redirect } from "next/navigation";
 
 export default async function OrgOperationsPage({
   searchParams,
 }: {
-  searchParams: Promise<{
-    tab?: string;
-    selected?: string;
-    page?: string;
-    status?: string;
-    purpose?: string;
-    queue?: string;
-  }>;
+  searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const ctx = await requireOrgContext();
-  if (ctx.activeOrganization.organizationStatus !== "APPROVED") {
+  if (ctx.activeOrganization.organizationStatus !== "APPROVED")
     redirect("/org/status");
-  }
-
   const sp = await searchParams;
-  const activeTab = sp.tab === "bookings" ? "bookings" : "requests";
-  const selectedId = sp.selected?.trim() || null;
-  const requestedPage = Number(sp.page);
-  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
-  const bookingStatus =
-    sp.status && Object.hasOwn(BOOKING_STATUS_OPTIONS, sp.status) ? sp.status : undefined;
-  const bookingPurpose =
-    sp.purpose && Object.hasOwn(BOOKING_PURPOSE_OPTIONS, sp.purpose) ? sp.purpose : undefined;
-  const bookingQueue =
-    sp.queue === "history" || sp.queue === "all" ? sp.queue : "active";
-
   const orgId = ctx.activeOrganization.organizationId;
 
-  let requests: OrgServiceRequestItem[] = [];
-  let requestsError: string | null = null;
-  const requestsPromise = gatewayFetch<
-    OrgServiceRequestItem[] | { items?: OrgServiceRequestItem[] }
-  >("/service-requests?page=1&size=50", { organizationId: orgId })
-    .then((raw) => {
-      requests = extractPageItems<OrgServiceRequestItem>(raw);
-    })
-    .catch((err) => {
-      requests = [];
-      requestsError =
-        err instanceof Error
-          ? err.message
-          : "Không thể tải danh sách yêu cầu dịch vụ.";
+  let selected = sp.selected?.trim() ?? "";
+  if (selected) {
+    if (!selected.startsWith("request:") && !selected.startsWith("booking:")) {
+      selected = `${sp.tab === "bookings" ? "booking" : "request"}:${selected}`;
+    }
+    const appointmentQuery = sp.appointment
+      ? `?appointment=${encodeURIComponent(sp.appointment)}`
+      : "";
+    redirect(`/org/operations/${encodeURIComponent(selected)}${appointmentQuery}`);
+  }
+
+  const page =
+    Number.isSafeInteger(Number(sp.page)) && Number(sp.page) > 0
+      ? Number(sp.page)
+      : 1;
+  const queue =
+    sp.queue === "history" || sp.queue === "all" ? sp.queue : "active";
+  let result;
+  let error: string | null = null;
+  try {
+    result = await orgOpsApi.listOperationCases(orgId, {
+      page,
+      size: 20,
+      search: sp.search,
+      status: sp.status,
+      purpose: sp.purpose,
+      queue,
     });
-
-  const bookingsPromise = orgOpsApi.listBookingsPage(orgId, page, 20, {
-    status: bookingStatus,
-    purpose: bookingPurpose,
-    historical: bookingQueue === "all" ? undefined : bookingQueue === "history",
-  });
-
-  const [, bookingsPage] = await Promise.all([requestsPromise, bookingsPromise]);
+  } catch {
+    error = "Dữ liệu dịch vụ tạm thời không khả dụng. Vui lòng thử lại.";
+  }
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <PageHeader
         title="Vận hành dịch vụ"
-        description="Tiếp nhận yêu cầu, phát hành báo giá, điều phối kỹ thuật viên và theo dõi tiến độ lịch hẹn trên cùng một không gian."
+        description="Theo dõi hồ sơ từ tiếp nhận đến hoàn thành; chọn mã hồ sơ hoặc badge trạng thái để mở trang xử lý chi tiết."
       />
       <OrgOperationsWorkspace
         organizationId={orgId}
-        activeTab={activeTab}
-        selectedId={selectedId}
-        initialRequests={requests}
-        requestsError={requestsError}
-        initialBookings={bookingsPage.items}
-        bookingsPagination={bookingsPage.pagination}
-        bookingQueue={bookingQueue}
-        bookingPurpose={bookingPurpose}
-        bookingStatus={bookingStatus}
+        items={result?.items ?? []}
+        pagination={
+          result?.pagination ?? { page, size: 20, totalItems: 0, totalPages: 0 }
+        }
+        error={error}
       />
     </div>
   );

@@ -227,11 +227,11 @@
   @keyframes hc-dialog-in {
     from {
       opacity: 0;
-      transform: translate3d(-50%, -48%, 0) scale(0.96);
+      transform: translateY(8px) scale(0.96);
     }
     to {
       opacity: 1;
-      transform: translate3d(-50%, -50%, 0) scale(1);
+      transform: translateY(0) scale(1);
     }
   }
 

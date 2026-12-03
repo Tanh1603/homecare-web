@@ -2,11 +2,13 @@
 
 import * as React from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { CalendarClock, CheckCircle2, Search, UserCheck, Wrench, X } from "lucide-react";
 import { toast } from "sonner";
 import { GatewayApiError } from "@/shared/api/api-envelope";
 import { disputesHttpApi } from "@/features/disputes/api/disputes.http";
 import type { OrgBookingItem } from "../api/org-ops.adapter";
 import { orgOpsHttpApi, type BookingDetailDto } from "../api/org-ops.http";
+import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import {
   Dialog,
@@ -16,8 +18,8 @@ import {
 } from "@/shared/ui/dialog";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
-import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
 import { Skeleton } from "@/shared/ui/skeleton";
+import { cn } from "@/shared/lib/utils";
 import {
   formatBookingServiceName,
   getServiceCategoryMeta,
@@ -78,12 +80,24 @@ export function bookingAssignmentAction(booking?: {
   version?: number;
 }) {
   if (!booking || !Number.isInteger(booking.version)) return null;
-  if (booking.status === "REQUESTED" && booking.allocationStatus === "UNALLOCATED" &&
-      !booking.assignedTechnicianId) return "assign";
-  if (booking.status === "ASSIGNED" && booking.allocationStatus === "ALLOCATED" &&
-      booking.assignedTechnicianId) return "replace";
-  if (SAME_ORG_REASSIGN_STATUSES.has(booking.status) &&
-      booking.allocationStatus && booking.allocationStatus !== "PENDING") return "reassign";
+  if (
+    booking.status === "REQUESTED" &&
+    booking.allocationStatus === "UNALLOCATED" &&
+    !booking.assignedTechnicianId
+  )
+    return "assign";
+  if (
+    booking.status === "ASSIGNED" &&
+    booking.allocationStatus === "ALLOCATED" &&
+    booking.assignedTechnicianId
+  )
+    return "replace";
+  if (
+    SAME_ORG_REASSIGN_STATUSES.has(booking.status) &&
+    booking.allocationStatus &&
+    booking.allocationStatus !== "PENDING"
+  )
+    return "reassign";
   return null;
 }
 
@@ -102,6 +116,13 @@ function assignmentErrorMessage(error: unknown) {
   return "Không thể phân công kỹ thuật viên.";
 }
 
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "KT";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 export function OrgBookingAssignDialog({
   organizationId,
   assignTarget,
@@ -112,7 +133,10 @@ export function OrgBookingAssignDialog({
   assignTarget: OrgBookingItem | null;
   onClose: () => void;
   onAssigned: (
-    updated: Pick<BookingDetailDto, "id" | "status" | "assignedTechnicianId" | "assignedTechnicianName" | "version"> & {
+    updated: Pick<
+      BookingDetailDto,
+      "id" | "status" | "assignedTechnicianId" | "assignedTechnicianName" | "version"
+    > & {
       allocationStatus?: string;
     },
     targetId: string,
@@ -121,6 +145,7 @@ export function OrgBookingAssignDialog({
 }) {
   const [selectedTechId, setSelectedTechId] = React.useState("");
   const [assignReason, setAssignReason] = React.useState("");
+  const [techSearch, setTechSearch] = React.useState("");
 
   const assignmentQuery = useQuery({
     queryKey: ["org-booking-assignment", organizationId, assignTarget?.id],
@@ -143,8 +168,24 @@ export function OrgBookingAssignDialog({
   const candidates = (assignmentQuery.data?.candidates ?? []).filter(
     (c) => c.technicianId !== assignmentBooking?.assignedTechnicianId
   );
+
+  const normalizedQuery = techSearch.trim().toLowerCase();
+  const matchesFilter = React.useCallback(
+    (c: (typeof candidates)[number]) => {
+      if (!normalizedQuery) return true;
+      if (c.fullName.toLowerCase().includes(normalizedQuery)) return true;
+      return c.specialties.some((s) => {
+        const label = getServiceCategoryMeta(s)?.label ?? s;
+        return label.toLowerCase().includes(normalizedQuery) || s.toLowerCase().includes(normalizedQuery);
+      });
+    },
+    [normalizedQuery]
+  );
+
   const eligibleCandidates = candidates.filter((c) => !c.unavailableReason);
   const unavailableCandidates = candidates.filter((c) => Boolean(c.unavailableReason));
+  const filteredEligible = eligibleCandidates.filter(matchesFilter);
+  const filteredUnavailable = unavailableCandidates.filter(matchesFilter);
 
   const assignMutation = useMutation({
     mutationFn: ({
@@ -188,8 +229,11 @@ export function OrgBookingAssignDialog({
 
   const loadingTechs = assignmentQuery.isFetching;
   const canSubmitAssignment = Boolean(
-    assignmentAction && !loadingTechs && !assignmentQuery.isError &&
-    !assignMutation.isPending && eligibleCandidates.some((c) => c.technicianId === selectedTechId)
+    assignmentAction &&
+      !loadingTechs &&
+      !assignmentQuery.isError &&
+      !assignMutation.isPending &&
+      eligibleCandidates.some((c) => c.technicianId === selectedTechId)
   );
 
   function handleAssignConfirm(e: React.FormEvent) {
@@ -202,6 +246,10 @@ export function OrgBookingAssignDialog({
     });
   }
 
+  const isReassign =
+    assignTarget?.status === "ASSIGNED" ||
+    (assignTarget ? SAME_ORG_REASSIGN_STATUSES.has(assignTarget.status) : false);
+
   return (
     <Dialog
       open={Boolean(assignTarget)}
@@ -209,142 +257,250 @@ export function OrgBookingAssignDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            {assignTarget?.status === "ASSIGNED" ||
-            (assignTarget ? SAME_ORG_REASSIGN_STATUSES.has(assignTarget.status) : false)
-              ? "Đổi kỹ thuật viên"
-              : "Điều phối kỹ thuật viên"}
-          </DialogTitle>
-        </DialogHeader>
-        <form onSubmit={handleAssignConfirm} className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            Lịch hẹn{" "}
-            <strong className="text-foreground">
-              {assignTarget && formatBookingServiceName(assignTarget.serviceName)}
-            </strong>{" "}
-            — Hiện tại:{" "}
-            <strong className="text-foreground">
-              {assignmentBooking
-                ? assignmentBooking.assignedTechnicianName ?? "Chưa phân công"
-                : assignTarget?.technicianName ?? "Chưa phân công"}
-            </strong>
-          </p>
-          {assignmentBooking && (
-            <dl className="grid gap-2 text-sm sm:grid-cols-2">
-              <div>
-                <dt className="text-muted-foreground">Loại lịch</dt>
-                <dd>{PURPOSE_LABELS[assignmentBooking.purpose ?? ""] ?? "Dịch vụ"}</dd>
+      <DialogContent className="max-w-xl overflow-hidden p-0">
+        <form onSubmit={handleAssignConfirm} className="flex max-h-[88dvh] flex-col">
+          {/* Header */}
+          <DialogHeader className="border-b border-border px-6 py-4 pr-12">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <UserCheck className="h-5 w-5" />
               </div>
-              <div>
-                <dt className="text-muted-foreground">Chuyên môn yêu cầu</dt>
-                <dd>
-                  {getServiceCategoryMeta(assignmentBooking.deviceType ?? "")?.label ??
-                    (assignmentBooking.deviceType || "Theo dịch vụ")}
-                </dd>
+              <div className="min-w-0 space-y-1">
+                <DialogTitle className="text-base font-semibold text-foreground">
+                  {isReassign ? "Đổi kỹ thuật viên" : "Điều phối kỹ thuật viên"}
+                </DialogTitle>
+                <p className="text-xs text-muted-foreground">
+                  {assignTarget ? formatBookingServiceName(assignTarget.serviceName) : "Dịch vụ"} · Hiện tại:{" "}
+                  <span className="font-medium text-foreground">
+                    {assignmentBooking
+                      ? assignmentBooking.assignedTechnicianName ?? "Chưa phân công"
+                      : assignTarget?.technicianName ?? "Chưa phân công"}
+                  </span>
+                </p>
               </div>
-              <div>
-                <dt className="text-muted-foreground">Lịch hẹn</dt>
-                <dd>{formatBookingTime(assignmentBooking.preferredStart, assignmentBooking.preferredEnd)}</dd>
+            </div>
+          </DialogHeader>
+
+          {/* Scrollable Body */}
+          <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+            {assignmentBooking ? (
+              <dl className="grid grid-cols-1 gap-3 rounded-xl border border-border/80 bg-muted/35 p-3.5 text-xs sm:grid-cols-2">
+                <div className="flex items-start gap-2">
+                  <Wrench className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <div>
+                    <dt className="text-muted-foreground">Loại lịch &amp; chuyên môn</dt>
+                    <dd className="mt-0.5 font-medium text-foreground">
+                      {PURPOSE_LABELS[assignmentBooking.purpose ?? ""] ?? "Dịch vụ"} ·{" "}
+                      {getServiceCategoryMeta(assignmentBooking.deviceType ?? "")?.label ??
+                        (assignmentBooking.deviceType || "Theo dịch vụ")}
+                    </dd>
+                  </div>
+                </div>
+                <div className="flex items-start gap-2">
+                  <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <div>
+                    <dt className="text-muted-foreground">Khung giờ hẹn</dt>
+                    <dd className="mt-0.5 font-medium text-foreground">
+                      {formatBookingTime(assignmentBooking.preferredStart, assignmentBooking.preferredEnd)}
+                    </dd>
+                  </div>
+                </div>
+              </dl>
+            ) : null}
+
+            {/* Technician Picker */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="assign-tech-search" className="text-sm font-medium">
+                  Chọn kỹ thuật viên phụ trách
+                </Label>
+                {!loadingTechs && !assignmentQuery.isError ? (
+                  <span className="text-xs text-muted-foreground">
+                    {eligibleCandidates.length} khả dụng / {candidates.length} nhân sự
+                  </span>
+                ) : null}
               </div>
-              <div>
-                <dt className="text-muted-foreground">Phân công</dt>
-                <dd>{ALLOCATION_LABELS[assignmentBooking.allocationStatus] ?? "Đang xác minh"}</dd>
-              </div>
-            </dl>
-          )}
-          <div className="space-y-1.5">
-            <Label htmlFor="assign-tech-select">Chọn kỹ thuật viên</Label>
-            {loadingTechs ? (
-              <div
-                role="status"
-                aria-label="Đang tải danh sách kỹ thuật viên"
-                aria-busy="true"
-              >
-                <Skeleton className="h-10 w-full" />
-              </div>
-            ) : assignmentQuery.isError ? (
-              <div className="space-y-2">
-                <p className="text-sm text-destructive">Không tải được thông tin điều phối.</p>
-                <Button type="button" variant="outline" onClick={() => assignmentQuery.refetch()}>
-                  Thử lại
-                </Button>
-              </div>
-            ) : !assignmentAction ? (
-              <p className="text-sm text-muted-foreground">
-                Lịch hẹn hiện chưa thể điều phối. Nếu đang phân công, hãy thử lại sau.
-              </p>
-            ) : candidates.length === 0 ? (
-              <p className="text-xs text-destructive">
-                Không có kỹ thuật viên nào khác đang hoạt động.
-              </p>
-            ) : (
-              <>
-                <NativeSelect
-                  id="assign-tech-select"
-                  value={selectedTechId}
-                  onChange={(e) => setSelectedTechId(e.target.value)}
-                  required
+
+              {loadingTechs ? (
+                <div
+                  role="status"
+                  aria-label="Đang tải danh sách kỹ thuật viên"
+                  aria-busy="true"
+                  className="space-y-2"
                 >
-                  <NativeSelectOption value="" disabled>
-                    {eligibleCandidates.length > 0
-                      ? "Chọn kỹ thuật viên khả dụng"
-                      : "Chưa có kỹ thuật viên khả dụng"}
-                  </NativeSelectOption>
-                  {eligibleCandidates.map((c) => (
-                    <NativeSelectOption key={c.technicianId} value={c.technicianId}>
-                      {c.fullName}
-                      {c.specialties.length > 0
-                        ? ` (${c.specialties.map((s) => getServiceCategoryMeta(s)?.label ?? s).join(", ")})`
-                        : ""}
-                    </NativeSelectOption>
-                  ))}
-                  {unavailableCandidates.map((c) => (
-                    <NativeSelectOption key={c.technicianId} value={c.technicianId} disabled>
-                      {c.fullName} — {assignmentUnavailableLabel(c.unavailableReason)}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-                {eligibleCandidates.length === 0 && (
-                  <p className="text-xs text-destructive">
-                    Chưa có kỹ thuật viên khả dụng cho khung giờ và chuyên môn này.
-                  </p>
-                )}
-                {unavailableCandidates.length > 0 && (
-                  <ul className="space-y-1 rounded-md border border-border/70 bg-muted/30 p-2 text-xs text-muted-foreground">
-                    {unavailableCandidates.map((c) => (
-                      <li key={c.technicianId} className="flex justify-between gap-2">
-                        <span>{c.fullName}</span>
-                        <span className="text-right">{assignmentUnavailableLabel(c.unavailableReason)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
+                  <Skeleton className="h-9 w-full rounded-lg" />
+                  <Skeleton className="h-16 w-full rounded-lg" />
+                  <Skeleton className="h-16 w-full rounded-lg" />
+                </div>
+              ) : assignmentQuery.isError ? (
+                <div className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+                  <p className="text-sm text-destructive">Không tải được danh sách kỹ thuật viên.</p>
+                  <Button type="button" size="sm" variant="outline" onClick={() => assignmentQuery.refetch()}>
+                    Thử lại
+                  </Button>
+                </div>
+              ) : !assignmentAction ? (
+                <p className="rounded-lg border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
+                  Lịch hẹn hiện chưa thể điều phối. Nếu đang phân công, hãy thử lại sau.
+                </p>
+              ) : candidates.length === 0 ? (
+                <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
+                  Không có kỹ thuật viên nào khác đang hoạt động trong tổ chức.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      id="assign-tech-search"
+                      value={techSearch}
+                      onChange={(e) => setTechSearch(e.target.value)}
+                      placeholder="Tìm theo tên hoặc chuyên môn..."
+                      className="pl-9 pr-9"
+                    />
+                    {techSearch ? (
+                      <button
+                        type="button"
+                        aria-label="Xóa từ khóa tìm kiếm"
+                        onClick={() => setTechSearch("")}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {eligibleCandidates.length === 0 ? (
+                    <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                      Chưa có kỹ thuật viên khả dụng cho khung giờ và chuyên môn này.
+                    </p>
+                  ) : null}
+
+                  <div
+                    role="radiogroup"
+                    aria-label="Danh sách kỹ thuật viên"
+                    className="max-h-60 divide-y divide-border overflow-y-auto rounded-xl border border-border bg-background"
+                  >
+                    {filteredEligible.length === 0 && filteredUnavailable.length === 0 ? (
+                      <p className="py-6 text-center text-xs text-muted-foreground">
+                        Không tìm thấy kỹ thuật viên phù hợp từ khóa.
+                      </p>
+                    ) : (
+                      <>
+                        {filteredEligible.map((c) => {
+                          const isSelected = selectedTechId === c.technicianId;
+                          return (
+                            <button
+                              key={c.technicianId}
+                              type="button"
+                              role="radio"
+                              aria-checked={isSelected}
+                              onClick={() => setSelectedTechId(c.technicianId)}
+                              className={cn(
+                                "flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-primary",
+                                isSelected && "bg-primary/8 hover:bg-primary/10"
+                              )}
+                            >
+                              <div className="flex min-w-0 items-center gap-3">
+                                <span
+                                  className={cn(
+                                    "flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+                                    isSelected
+                                      ? "bg-primary text-primary-foreground"
+                                      : "bg-secondary text-secondary-foreground"
+                                  )}
+                                >
+                                  {getInitials(c.fullName)}
+                                </span>
+                                <div className="min-w-0 space-y-1">
+                                  <p className="truncate text-sm font-medium text-foreground">
+                                    {c.fullName}
+                                  </p>
+                                  <div className="flex flex-wrap gap-1">
+                                    {c.specialties.length > 0 ? (
+                                      c.specialties.map((s) => (
+                                        <Badge key={s} variant="secondary" className="text-[10px] font-normal">
+                                          {getServiceCategoryMeta(s)?.label ?? s}
+                                        </Badge>
+                                      ))
+                                    ) : (
+                                      <span className="text-[11px] text-muted-foreground">Đa năng</span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-2">
+                                <Badge variant="outline" className="border-success/40 bg-success/10 text-[11px] text-success">
+                                  Sẵn sàng
+                                </Badge>
+                                <span
+                                  className={cn(
+                                    "flex h-5 w-5 items-center justify-center rounded-full border transition-colors",
+                                    isSelected
+                                      ? "border-primary bg-primary text-primary-foreground"
+                                      : "border-muted-foreground/40 bg-background"
+                                  )}
+                                >
+                                  {isSelected ? <CheckCircle2 className="h-3.5 w-3.5" /> : null}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+
+                        {filteredUnavailable.map((c) => (
+                          <div
+                            key={c.technicianId}
+                            aria-disabled="true"
+                            className="flex items-center justify-between gap-3 bg-muted/25 px-3.5 py-2.5 opacity-65"
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground">
+                                {getInitials(c.fullName)}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-medium text-foreground">
+                                  {c.fullName}
+                                </p>
+                              </div>
+                            </div>
+                            <Badge variant="outline" className="shrink-0 text-[11px] text-muted-foreground">
+                              {assignmentUnavailableLabel(c.unavailableReason)}
+                            </Badge>
+                          </div>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Reason */}
+            <div className="space-y-1.5">
+              <Label htmlFor="assign-reason" className="text-sm font-medium">
+                Ghi chú / Lý do điều phối
+              </Label>
+              <Input
+                id="assign-reason"
+                value={assignReason}
+                onChange={(e) => setAssignReason(e.target.value)}
+                placeholder="Ví dụ: Gần khu vực khách hàng, đúng chuyên môn..."
+              />
+            </div>
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="assign-reason">Lý do điều phối</Label>
-            <Input
-              id="assign-reason"
-              value={assignReason}
-              onChange={(e) => setAssignReason(e.target.value)}
-            />
-          </div>
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onClose}
-            >
+
+          {/* Sticky Footer */}
+          <div className="flex items-center justify-end gap-2 border-t border-border bg-muted/20 px-6 py-3.5">
+            <Button type="button" variant="outline" onClick={onClose}>
               Đóng
             </Button>
-            <Button
-              type="submit"
-              disabled={!canSubmitAssignment}
-            >
-              {assignMutation.isPending ? "Đang xử lý..." : "Xác nhận"}
+            <Button type="submit" disabled={!canSubmitAssignment}>
+              {assignMutation.isPending
+                ? "Đang xử lý..."
+                : isReassign
+                  ? "Xác nhận đổi KTV"
+                  : "Xác nhận điều phối"}
             </Button>
           </div>
         </form>

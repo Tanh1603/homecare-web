@@ -1,6 +1,39 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  async redirects() {
+    return [
+      { source: "/org/requests", destination: "/org/operations?tab=requests", permanent: false },
+      { source: "/org/bookings", destination: "/org/operations?tab=bookings", permanent: false },
+      { source: "/org/technicians", destination: "/org/workforce?view=roster", permanent: false },
+      { source: "/org/schedules", destination: "/org/workforce?view=calendar", permanent: false },
+      {
+        source: "/org/orders",
+        has: [{ type: "query", key: "tab", value: "products" }],
+        destination: "/org/commerce?tab=products",
+        permanent: false,
+      },
+      {
+        source: "/org/orders",
+        missing: [{ type: "query", key: "tab", value: "products" }],
+        destination: "/org/commerce?tab=orders",
+        permanent: false,
+      },
+      { source: "/org/returns", destination: "/org/commerce?tab=returns", permanent: false },
+      {
+        source: "/admin/technicians",
+        has: [{ type: "query", key: "orgId", value: "(?<orgId>[^/]+)" }],
+        destination: "/admin/organizations/:orgId/technicians",
+        permanent: false,
+      },
+      {
+        source: "/admin/technicians",
+        missing: [{ type: "query", key: "orgId" }],
+        destination: "/admin/organizations",
+        permanent: false,
+      },
+    ];
+  },
   output:
     process.env.NEXT_BUILD_STANDALONE === "true" ? "standalone" : undefined,
   turbopack: {

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Calendar,
@@ -9,10 +10,12 @@ import {
   ChevronRight,
   Clock,
   History,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
   SlidersHorizontal,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { OrgTechnicianItem } from "../api/org-ops.adapter";
@@ -21,17 +24,20 @@ import {
   type CalendarDayItem,
   type ScheduleAuditItem,
   type ScheduleExceptionItem,
+  type ScheduleWindowItem,
   type TechnicianCalendarRow,
   type WeeklyScheduleOverview,
 } from "../api/org-ops.http";
-import { useUiStore } from "@/shared/store/ui-store";
-import { TechnicianWeeklyScheduleEditor } from "./technician-weekly-schedule-editor";
-import { TechnicianScheduleExceptionsTab } from "./technician-schedule-exceptions-tab";
+import { getServiceCategoryLabel } from "../lib/service-labels";
 import { OrgScheduleRequestsPanel } from "./org-schedule-requests-panel";
+import { TechnicianFormDrawer } from "./technician-form-drawer";
+import { TechnicianScheduleExceptionsTab } from "./technician-schedule-exceptions-tab";
+import { TechnicianWeeklyScheduleEditor } from "./technician-weekly-schedule-editor";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
 import { ContextInspector } from "@/shared/ui/context-inspector";
+import { FormField, FormSection } from "@/shared/ui/form-drawer";
 import { Input } from "@/shared/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
 import { Skeleton } from "@/shared/ui/skeleton";
@@ -75,13 +81,12 @@ function startOfWeekMonday(d: Date): Date {
 
 function computeRange(anchorIso: string, mode: CalendarViewMode): { from: string; to: string } {
   const d = parseIso(anchorIso);
-  if (mode === "day") {
-    return { from: formatIso(d), to: formatIso(d) };
-  }
+  if (mode === "day") return { from: formatIso(d), to: formatIso(d) };
   if (mode === "month") {
-    const first = new Date(d.getFullYear(), d.getMonth(), 1);
-    const last = new Date(d.getFullYear(), d.getMonth() + 1, 0);
-    return { from: formatIso(first), to: formatIso(last) };
+    return {
+      from: formatIso(new Date(d.getFullYear(), d.getMonth(), 1)),
+      to: formatIso(new Date(d.getFullYear(), d.getMonth() + 1, 0)),
+    };
   }
   const mon = startOfWeekMonday(d);
   return { from: formatIso(mon), to: formatIso(addDays(mon, 6)) };
@@ -94,15 +99,9 @@ function formatShortDayHeader(iso: string): string {
 }
 
 function dayCellTone(day: CalendarDayItem): string {
-  if (day.dayStatus === "BOOKED") {
-    return "border-info/40 bg-info/15 text-foreground hover:border-info";
-  }
-  if (day.dayStatus === "WORKING") {
-    return "border-success/40 bg-success/15 text-foreground hover:border-success";
-  }
-  if (day.dayStatus === "OFF") {
-    return "border-destructive/30 bg-destructive/10 text-destructive hover:border-destructive/60";
-  }
+  if (day.dayStatus === "BOOKED") return "border-info/40 bg-info/15 text-foreground hover:border-info";
+  if (day.dayStatus === "WORKING") return "border-success/40 bg-success/15 text-foreground hover:border-success";
+  if (day.dayStatus === "OFF") return "border-destructive/30 bg-destructive/10 text-destructive hover:border-destructive/60";
   return "border-border/60 bg-muted/35 text-muted-foreground hover:border-border";
 }
 
@@ -120,9 +119,7 @@ function dayCellSummary(day: CalendarDayItem): { primary: string; secondary?: st
     return {
       primary: `${first.localStartTime}`,
       secondary:
-        day.slots.length > 1
-          ? `${first.localEndTime} (+${day.slots.length - 1})`
-          : first.localEndTime,
+        day.slots.length > 1 ? `${first.localEndTime} (+${day.slots.length - 1})` : first.localEndTime,
     };
   }
   if (day.dayStatus === "OFF") {
@@ -134,41 +131,69 @@ function dayCellSummary(day: CalendarDayItem): { primary: string; secondary?: st
 export function OrgScheduleCalendar({
   organizationId,
   canManage,
-  initialTechnicians,
+  rosterTechnicians = [],
+  initialSelectedTechnician = null,
+  selectedTechnicianId = null,
+  onSelectTechnician,
 }: {
   organizationId: string;
   canManage: boolean;
-  initialTechnicians: OrgTechnicianItem[];
+  rosterTechnicians?: OrgTechnicianItem[];
+  initialSelectedTechnician?: OrgTechnicianItem | null;
+  selectedTechnicianId?: string | null;
+  onSelectTechnician?: (id: string | null) => void;
 }) {
   const queryClient = useQueryClient();
-  const workspaceTab = useUiStore((s) => s.orgScheduleWorkspaceTab);
-  const setWorkspaceTab = useUiStore((s) => s.setOrgScheduleWorkspaceTab);
-  const [viewMode, setViewMode] = React.useState<CalendarViewMode>("week");
-  const [anchorDate, setAnchorDate] = React.useState<string>(todayIso);
-  const [customFrom, setCustomFrom] = React.useState<string>("");
-  const [customTo, setCustomTo] = React.useState<string>("");
-  const [keyword, setKeyword] = React.useState("");
-  const [selectedTechId, setSelectedTechId] = React.useState("");
-  const [statusFilter, setStatusFilter] = React.useState("ALL");
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
 
-  const [inspectorTech, setInspectorTech] = React.useState<TechnicianCalendarRow | null>(null);
+  function updateRange(patch: Record<string, string>) {
+    const next = new URLSearchParams(searchParams?.toString());
+    Object.entries(patch).forEach(([key, value]) => (value ? next.set(key, value) : next.delete(key)));
+    router.replace(`${pathname}?${next}`, { scroll: false });
+  }
+
+  const rawMode = searchParams?.get("scale");
+  const viewMode: CalendarViewMode = rawMode === "day" || rawMode === "month" ? rawMode : "week";
+  const setViewMode = (scale: CalendarViewMode) => updateRange({ scale, from: "", to: "" });
+  const dateParam = (key: string) => {
+    const value = searchParams?.get(key) ?? "";
+    return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) ? value : "";
+  };
+  const anchorDate = dateParam("anchor") || todayIso();
+  const setAnchorDate = (anchor: string) => updateRange({ anchor, from: "", to: "" });
+  const customFrom = dateParam("from");
+  const customTo = dateParam("to");
+
+  const [keyword, setKeyword] = React.useState("");
+  const [filterTechId, setFilterTechId] = React.useState("");
+  const [statusFilter, setStatusFilter] = React.useState("ALL");
+  const [roster, setRoster] = React.useState<OrgTechnicianItem[]>(rosterTechnicians);
+
+  const [formDrawerOpen, setFormDrawerOpen] = React.useState(false);
+  const [editTarget, setEditTarget] = React.useState<OrgTechnicianItem | null>(null);
+
+  const [manualInspectorTech, setManualInspectorTech] = React.useState<TechnicianCalendarRow | null>(null);
   const [inspectorDay, setInspectorDay] = React.useState<CalendarDayItem | null>(null);
-  const [inspectorTab, setInspectorTab] = React.useState<string>("detail");
-  const [weeklyOverview, setWeeklyOverview] = React.useState<WeeklyScheduleOverview | null>(null);
-  const [exceptions, setExceptions] = React.useState<ScheduleExceptionItem[]>([]);
+  const [inspectorTab, setInspectorTab] = React.useState<string>("weekly");
   const [audits, setAudits] = React.useState<ScheduleAuditItem[]>([]);
+  const [schedules, setSchedules] = React.useState<ScheduleWindowItem[]>([]);
+  const [weeklyOverview, setWeeklyOverview] = React.useState<WeeklyScheduleOverview | null>(null);
+  const [scheduleExceptions, setScheduleExceptions] = React.useState<ScheduleExceptionItem[]>([]);
   const [loadingDetail, setLoadingDetail] = React.useState(false);
-  const [detailLoadedAt, setDetailLoadedAt] = React.useState(0);
+
+  const [scheduleDate, setScheduleDate] = React.useState(todayIso);
+  const [startTime, setStartTime] = React.useState("08:00:00");
+  const [endTime, setEndTime] = React.useState("17:00:00");
+  const [savingWindow, setSavingWindow] = React.useState(false);
 
   const activeRange = React.useMemo(() => {
-    if (customFrom && customTo && customTo >= customFrom) {
-      return { from: customFrom, to: customTo };
-    }
+    if (customFrom && customTo && customTo >= customFrom) return { from: customFrom, to: customTo };
     return computeRange(anchorDate, viewMode);
   }, [anchorDate, viewMode, customFrom, customTo]);
 
   const [debouncedKeyword, setDebouncedKeyword] = React.useState(keyword);
-
   React.useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedKeyword(keyword), 250);
     return () => window.clearTimeout(timer);
@@ -186,7 +211,7 @@ export function OrgScheduleCalendar({
       "schedule-calendar",
       activeRange.from,
       activeRange.to,
-      selectedTechId,
+      filterTechId,
       debouncedKeyword,
       statusFilter,
     ],
@@ -194,7 +219,7 @@ export function OrgScheduleCalendar({
       orgOpsHttpApi.getOrganizationCalendar(organizationId, {
         from: activeRange.from,
         to: activeRange.to,
-        technicianId: selectedTechId || undefined,
+        technicianId: filterTechId || undefined,
         keyword: debouncedKeyword || undefined,
         status: statusFilter,
       }),
@@ -217,113 +242,124 @@ export function OrgScheduleCalendar({
     ]);
   }, [organizationId, queryClient]);
 
+  const loadTechnicianBundle = React.useCallback(
+    async (techId: string) => {
+      setLoadingDetail(true);
+      try {
+        const [auditList, windows, overview, exceptions] = await Promise.all([
+          orgOpsHttpApi.listTechnicianScheduleAudits(organizationId, techId),
+          orgOpsHttpApi.listTechnicianSchedules(organizationId, techId).catch(() => [] as ScheduleWindowItem[]),
+          orgOpsHttpApi.getTechnicianWeeklySchedule(organizationId, techId).catch(() => null),
+          orgOpsHttpApi.listTechnicianScheduleExceptions(organizationId, techId).catch(() => [] as ScheduleExceptionItem[]),
+        ]);
+        setAudits(auditList);
+        setSchedules(windows);
+        setWeeklyOverview(overview);
+        setScheduleExceptions(exceptions);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Không thể tải chi tiết lịch KTV");
+      } finally {
+        setLoadingDetail(false);
+      }
+    },
+    [organizationId]
+  );
+
+  const openInspector = React.useCallback(
+    (row: TechnicianCalendarRow, day: CalendarDayItem | null) => {
+      setManualInspectorTech(row);
+      setInspectorDay(day);
+      setInspectorTab(day ? "detail" : "weekly");
+      onSelectTechnician?.(row.technicianId);
+      void loadTechnicianBundle(row.technicianId);
+    },
+    [loadTechnicianBundle, onSelectTechnician]
+  );
+
+  const inspectorTech = React.useMemo<TechnicianCalendarRow | null>(() => {
+    if (manualInspectorTech && (!selectedTechnicianId || manualInspectorTech.technicianId === selectedTechnicianId)) {
+      return manualInspectorTech;
+    }
+    if (!selectedTechnicianId) return null;
+    const calRow = calendarQuery.data?.technicians.find((t) => t.technicianId === selectedTechnicianId);
+    if (calRow) return calRow;
+    const fallbackTech =
+      roster.find((t) => t.id === selectedTechnicianId) ??
+      (initialSelectedTechnician?.id === selectedTechnicianId ? initialSelectedTechnician : null);
+    if (!fallbackTech) return null;
+    return {
+      technicianId: fallbackTech.id,
+      profileId: fallbackTech.profileId,
+      fullName: fallbackTech.fullName,
+      specialties: fallbackTech.specialties,
+      status: fallbackTech.status,
+      isOnline: fallbackTech.status === "ACTIVE",
+      timezone: "Asia/Ho_Chi_Minh",
+      days: [],
+    };
+  }, [
+    calendarQuery.data?.technicians,
+    initialSelectedTechnician,
+    manualInspectorTech,
+    roster,
+    selectedTechnicianId,
+  ]);
+
+  const lastDeepLinkedTechIdRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!selectedTechnicianId || !inspectorTech) {
+      lastDeepLinkedTechIdRef.current = null;
+      return;
+    }
+    if (lastDeepLinkedTechIdRef.current === inspectorTech.technicianId) return;
+    lastDeepLinkedTechIdRef.current = inspectorTech.technicianId;
+    void loadTechnicianBundle(inspectorTech.technicianId);
+  }, [inspectorTech, loadTechnicianBundle, selectedTechnicianId]);
+
   const calendar = calendarQuery.data ?? null;
   const loading = calendarQuery.isFetching;
   const pendingRequestCount = pendingRequestsQuery.data?.length ?? 0;
 
-  async function loadTechnicianDetail(techId: string) {
-    setLoadingDetail(true);
-    try {
-      const [overview, exList, auditList] = await Promise.all([
-        orgOpsHttpApi.getTechnicianWeeklySchedule(organizationId, techId),
-        orgOpsHttpApi.listTechnicianScheduleExceptions(organizationId, techId),
-        orgOpsHttpApi.listTechnicianScheduleAudits(organizationId, techId),
-      ]);
-      setWeeklyOverview(overview);
-      setExceptions(exList);
-      setAudits(auditList);
-      setDetailLoadedAt(Date.now());
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Không thể tải chi tiết lịch KTV"
-      );
-    } finally {
-      setLoadingDetail(false);
-    }
-  }
-
-  function openInspector(
-    row: TechnicianCalendarRow,
-    day: CalendarDayItem | null,
-    tab: "detail" | "weekly" | "exceptions" | "audits" = "detail"
-  ) {
-    setInspectorTech(row);
-    setInspectorDay(day);
-    setInspectorTab(tab);
-    void loadTechnicianDetail(row.technicianId);
-  }
-
-  function openQuickScheduleModal() {
-    const targetRow =
-      calendar?.technicians.find((t) => t.technicianId === selectedTechId) ??
-      calendar?.technicians[0] ??
-      null;
-    if (targetRow) {
-      openInspector(targetRow, targetRow.days[0] ?? null, "weekly");
-      return;
-    }
-    const fallback = initialTechnicians[0];
-    if (!fallback) {
-      toast.error("Tổ chức chưa có kỹ thuật viên nào. Vui lòng thêm KTV trước.");
-      return;
-    }
-    openInspector(
-      {
-        technicianId: fallback.id,
-        profileId: fallback.profileId,
-        fullName: fallback.fullName,
-        status: fallback.status,
-        isOnline: true,
-        specialties: fallback.specialties,
-        timezone: "Asia/Ho_Chi_Minh",
-        days: [],
-      },
-      null,
-      "weekly"
-    );
-  }
-
   function shiftRange(direction: -1 | 1) {
-    setCustomFrom("");
-    setCustomTo("");
     const cur = parseIso(anchorDate);
-    if (viewMode === "day") {
-      setAnchorDate(formatIso(addDays(cur, direction)));
-    } else if (viewMode === "week") {
-      setAnchorDate(formatIso(addDays(cur, direction * 7)));
-    } else {
-      const next = new Date(cur.getFullYear(), cur.getMonth() + direction, 1);
-      setAnchorDate(formatIso(next));
+    if (viewMode === "day") setAnchorDate(formatIso(addDays(cur, direction)));
+    else if (viewMode === "week") setAnchorDate(formatIso(addDays(cur, direction * 7)));
+    else setAnchorDate(formatIso(new Date(cur.getFullYear(), cur.getMonth() + direction, 1)));
+  }
+
+  async function handleAddManualWindow(e: React.FormEvent) {
+    e.preventDefault();
+    if (!inspectorTech) return;
+    setSavingWindow(true);
+    try {
+      const startIso = new Date(`${scheduleDate}T${startTime}`).toISOString();
+      const endIso = new Date(`${scheduleDate}T${endTime}`).toISOString();
+      await orgOpsHttpApi.createTechnicianSchedule(organizationId, inspectorTech.technicianId, {
+        startsAt: startIso,
+        endsAt: endIso,
+      });
+      toast.success("Đã thêm khung giờ thủ công.");
+      await Promise.all([loadTechnicianBundle(inspectorTech.technicianId), fetchCalendar()]);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Không thể thêm khung giờ.");
+    } finally {
+      setSavingWindow(false);
     }
   }
 
-  function jumpToToday() {
-    setCustomFrom("");
-    setCustomTo("");
-    setAnchorDate(todayIso());
-  }
-
-  async function handleQuickUnavailable(techId: string, date: string) {
+  async function handleDeleteManualWindow(w: ScheduleWindowItem) {
+    if (!inspectorTech) return;
     try {
-      await orgOpsHttpApi.upsertTechnicianScheduleExceptions(organizationId, techId, {
-        fromDate: date,
-        toDate: date,
-        exceptionType: "UNAVAILABLE",
-        reason: "Đánh dấu nghỉ từ Lịch làm việc",
-      });
-      toast.success(`Đã đánh dấu nghỉ ngày ${formatShortDayHeader(date)}`);
-      await Promise.all([fetchCalendar(), loadTechnicianDetail(techId)]);
+      await orgOpsHttpApi.deleteTechnicianSchedule(organizationId, inspectorTech.technicianId, w.id);
+      toast.success("Đã xóa khung giờ.");
+      await Promise.all([loadTechnicianBundle(inspectorTech.technicianId), fetchCalendar()]);
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Không thể cập nhật trạng thái nghỉ"
-      );
+      toast.error(err instanceof Error ? err.message : "Không thể xóa khung giờ.");
     }
   }
 
   const headerDays = React.useMemo(() => {
-    if (calendar?.technicians[0]?.days?.length) {
-      return calendar.technicians[0].days;
-    }
+    if (calendar?.technicians[0]?.days?.length) return calendar.technicians[0].days;
     const list: { date: string; dayOfWeek: string }[] = [];
     const jsDow = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
     const start = parseIso(activeRange.from);
@@ -334,42 +370,25 @@ export function OrgScheduleCalendar({
     return list;
   }, [calendar, activeRange.from, activeRange.to]);
 
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border pb-2">
-        <Button
-          type="button"
-          size="sm"
-          variant={workspaceTab === "calendar" ? "default" : "ghost"}
-          onClick={() => setWorkspaceTab("calendar")}
-        >
-          Lịch làm việc
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant={workspaceTab === "requests" ? "default" : "ghost"}
-          onClick={() => setWorkspaceTab("requests")}
-        >
-          Yêu cầu từ KTV
-          {pendingRequestCount > 0 ? (
-            <Badge variant="destructive" className="ml-1.5 px-1.5 py-0 text-[10px]">
-              {pendingRequestCount}
-            </Badge>
-          ) : null}
-        </Button>
-      </div>
+  const currentEditTech = React.useMemo<OrgTechnicianItem | null>(() => {
+    if (!inspectorTech) return null;
+    return (
+      roster.find((t) => t.id === inspectorTech.technicianId) ?? {
+        id: inspectorTech.technicianId,
+        profileId: inspectorTech.profileId,
+        fullName: inspectorTech.fullName,
+        phone: "",
+        specialty: inspectorTech.specialties[0] ?? "",
+        specialties: inspectorTech.specialties,
+        experienceYears: 2,
+        rating: 5,
+        status: inspectorTech.status,
+      }
+    );
+  }, [inspectorTech, roster]);
 
-      {workspaceTab === "requests" ? (
-        <OrgScheduleRequestsPanel
-          organizationId={organizationId}
-          canManage={canManage}
-          onReviewed={async () => {
-            await fetchCalendar();
-          }}
-        />
-      ) : (
-        <>
+  return (
+    <div className="min-w-0 space-y-5">
       <Card className="p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -396,43 +415,49 @@ export function OrgScheduleCalendar({
               Làm mới
             </Button>
             {canManage ? (
-              <Button type="button" size="sm" onClick={openQuickScheduleModal}>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setEditTarget(null);
+                  setFormDrawerOpen(true);
+                }}
+              >
                 <Plus className="h-4 w-4" />
-                Xếp lịch
+                Thêm kỹ thuật viên
               </Button>
-            ) : (
-              <Badge variant="secondary">Chế độ chỉ xem (ORG_STAFF)</Badge>
-            )}
+            ) : null}
           </div>
         </div>
 
         <div className="grid gap-3 md:grid-cols-12">
-          <div className="relative md:col-span-4">
+          <div className="relative min-w-0 md:col-span-6 xl:col-span-4">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
-              placeholder="Tìm tên hoặc mã Technician..."
+              aria-label="Tìm kỹ thuật viên"
+              placeholder="Tìm tên hoặc mã kỹ thuật viên..."
               className="pl-9"
             />
           </div>
 
-          <div className="md:col-span-3">
+          <div className="min-w-0 md:col-span-6 xl:col-span-3">
             <NativeSelect
               aria-label="Lọc theo kỹ thuật viên"
-              value={selectedTechId}
-              onChange={(e) => setSelectedTechId(e.target.value)}
+              value={filterTechId}
+              onChange={(e) => setFilterTechId(e.target.value)}
             >
               <NativeSelectOption value="">Tất cả kỹ thuật viên</NativeSelectOption>
-              {initialTechnicians.map((t) => (
-                <NativeSelectOption key={t.id} value={t.id}>
-                  {t.fullName}
+              {calendar?.technicians.map((technician) => (
+                <NativeSelectOption key={technician.technicianId} value={technician.technicianId}>
+                  {technician.fullName}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
           </div>
 
-          <div className="md:col-span-2">
+          <div className="min-w-0 md:col-span-6 xl:col-span-2">
             <NativeSelect
               aria-label="Lọc theo trạng thái lịch"
               value={statusFilter}
@@ -447,24 +472,23 @@ export function OrgScheduleCalendar({
             </NativeSelect>
           </div>
 
-          <div className="flex items-center gap-1.5 md:col-span-3">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 md:col-span-6 xl:col-span-3">
             <Input
               type="date"
               aria-label="Từ ngày"
               value={customFrom || activeRange.from}
               onChange={(e) => {
-                const val = e.target.value;
-                if (!val) {
-                  setCustomFrom("");
-                  setCustomTo("");
-                  return;
-                }
-                setCustomFrom(val);
-                if (!customTo || val > customTo) {
-                  setCustomTo(formatIso(addDays(parseIso(val), 6)));
-                }
+                const from = e.target.value;
+                updateRange({
+                  from,
+                  to: from
+                    ? customTo && customTo >= from
+                      ? customTo
+                      : formatIso(addDays(parseIso(from), 6))
+                    : "",
+                });
               }}
-              className="text-xs"
+              className="min-w-0 w-full text-xs"
             />
             <span className="text-xs text-muted-foreground">→</span>
             <Input
@@ -472,42 +496,25 @@ export function OrgScheduleCalendar({
               aria-label="Đến ngày"
               value={customTo || activeRange.to}
               min={customFrom || activeRange.from}
-              onChange={(e) => {
-                if (!customFrom) setCustomFrom(activeRange.from);
-                setCustomTo(e.target.value);
-              }}
-              className="text-xs"
+              onChange={(e) => updateRange({ from: customFrom || activeRange.from, to: e.target.value })}
+              className="min-w-0 w-full text-xs"
             />
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
           <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => shiftRange(-1)}
-              aria-label="Khoảng trước"
-            >
+            <Button type="button" size="sm" variant="outline" onClick={() => shiftRange(-1)} aria-label="Khoảng trước">
               <ChevronLeft className="h-4 w-4" />
             </Button>
-            <span className="min-w-[130px] text-center text-sm font-semibold tabular-nums">
+            <span className="min-w-32.5 text-center text-sm font-semibold tabular-nums">
               {formatShortDayHeader(activeRange.from)}
-              {activeRange.from !== activeRange.to
-                ? ` – ${formatShortDayHeader(activeRange.to)}`
-                : ""}
+              {activeRange.from !== activeRange.to ? ` – ${formatShortDayHeader(activeRange.to)}` : ""}
             </span>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => shiftRange(1)}
-              aria-label="Khoảng sau"
-            >
+            <Button type="button" size="sm" variant="outline" onClick={() => shiftRange(1)} aria-label="Khoảng sau">
               <ChevronRight className="h-4 w-4" />
             </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={jumpToToday}>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setAnchorDate(todayIso())}>
               Hôm nay
             </Button>
           </div>
@@ -523,11 +530,7 @@ export function OrgScheduleCalendar({
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => {
-                  setCustomFrom("");
-                  setCustomTo("");
-                  setViewMode(opt.id);
-                }}
+                onClick={() => setViewMode(opt.id)}
                 className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
                   viewMode === opt.id && !customFrom
                     ? "bg-background text-foreground shadow-sm"
@@ -542,7 +545,14 @@ export function OrgScheduleCalendar({
       </Card>
 
       <Card className="overflow-hidden">
-        {loading ? (
+        {calendarQuery.error ? (
+          <div role="alert" className="space-y-2 p-4">
+            <p>Không thể tải lịch. Kiểm tra kết nối và thử lại.</p>
+            <Button onClick={() => void fetchCalendar()} variant="outline">
+              Tải lại
+            </Button>
+          </div>
+        ) : loading ? (
           <div className="p-4 space-y-3">
             <Skeleton className="h-10 w-full" />
             <Skeleton className="h-16 w-full" />
@@ -551,30 +561,23 @@ export function OrgScheduleCalendar({
         ) : !calendar || calendar.technicians.length === 0 ? (
           <div className="p-10 text-center space-y-2">
             <SlidersHorizontal className="mx-auto h-8 w-8 text-muted-foreground" />
-            <p className="text-sm font-medium text-foreground">
-              Không có kỹ thuật viên phù hợp bộ lọc
-            </p>
+            <p className="text-sm font-medium text-foreground">Không có kỹ thuật viên phù hợp bộ lọc</p>
             <p className="text-xs text-muted-foreground">
               Thử đổi khoảng ngày, từ khóa tìm kiếm hoặc trạng thái lịch.
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="hidden overflow-x-auto xl:block">
             <table className="w-full border-collapse text-xs">
               <thead>
                 <tr className="border-b border-border bg-muted/30">
-                  <th className="sticky left-0 z-10 min-w-[200px] bg-card px-4 py-2.5 text-left font-semibold text-foreground">
+                  <th className="sticky left-0 z-10 min-w-52.5 bg-card px-4 py-2.5 text-left font-semibold text-foreground">
                     Kỹ thuật viên
                   </th>
                   {headerDays.map((d) => (
-                    <th
-                      key={d.date}
-                      className="min-w-[84px] px-1.5 py-2.5 text-center font-semibold text-muted-foreground"
-                    >
+                    <th key={d.date} className="min-w-21 px-1.5 py-2.5 text-center font-semibold text-muted-foreground">
                       <div>{DOW_LABELS[d.dayOfWeek] ?? d.dayOfWeek}</div>
-                      <div className="text-[11px] font-normal tabular-nums">
-                        {formatShortDayHeader(d.date)}
-                      </div>
+                      <div className="text-[11px] font-normal tabular-nums">{formatShortDayHeader(d.date)}</div>
                     </th>
                   ))}
                 </tr>
@@ -583,37 +586,20 @@ export function OrgScheduleCalendar({
                 {calendar.technicians.map((row) => (
                   <tr key={row.technicianId} className="hover:bg-muted/15">
                     <td className="sticky left-0 z-10 bg-card px-4 py-3 align-middle">
-                      <button
-                        type="button"
-                        onClick={() => openInspector(row, row.days[0] ?? null, "weekly")}
-                        className="text-left group"
-                      >
+                      <button type="button" onClick={() => openInspector(row, row.days[0] ?? null)} className="text-left group">
                         <div className="flex items-center gap-2">
-                          <span className="font-semibold text-foreground group-hover:text-primary">
-                            {row.fullName}
-                          </span>
+                          <span className="font-semibold text-foreground group-hover:text-primary">{row.fullName}</span>
                           <span
-                            title={
-                              row.isOnline
-                                ? "Đang bật Online (sẵn sàng nhận booking tức thời)"
-                                : "Đang Offline (không nhận booking tức thời)"
-                            }
                             className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
-                              row.isOnline
-                                ? "bg-success/15 text-success"
-                                : "bg-muted text-muted-foreground"
+                              row.isOnline ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"
                             }`}
                           >
-                            <span
-                              className={`h-1.5 w-1.5 rounded-full ${
-                                row.isOnline ? "bg-success" : "bg-muted-foreground"
-                              }`}
-                            />
+                            <span className={`h-1.5 w-1.5 rounded-full ${row.isOnline ? "bg-success" : "bg-muted-foreground"}`} />
                             {row.isOnline ? "Online" : "Offline"}
                           </span>
                         </div>
                         <div className="mt-0.5 text-[11px] text-muted-foreground">
-                          {row.specialties.join(", ") || "Đa năng"}
+                          {row.specialties.map(getServiceCategoryLabel).join(", ") || "Đa năng"}
                         </div>
                       </button>
                     </td>
@@ -623,21 +609,15 @@ export function OrgScheduleCalendar({
                         <td key={day.date} className="p-1.5 align-middle">
                           <button
                             type="button"
-                            onClick={() => openInspector(row, day, "detail")}
-                            className={`w-full min-h-[54px] rounded-lg border px-1.5 py-1.5 text-center transition-colors ${dayCellTone(day)}`}
+                            onClick={() => openInspector(row, day)}
+                            className={`w-full min-h-13.5 rounded-lg border px-1.5 py-1.5 text-center transition-colors ${dayCellTone(day)}`}
                           >
-                            <div className="font-semibold leading-tight tabular-nums">
-                              {summary.primary}
-                            </div>
+                            <div className="font-semibold leading-tight tabular-nums">{summary.primary}</div>
                             {summary.secondary ? (
-                              <div className="mt-0.5 text-[10px] opacity-80 tabular-nums">
-                                {summary.secondary}
-                              </div>
+                              <div className="mt-0.5 text-[10px] opacity-80 tabular-nums">{summary.secondary}</div>
                             ) : null}
                             {day.projected ? (
-                              <div className="mt-0.5 text-[9px] uppercase tracking-wide opacity-70">
-                                Dự kiến
-                              </div>
+                              <div className="mt-0.5 text-[9px] uppercase tracking-wide opacity-70">Dự kiến</div>
                             ) : null}
                           </button>
                         </td>
@@ -651,240 +631,284 @@ export function OrgScheduleCalendar({
         )}
 
         <div className="flex flex-wrap items-center gap-4 border-t border-border bg-muted/20 px-4 py-2.5 text-xs text-muted-foreground">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-success/70" />
-            Có ca (còn trống)
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-info/70" />
-            Có booking
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-destructive/60" />
-            Nghỉ phép / Nghỉ tuần
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-muted-foreground/30" />
-            Không có ca
-          </span>
+          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-success/70" />Có ca (còn trống)</span>
+          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-info/70" />Có booking</span>
+          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-destructive/60" />Nghỉ phép / Nghỉ tuần</span>
+          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-muted-foreground/30" />Không có ca</span>
         </div>
       </Card>
+
+      {!loading && calendar && calendar.technicians.length > 0 ? (
+        <section aria-label="Lịch theo ngày" className="space-y-4 xl:hidden">
+          {headerDays.map((d) => (
+            <div key={d.date} className="space-y-2">
+              <h3 className="text-sm font-semibold text-foreground">
+                {DOW_LABELS[d.dayOfWeek] ?? d.dayOfWeek} · {formatShortDayHeader(d.date)}
+              </h3>
+              <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+                {calendar.technicians.map((row) => {
+                  const day = row.days.find((item) => item.date === d.date);
+                  if (!day) return null;
+                  const summary = dayCellSummary(day);
+                  return (
+                    <button
+                      key={`${row.technicianId}-${d.date}`}
+                      type="button"
+                      onClick={() => openInspector(row, day)}
+                      className={`flex min-h-14 w-full min-w-0 items-center justify-between gap-3 overflow-hidden rounded-lg border p-3 text-left text-sm ${dayCellTone(day)}`}
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate font-semibold">{row.fullName}</div>
+                        <div className="truncate text-xs opacity-80">
+                          {row.specialties.map(getServiceCategoryLabel).join(", ") || "Đa năng"}
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right tabular-nums">
+                        <div className="font-semibold">{summary.primary}</div>
+                        {summary.secondary ? <div className="text-xs opacity-80">{summary.secondary}</div> : null}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </section>
+      ) : null}
 
       <ContextInspector
         open={Boolean(inspectorTech)}
         onClose={() => {
-          setInspectorTech(null);
+          setManualInspectorTech(null);
           setInspectorDay(null);
+          onSelectTechnician?.(null);
         }}
-        title={
-          inspectorTech
-            ? `Lịch làm việc — ${inspectorTech.fullName}`
-            : "Chi tiết lịch làm việc"
-        }
+        title={inspectorTech ? `${inspectorTech.fullName}` : "Chi tiết kỹ thuật viên"}
         subtitle={
           inspectorDay
-            ? `Ngày ${formatShortDayHeader(inspectorDay.date)} (${DOW_LABELS[inspectorDay.dayOfWeek] ?? inspectorDay.dayOfWeek})`
-            : inspectorTech?.timezone ?? "Asia/Ho_Chi_Minh"
+            ? `Ngày ${formatShortDayHeader(inspectorDay.date)} (${DOW_LABELS[inspectorDay.dayOfWeek] ?? inspectorDay.dayOfWeek}) · ${inspectorTech?.timezone ?? "Asia/Ho_Chi_Minh"}`
+            : inspectorTech?.specialties.map(getServiceCategoryLabel).join(", ") || "Asia/Ho_Chi_Minh"
         }
+        className="max-w-2xl"
       >
         {inspectorTech ? (
-          <Tabs value={inspectorTab} onValueChange={setInspectorTab} className="space-y-4">
-            <TabsList className="grid w-full grid-cols-4">
-              <TabsTrigger value="detail">Chi tiết ngày</TabsTrigger>
-              <TabsTrigger value="weekly" disabled={!canManage}>
-                Lịch tuần
-              </TabsTrigger>
-              <TabsTrigger value="exceptions" disabled={!canManage}>
-                Ngoại lệ
-              </TabsTrigger>
-              <TabsTrigger value="audits">Lịch sử</TabsTrigger>
-            </TabsList>
+          <div className="space-y-4">
+            {canManage && currentEditTech ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/25 px-3 py-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <Badge variant={inspectorTech.isOnline ? "success" : "secondary"}>
+                    {inspectorTech.isOnline ? "Online" : "Offline"}
+                  </Badge>
+                  <span className="text-muted-foreground">
+                    {inspectorTech.specialties.map(getServiceCategoryLabel).join(", ") || "Đa năng"}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setEditTarget(currentEditTech);
+                    setFormDrawerOpen(true);
+                  }}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  Sửa hồ sơ
+                </Button>
+              </div>
+            ) : null}
 
-            <TabsContent value="detail" className="space-y-3">
-              {inspectorDay ? (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/25 p-3 text-xs">
-                    <div>
+            <Tabs value={inspectorTab} onValueChange={setInspectorTab} className="space-y-4">
+              <TabsList className="grid w-full grid-cols-4">
+                <TabsTrigger value="detail">Ngày & Việc</TabsTrigger>
+                <TabsTrigger value="weekly">Lịch tuần</TabsTrigger>
+                <TabsTrigger value="exceptions">Ngoại lệ ({scheduleExceptions.length})</TabsTrigger>
+                <TabsTrigger value="windows">Thủ công & Log</TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="detail" className="space-y-3">
+                {inspectorDay ? (
+                  <>
+                    <div className="rounded-lg border border-border bg-muted/25 p-3 text-xs">
                       <div className="font-semibold text-foreground">
-                        Trạng thái: {inspectorDay.dayStatus}
-                        {inspectorDay.projected ? " (Dự kiến ngoài horizon)" : ""}
+                        Trạng thái:{" "}
+                        {({
+                          HAS_SHIFT: "Có ca làm việc",
+                          AVAILABLE: "Còn trống",
+                          BOOKED: "Có lịch hẹn",
+                          OFF: "Nghỉ",
+                          UNSCHEDULED: "Chưa có ca",
+                        } as Record<string, string>)[inspectorDay.dayStatus] ?? inspectorDay.dayStatus}
+                        {inspectorDay.projected ? " (Dự kiến)" : ""}
                       </div>
                       {inspectorDay.exceptionReason ? (
-                        <div className="text-muted-foreground mt-0.5">
-                          Lý do ngoại lệ: {inspectorDay.exceptionReason}
-                        </div>
+                        <div className="mt-0.5 text-muted-foreground">Lý do ngoại lệ: {inspectorDay.exceptionReason}</div>
                       ) : null}
                     </div>
-                    <Badge variant={inspectorTech.isOnline ? "success" : "secondary"}>
-                      {inspectorTech.isOnline ? "KTV Online" : "KTV Offline"}
-                    </Badge>
-                  </div>
-
-                  {inspectorDay.slots.length === 0 ? (
-                    <p className="text-xs text-muted-foreground py-3">
-                      Không có ca làm việc nào trong ngày này.
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {inspectorDay.slots.map((slot, idx) => (
-                        <div
-                          key={slot.windowId ?? `${slot.startsAt}-${idx}`}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-border p-3 text-xs"
-                        >
-                          <div className="space-y-0.5">
-                            <div className="flex items-center gap-1.5 font-semibold text-foreground tabular-nums">
-                              <Clock className="h-3.5 w-3.5 text-primary" />
-                              {slot.localStartTime} – {slot.localEndTime}
-                            </div>
-                            <div className="text-muted-foreground">
-                              Nguồn: {slot.source}
-                              {slot.allocatedBookingId ? (
-                                <>
-                                  {" · "}
-                                  <Link
-                                    href={`/org/operations?tab=bookings&selected=${encodeURIComponent(
-                                      slot.allocatedBookingId
-                                    )}`}
-                                    className="font-medium text-primary hover:underline underline-offset-2"
-                                  >
-                                    Booking #{slot.allocatedBookingId.slice(0, 8)}
-                                  </Link>
-                                </>
-                              ) : null}
-                            </div>
-                          </div>
-                          <Badge
-                            variant={
-                              slot.status === "BOOKED"
-                                ? "default"
-                                : slot.status === "AVAILABLE"
-                                  ? "success"
-                                  : "secondary"
-                            }
+                    {inspectorDay.slots.length === 0 ? (
+                      <p className="py-3 text-xs text-muted-foreground">Không có ca làm việc nào trong ngày này.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {inspectorDay.slots.map((slot, idx) => (
+                          <div
+                            key={slot.windowId ?? `${slot.startsAt}-${idx}`}
+                            className="flex items-center justify-between gap-2 rounded-lg border border-border p-3 text-xs"
                           >
-                            {slot.status}
-                          </Badge>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-1.5 font-semibold text-foreground tabular-nums">
+                                <Clock className="h-3.5 w-3.5 text-primary" />
+                                {slot.localStartTime} – {slot.localEndTime}
+                              </div>
+                              <div className="text-muted-foreground">
+                                Nguồn: {slot.source}
+                                {slot.allocatedBookingId ? (
+                                  <>
+                                    {" · "}
+                                    <Link
+                                      href={`/org/operations?selected=booking:${encodeURIComponent(slot.allocatedBookingId)}`}
+                                      className="font-medium text-primary underline-offset-2 hover:underline"
+                                    >
+                                      Mở hồ sơ #{slot.allocatedBookingId.slice(0, 8).toUpperCase()}
+                                    </Link>
+                                  </>
+                                ) : null}
+                              </div>
+                            </div>
+                            <Badge variant={slot.status === "BOOKED" ? "default" : slot.status === "AVAILABLE" ? "success" : "secondary"}>
+                              {slot.status}
+                            </Badge>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-xs text-muted-foreground">Chọn một ô ngày trên bảng lịch để xem chi tiết ca và booking.</p>
+                )}
+              </TabsContent>
 
-                  {canManage ? (
-                    <div className="flex flex-wrap gap-2 pt-2 border-t border-border">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          void handleQuickUnavailable(
-                            inspectorTech.technicianId,
-                            inspectorDay.date
-                          )
-                        }
-                      >
-                        Cho nghỉ ngày này
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setInspectorTab("exceptions")}
-                      >
-                        Đổi giờ / Thêm giờ ngày này
-                      </Button>
-                      <Button asChild size="sm" variant="ghost">
-                        <Link
-                          href={`/org/workforce?view=roster&techId=${encodeURIComponent(
-                            inspectorTech.technicianId
-                          )}`}
-                        >
-                          Mở hồ sơ KTV
-                        </Link>
-                      </Button>
-                    </div>
-                  ) : null}
-                </>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  Chọn một ô ngày trên bảng lịch để xem chi tiết ca và booking.
-                </p>
-              )}
-            </TabsContent>
-
-            <TabsContent value="weekly">
-              {loadingDetail ? (
-                <Skeleton className="h-40 w-full" />
-              ) : (
+              <TabsContent value="weekly">
                 <TechnicianWeeklyScheduleEditor
-                  key={`${inspectorTech.technicianId}-${detailLoadedAt}`}
+                  key={`${inspectorTech.technicianId}-${weeklyOverview?.currentRule?.id ?? "none"}-${weeklyOverview?.currentRule?.version ?? 0}`}
                   organizationId={organizationId}
                   technicianId={inspectorTech.technicianId}
                   overview={weeklyOverview}
                   onSaved={async () => {
-                    await Promise.all([
-                      fetchCalendar(),
-                      loadTechnicianDetail(inspectorTech.technicianId),
-                    ]);
+                    await Promise.all([loadTechnicianBundle(inspectorTech.technicianId), fetchCalendar()]);
                   }}
                 />
-              )}
-            </TabsContent>
+              </TabsContent>
 
-            <TabsContent value="exceptions">
-              {loadingDetail ? (
-                <Skeleton className="h-40 w-full" />
-              ) : (
+              <TabsContent value="exceptions">
                 <TechnicianScheduleExceptionsTab
                   organizationId={organizationId}
                   technicianId={inspectorTech.technicianId}
-                  exceptions={exceptions}
+                  exceptions={scheduleExceptions}
                   onChanged={async () => {
-                    await Promise.all([
-                      fetchCalendar(),
-                      loadTechnicianDetail(inspectorTech.technicianId),
-                    ]);
+                    await Promise.all([loadTechnicianBundle(inspectorTech.technicianId), fetchCalendar()]);
                   }}
                 />
-              )}
-            </TabsContent>
+              </TabsContent>
 
-            <TabsContent value="audits" className="space-y-2">
-              {loadingDetail ? (
-                <Skeleton className="h-32 w-full" />
-              ) : audits.length === 0 ? (
-                <p className="text-xs text-muted-foreground py-4">
-                  Chưa có lịch sử chỉnh sửa lịch làm việc cho kỹ thuật viên này.
-                </p>
-              ) : (
-                audits.map((a) => (
-                  <div
-                    key={a.id}
-                    className="rounded-lg border border-border p-3 text-xs space-y-1"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-                        <History className="h-3.5 w-3.5 text-muted-foreground" />
-                        {a.action}
-                      </span>
-                      <span className="text-[11px] text-muted-foreground tabular-nums">
-                        {formatDateTime(a.createdAt)}
-                      </span>
+              <TabsContent value="windows" className="space-y-4">
+                {canManage ? (
+                  <form onSubmit={handleAddManualWindow} className="space-y-3">
+                    <FormSection
+                      title="Thêm khung giờ thủ công (1 ngày)"
+                      description="Khung giờ bổ sung thủ công được bảo toàn khi đồng bộ lịch tuần."
+                    >
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <FormField label="Ngày" htmlFor="sched-date" required>
+                          <Input id="sched-date" type="date" value={scheduleDate} onChange={(e) => setScheduleDate(e.target.value)} required />
+                        </FormField>
+                        <FormField label="Bắt đầu" htmlFor="sched-start" required>
+                          <Input id="sched-start" type="time" step="1" value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
+                        </FormField>
+                        <FormField label="Kết thúc" htmlFor="sched-end" required>
+                          <Input id="sched-end" type="time" step="1" value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
+                        </FormField>
+                      </div>
+                      <div className="flex justify-end">
+                        <Button type="submit" size="sm" disabled={savingWindow}>
+                          <Plus className="h-3.5 w-3.5" />
+                          Thêm khung giờ
+                        </Button>
+                      </div>
+                    </FormSection>
+                  </form>
+                ) : null}
+
+                <div className="space-y-2">
+                  <h3 className="text-xs font-semibold text-muted-foreground">Khung giờ thực tế ({schedules.length})</h3>
+                  {loadingDetail ? (
+                    <Skeleton className="h-20 w-full" />
+                  ) : (
+                    schedules.map((w) => {
+                      const isBooked = w.status === "BOOKED" || Boolean(w.allocatedBookingId);
+                      return (
+                        <div key={w.id} className="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-xs">
+                          <div>
+                            <p className="font-medium text-foreground">
+                              {formatDateTime(w.startsAt)} → {formatDateTime(w.endsAt)}
+                            </p>
+                            <p className="text-muted-foreground">{w.source === "RECURRING" ? "Định kỳ" : "Thủ công"} · {w.status}</p>
+                          </div>
+                          {canManage && !isBooked ? (
+                            <Button type="button" size="sm" variant="ghost" onClick={() => void handleDeleteManualWindow(w)}>
+                              <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                            </Button>
+                          ) : null}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="space-y-2 border-t border-border pt-3">
+                  <h3 className="text-xs font-semibold text-muted-foreground">Lịch sử thay đổi ({audits.length})</h3>
+                  {audits.map((a) => (
+                    <div key={a.id} className="rounded-lg border border-border p-3 text-xs space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                          <History className="h-3.5 w-3.5 text-muted-foreground" />
+                          {a.action}
+                        </span>
+                        <span className="text-[11px] text-muted-foreground tabular-nums">{formatDateTime(a.createdAt)}</span>
+                      </div>
                     </div>
-                    <div className="text-muted-foreground">
-                      Người thực hiện: {a.actorId.slice(0, 12)}
-                      {a.affectedFrom
-                        ? ` · Hiệu lực: ${a.affectedFrom}${a.affectedTo ? ` → ${a.affectedTo}` : ""}`
-                        : ""}
-                    </div>
-                  </div>
-                ))
-              )}
-            </TabsContent>
-          </Tabs>
+                  ))}
+                </div>
+              </TabsContent>
+            </Tabs>
+          </div>
         ) : null}
       </ContextInspector>
-        </>
-      )}
+
+      <TechnicianFormDrawer
+        organizationId={organizationId}
+        open={formDrawerOpen}
+        editTarget={editTarget}
+        onClose={() => setFormDrawerOpen(false)}
+        onSaved={(saved) => {
+          setRoster((prev) =>
+            prev.some((t) => t.id === saved.id)
+              ? prev.map((t) => (t.id === saved.id ? saved : t))
+              : [saved, ...prev]
+          );
+          if (inspectorTech?.technicianId === saved.id) {
+            setManualInspectorTech((prev) =>
+              prev ? { ...prev, fullName: saved.fullName, specialties: saved.specialties, status: saved.status } : prev
+            );
+          }
+          void fetchCalendar();
+        }}
+      />
+
+      <section className="space-y-3 border-t border-border pt-5">
+        <h2 className="font-semibold">Yêu cầu thay đổi lịch</h2>
+        <p className="text-sm text-muted-foreground">{pendingRequestCount} yêu cầu đang chờ xử lý</p>
+        <OrgScheduleRequestsPanel organizationId={organizationId} canManage={canManage} onReviewed={fetchCalendar} />
+      </section>
     </div>
   );
 }

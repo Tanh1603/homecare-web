@@ -4,6 +4,7 @@ import {
   type PageResponse,
 } from "@/shared/api/api-envelope";
 import { gatewayFetch } from "@/shared/api/gateway-client";
+import { buildOperationCases, collectOperationPages, paginateOperationCases, type OperationCaseFilters } from "../lib/operation-cases";
 import type { AddressSnapshotDto } from "@/features/org-ops/api/org-ops.http";
 
 export interface OrgBookingItem {
@@ -235,6 +236,21 @@ interface BackendTechnician {
   status: string;
 }
 
+function mapTechnician(t: BackendTechnician): OrgTechnicianItem {
+  return {
+    id: t.id,
+    profileId: t.profileId,
+    fullName: t.fullName,
+    phone: t.profileId,
+    specialties: t.specialties ?? [],
+    specialty: t.specialties?.join(", ") || "Kỹ thuật đa năng",
+    experienceYears: t.experienceYears,
+    rating: t.ratingAvg ?? 0,
+    activeAllocations: t.activeAllocations,
+    status: t.status,
+  };
+}
+
 interface BackendWarranty {
   id: string;
   ownerName?: string | null;
@@ -349,6 +365,39 @@ export function mapOrder(o: BackendOrder): OrgOrderItem {
 }
 
 export const orgOpsApi = {
+  async listOperationCases(organizationId: string, filters: OperationCaseFilters) {
+    // ponytail: O(n) organization history per load; use a backend paged case query when measured volume warrants it.
+    const [requests, bookings] = await Promise.all([
+      collectOperationPages(page => this.listServiceRequestsPage(organizationId,page,100)),
+      collectOperationPages(page => this.listBookingsPage(organizationId,page,100)),
+    ]);
+    const cases = buildOperationCases(requests,bookings);
+    return { ...paginateOperationCases(cases,filters), cases };
+  },
+  async listServiceRequestsPage(
+    organizationId: string,
+    page = 1,
+    size = 20
+  ): Promise<PageResponse<OrgServiceRequestItem>> {
+    const data = await gatewayFetch<
+      PageResponse<OrgServiceRequestItem> | OrgServiceRequestItem[]
+    >(`/service-requests?page=${page}&size=${size}`, { organizationId });
+    return {
+      items: extractPageItems(data),
+      pagination: extractPaginationMeta(data, page, size),
+    };
+  },
+
+  async getServiceRequest(
+    organizationId: string,
+    requestId: string
+  ): Promise<OrgServiceRequestItem> {
+    return gatewayFetch<OrgServiceRequestItem>(
+      `/service-requests/${encodeURIComponent(requestId)}`,
+      { organizationId }
+    );
+  },
+
   async listBookings(organizationId: string): Promise<OrgBookingItem[]> {
     return (await this.listBookingsPage(organizationId, 1, 100)).items;
   },
@@ -417,20 +466,25 @@ export const orgOpsApi = {
       isAll ? { organizationId: null, scope: "personal" } : { organizationId }
     );
     return {
-      items: extractPageItems(data).map((t) => ({
-        id: t.id,
-        profileId: t.profileId,
-        fullName: t.fullName,
-        phone: t.profileId,
-        specialties: t.specialties ?? [],
-        specialty: t.specialties?.join(", ") || "Kỹ thuật đa năng",
-        experienceYears: t.experienceYears,
-        rating: t.ratingAvg ?? 0,
-        activeAllocations: t.activeAllocations,
-        status: t.status,
-      })),
+      items: extractPageItems(data).map(mapTechnician),
       pagination: extractPaginationMeta(data, page, size),
     };
+  },
+
+  async findTechnicianById(
+    organizationId: string,
+    technicianId: string
+  ): Promise<OrgTechnicianItem | null> {
+    const firstPage = await this.listTechniciansPage(organizationId, 1, 100, true);
+    const firstMatch = firstPage.items.find((technician) => technician.id === technicianId);
+    if (firstMatch) return firstMatch;
+
+    for (let page = 2; page <= firstPage.pagination.totalPages; page += 1) {
+      const result = await this.listTechniciansPage(organizationId, page, 100, true);
+      const match = result.items.find((technician) => technician.id === technicianId);
+      if (match) return match;
+    }
+    return null;
   },
 
   async listWarranties(organizationId: string): Promise<OrgWarrantyItem[]> {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveRequestPrimaryAction } from "@/features/org-ops/components/org-requests-panel";
+import { resolveRequestPrimaryAction } from "@/features/org-ops/lib/operation-cases";
 import type { OrgServiceRequestItem } from "@/features/org-ops/api/org-ops.adapter";
 
 function makeReq(overrides: Partial<OrgServiceRequestItem>): OrgServiceRequestItem {

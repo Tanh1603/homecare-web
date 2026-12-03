@@ -217,7 +217,7 @@ export function EvidenceDocumentsList({
               )}
             </AttachmentMedia>
             <AttachmentContent>
-              <AttachmentTitle className="whitespace-normal break-words">
+              <AttachmentTitle className="whitespace-normal wrap-break-word">
                 {item.fileName}
               </AttachmentTitle>
               <AttachmentDescription>
@@ -226,7 +226,7 @@ export function EvidenceDocumentsList({
             </AttachmentContent>
             <AttachmentActions className="max-w-full flex-wrap">
               {typeLabel ? (
-                <Badge variant="outline" className="min-w-0 whitespace-normal break-words text-[11px]">
+                <Badge variant="outline" className="min-w-0 whitespace-normal wrap-break-word text-[11px]">
                   {typeLabel}
                 </Badge>
               ) : null}

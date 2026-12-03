@@ -299,7 +299,7 @@ export function OrgQuotationDrawer({
           {surveyReport.workUpdates?.filter(({ kind, note }) => kind === "DIAGNOSED" && note?.trim())
             .slice(-1).map((update) => (
               <div key={update.id} className="space-y-2">
-                <p className="whitespace-pre-wrap break-words text-sm">{update.note}</p>
+                <p className="whitespace-pre-wrap wrap-break-word text-sm">{update.note}</p>
                 {update.evidence?.filter(({ signedUrl }) => signedUrl).map((photo, index) => (
                   <a key={photo.id} href={photo.signedUrl!} target="_blank" rel="noreferrer" className="mr-3 text-sm underline">
                     Xem minh chứng {index + 1}
