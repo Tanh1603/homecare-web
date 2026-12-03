@@ -33,7 +33,7 @@ jobs:
           node-version: '24'
       - name: Install pinned pnpm
         run: npm install --global pnpm@12.10.1
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with:
           path: ~/.pnpm-store
           key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -56,7 +56,7 @@ jobs:
           cp -R .next/static .next/standalone/.next/static
           cp -R public .next/standalone/public
           tar -czf homecare-web-standalone.tar.gz -C .next/standalone .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: web-standalone-ci-${{ github.sha }}
           path: homecare-web-standalone.tar.gz

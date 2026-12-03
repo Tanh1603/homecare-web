@@ -313,16 +313,6 @@ export interface BookingDetailDto {
   workUpdates?: BookingWorkUpdateDto[];
 }
 
-export interface CategoryQualificationItem {
-  id: string;
-  providerId: string;
-  category: string;
-  status: "UNVERIFIED" | "VERIFIED" | "REJECTED" | "REVOKED";
-  evidenceRefs?: string | null;
-  reason?: string | null;
-  verifiedAt?: string | null;
-}
-
 export interface BookingPaymentSummary {
   bookingId: string;
   purpose: string;

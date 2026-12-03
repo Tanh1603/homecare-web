@@ -177,4 +177,68 @@ describe("OrgQualificationsPanel", () => {
       );
     });
   });
+
+  it("preserves audited VERIFIED credentials instead of hard-deleting when staging a replacement", async () => {
+    const requestSpy = vi
+      .spyOn(browserHttpClient, "request")
+      .mockImplementation(async (config) => {
+        const url = String(config.url ?? "");
+        const method = String(config.method ?? "GET").toUpperCase();
+        if (url === "/providers/current/eligibility" && method === "GET") {
+          return {
+            status: 200,
+            data: { success: true, data: [] },
+          };
+        }
+        if (url === "/providers/current/credentials" && method === "GET") {
+          return {
+            status: 200,
+            data: {
+              success: true,
+              data: [
+                {
+                  id: "cred-verified",
+                  ownerType: "ORGANIZATION",
+                  ownerId: "p-1",
+                  credentialTypeId: "ctype-1",
+                  credentialTypeCode: "ELECTRICAL_SAFETY_CERT",
+                  credentialTypeName: "Chứng chỉ an toàn điện",
+                  expiresAt: "2027-12-31T23:59:59Z",
+                  status: "VERIFIED",
+                  effectiveStatus: "VERIFIED",
+                  requiredByCategoryCodes: ["ELECTRICAL_REPAIR"],
+                  documents: [
+                    {
+                      id: "doc-v1",
+                      mediaId: "media-v1",
+                      objectKey: "orgs/1/verified.pdf",
+                      bucket: "private-docs",
+                      fileName: "verified-cert.pdf",
+                      contentType: "application/pdf",
+                    },
+                  ],
+                  createdAt: "2026-12-03T00:00:00Z",
+                  updatedAt: "2026-12-03T00:00:00Z",
+                },
+              ],
+            },
+          };
+        }
+        return { status: 200, data: { success: true, data: null } };
+      });
+
+    renderWithQuery(<OrgQualificationsPanel organizationId="org-1" />);
+
+    expect(await screen.findByText("verified-cert.pdf")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Xóa tệp verified-cert.pdf" })
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByText("verified-cert.pdf")).not.toBeInTheDocument();
+    });
+    expect(requestSpy).not.toHaveBeenCalledWith(
+      expect.objectContaining({ method: "DELETE" })
+    );
+  });
 });

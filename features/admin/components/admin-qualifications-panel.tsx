@@ -6,48 +6,18 @@ import { toast } from "sonner";
 import { adminHttpApi } from "@/features/admin/api/admin.http";
 import { useAdminCategoryLookup } from "@/features/admin/components/admin-category-lookup";
 import { formatServiceCategory } from "@/features/admin/lib/admin-labels";
-import { serializeUploadedMediaRefs } from "@/shared/api/media-upload";
-import type {
-  CredentialItem,
-  CredentialStatus,
-  EffectiveRequirementStatus,
+import {
+  CREDENTIAL_STATUS_META,
+  formatCredentialDate,
+  serializeCredentialDocuments,
+  type CredentialItem,
+  type CredentialStatus,
 } from "@/shared/api/service-categories";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { EvidenceDocumentsList } from "@/shared/ui/evidence-documents-list";
 import { Input } from "@/shared/ui/input";
 import { Skeleton } from "@/shared/ui/skeleton";
-
-const STATUS_LABELS: Record<EffectiveRequirementStatus, string> = {
-  PENDING: "Chờ duyệt",
-  VERIFIED: "Đã xác minh",
-  REJECTED: "Từ chối",
-  REVOKED: "Đã thu hồi",
-  EXPIRED: "Hết hạn",
-  MISSING: "Thiếu hồ sơ",
-  BLOCKED: "Chưa hỗ trợ",
-};
-
-function toSerializedDocs(item: CredentialItem): string {
-  if (!item.documents?.length) return "[]";
-  return serializeUploadedMediaRefs(
-    item.documents.map((doc) => ({
-      mediaId: doc.mediaId ?? undefined,
-      documentType: item.credentialTypeCode,
-      fileName: doc.fileName ?? item.credentialTypeName,
-      objectKey: doc.objectKey ?? doc.mediaId ?? doc.id,
-      bucket: doc.bucket ?? "private-docs",
-      contentType: doc.contentType ?? undefined,
-    }))
-  );
-}
-
-function formatExpiryDate(iso?: string | null): string | null {
-  if (!iso) return null;
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleDateString("vi-VN");
-}
 
 export function AdminQualificationsPanel({
   organizationId,
@@ -168,8 +138,9 @@ export function AdminQualificationsPanel({
           <div className="space-y-4">
             {items.map((item) => {
               const isBusy = busyId === item.id;
-              const expiryText = formatExpiryDate(item.expiresAt);
+              const expiryText = formatCredentialDate(item.expiresAt);
               const isExpired = item.effectiveStatus === "EXPIRED";
+              const statusMeta = CREDENTIAL_STATUS_META[item.effectiveStatus];
               const canApprove =
                 item.effectiveStatus !== "VERIFIED" &&
                 !isExpired &&
@@ -203,23 +174,17 @@ export function AdminQualificationsPanel({
                         ) : null}
                       </div>
                     </div>
-                    <Badge
-                      variant={
-                        item.effectiveStatus === "VERIFIED"
-                          ? "success"
-                          : item.effectiveStatus === "REJECTED" ||
-                              item.effectiveStatus === "REVOKED" ||
-                              item.effectiveStatus === "EXPIRED"
-                            ? "destructive"
-                            : "outline"
-                      }
-                    >
-                      {STATUS_LABELS[item.effectiveStatus]}
+                    <Badge variant={statusMeta.badgeVariant}>
+                      {statusMeta.label}
                     </Badge>
                   </div>
 
                   <EvidenceDocumentsList
-                    value={toSerializedDocs(item)}
+                    value={serializeCredentialDocuments(
+                      item.documents,
+                      item.credentialTypeCode,
+                      item.credentialTypeName
+                    )}
                     organizationId={organizationId}
                   />
 
