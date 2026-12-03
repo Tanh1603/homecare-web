@@ -9,10 +9,13 @@ import {
   parseUploadedMediaRefs,
   serializeUploadedMediaRefs,
 } from "@/shared/api/media-upload";
-import type {
-  CredentialDocumentSummary,
-  CredentialItem,
-  EffectiveRequirementStatus,
+import {
+  CREDENTIAL_STATUS_META,
+  formatCredentialDate,
+  serializeCredentialDocuments,
+  toDateInputValue,
+  type CredentialItem,
+  type EffectiveRequirementStatus,
 } from "@/shared/api/service-categories";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Badge } from "@/shared/ui/badge";
@@ -23,16 +26,6 @@ import { FileUploader } from "@/shared/ui/file-uploader";
 import { Input } from "@/shared/ui/input";
 import { Skeleton } from "@/shared/ui/skeleton";
 
-const STATUS_LABELS: Record<EffectiveRequirementStatus, string> = {
-  VERIFIED: "Đã xác minh",
-  PENDING: "Chờ duyệt",
-  REJECTED: "Từ chối",
-  REVOKED: "Đã thu hồi",
-  EXPIRED: "Hết hạn",
-  MISSING: "Chưa nộp",
-  BLOCKED: "Chưa hỗ trợ",
-};
-
 interface CredentialRequirementCard {
   credentialTypeId: string;
   credentialTypeCode: string;
@@ -42,40 +35,10 @@ interface CredentialRequirementCard {
   existing?: CredentialItem;
 }
 
-function serializeCredentialDocs(
-  docs: CredentialDocumentSummary[],
-  documentType: string,
-  fallbackName: string
-): string {
-  if (!docs.length) return "";
-  return serializeUploadedMediaRefs(
-    docs.map((doc) => ({
-      mediaId: doc.mediaId ?? undefined,
-      documentType,
-      fileName: doc.fileName ?? fallbackName,
-      objectKey: doc.objectKey ?? doc.mediaId ?? doc.id,
-      bucket: doc.bucket ?? "private-docs",
-      contentType: doc.contentType ?? undefined,
-    }))
-  );
-}
-
-function toDateInputValue(iso?: string | null): string {
-  if (!iso) return "";
-  return iso.slice(0, 10);
-}
-
 function toExpiryIso(dateStr?: string): string | null {
   const trimmed = dateStr?.trim();
   if (!trimmed) return null;
   return `${trimmed}T23:59:59Z`;
-}
-
-function formatDisplayDate(iso?: string | null): string | null {
-  if (!iso) return null;
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return null;
-  return parsed.toLocaleDateString("vi-VN");
 }
 
 export function OrgQualificationsPanel({
@@ -181,7 +144,7 @@ export function OrgQualificationsPanel({
       void queryClient.invalidateQueries({ queryKey: eligQueryKey });
       setDocDrafts((prev) => ({
         ...prev,
-        [updated.credentialTypeId]: serializeCredentialDocs(
+        [updated.credentialTypeId]: serializeCredentialDocuments(
           updated.documents,
           updated.credentialTypeCode,
           updated.credentialTypeName
@@ -198,58 +161,28 @@ export function OrgQualificationsPanel({
     mutationFn: async (vars: {
       card: CredentialRequirementCard;
       objectKey: string;
-      remaining: ReturnType<typeof parseUploadedMediaRefs>;
-      nextSerialized: string;
+      removedMediaId?: string;
     }) => {
-      if (vars.remaining.length > 0) {
-        const expDate =
-          expiryDrafts[vars.card.credentialTypeId] ??
-          toDateInputValue(vars.card.existing?.expiresAt);
-        const updated = await orgOpsHttpApi.submitCurrentCredential(
-          organizationId,
-          vars.card.credentialTypeId,
-          {
-            expiresAt: toExpiryIso(expDate),
-            evidenceRefs: vars.nextSerialized,
-          }
-        );
-        return { kind: "updated" as const, updated, vars };
+      const cred = vars.card.existing;
+      if (cred) {
+        await orgOpsHttpApi.deleteCurrentCredential(organizationId, cred.id);
       }
-      if (vars.card.existing) {
-        await orgOpsHttpApi.deleteCurrentCredential(
-          organizationId,
-          vars.card.existing.id
-        );
+      if (!vars.removedMediaId) {
+        await orgOpsHttpApi.deleteOrganizationEvidence(organizationId, vars.objectKey);
       }
-      await orgOpsHttpApi.deleteOrganizationEvidence(organizationId, vars.objectKey);
-      return { kind: "deleted" as const, vars };
+      return vars;
     },
-    onSuccess: (result) => {
-      const typeId = result.vars.card.credentialTypeId;
-      if (result.kind === "updated") {
-        queryClient.setQueryData<CredentialItem[]>(credQueryKey, (prev = []) =>
-          prev.map((it) => (it.id === result.updated.id ? result.updated : it))
-        );
-        setDocDrafts((prev) => ({
-          ...prev,
-          [typeId]: serializeCredentialDocs(
-            result.updated.documents,
-            result.updated.credentialTypeCode,
-            result.updated.credentialTypeName
-          ),
-        }));
-        toast.success("Đã gỡ tệp chứng chỉ.");
-      } else {
-        queryClient.setQueryData<CredentialItem[]>(credQueryKey, (prev = []) =>
-          prev.filter((it) => it.credentialTypeId !== typeId)
-        );
-        setDocDrafts((prev) => {
-          const copy = { ...prev };
-          delete copy[typeId];
-          return copy;
-        });
-        toast.success("Đã xóa chứng chỉ và thu hồi tệp đính kèm.");
-      }
+    onSuccess: (vars) => {
+      const typeId = vars.card.credentialTypeId;
+      queryClient.setQueryData<CredentialItem[]>(credQueryKey, (prev = []) =>
+        prev.filter((it) => it.credentialTypeId !== typeId)
+      );
+      setDocDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[typeId];
+        return copy;
+      });
+      toast.success("Đã rút hồ sơ đang chờ duyệt.");
       void queryClient.invalidateQueries({ queryKey: eligQueryKey });
     },
     onError: (err) => {
@@ -284,10 +217,32 @@ export function OrgQualificationsPanel({
     currentSerialized: string
   ) {
     const currentRefs = parseUploadedMediaRefs(currentSerialized);
+    const removed = currentRefs.find((item) => item.objectKey === objectKey);
     const remaining = currentRefs.filter((item) => item.objectKey !== objectKey);
     const nextSerialized = serializeUploadedMediaRefs(remaining);
-    setRemovingKey(objectKey);
-    removeMutation.mutate({ card, objectKey, remaining, nextSerialized });
+    const cred = card.existing;
+    // Preserve audited credentials (VERIFIED/REJECTED/REVOKED): stage file edits in local draft until resubmit.
+    const canDeleteDraft = Boolean(
+      cred && cred.status === "PENDING" && !cred.verifiedAt && remaining.length === 0
+    );
+    if (canDeleteDraft) {
+      setRemovingKey(objectKey);
+      removeMutation.mutate({
+        card,
+        objectKey,
+        removedMediaId: removed?.mediaId,
+      });
+      return;
+    }
+    setDocDrafts((prev) => ({
+      ...prev,
+      [card.credentialTypeId]: nextSerialized,
+    }));
+    if (remaining.length === 0 && cred) {
+      toast.info(
+        "Đã gỡ tệp khỏi bản nháp. Vui lòng tải tệp mới và nhấn Cập nhật & gửi duyệt lại."
+      );
+    }
   }
 
   const loadError =
@@ -361,8 +316,9 @@ export function OrgQualificationsPanel({
           {cards.map((card) => {
             const cred = card.existing;
             const status: EffectiveRequirementStatus = cred?.effectiveStatus ?? "MISSING";
+            const statusMeta = CREDENTIAL_STATUS_META[status];
             const savedSerialized = cred
-              ? serializeCredentialDocs(
+              ? serializeCredentialDocuments(
                   cred.documents,
                   card.credentialTypeCode,
                   card.credentialTypeName
@@ -404,18 +360,10 @@ export function OrgQualificationsPanel({
                       </div>
                     </div>
                     <Badge
-                      variant={
-                        status === "VERIFIED"
-                          ? "success"
-                          : status === "REJECTED" ||
-                              status === "REVOKED" ||
-                              status === "EXPIRED"
-                            ? "destructive"
-                            : "outline"
-                      }
+                      variant={statusMeta.badgeVariant}
                       className="shrink-0 text-[11px]"
                     >
-                      {STATUS_LABELS[status]}
+                      {statusMeta.label}
                     </Badge>
                   </div>
 
@@ -441,7 +389,7 @@ export function OrgQualificationsPanel({
 
                   {cred?.expiresAt && status === "EXPIRED" ? (
                     <p className="text-xs font-medium text-destructive">
-                      Chứng chỉ đã hết hạn từ {formatDisplayDate(cred.expiresAt)}. Vui lòng nộp bản gia hạn mới.
+                      Chứng chỉ đã hết hạn từ {formatCredentialDate(cred.expiresAt)}. Vui lòng nộp bản gia hạn mới.
                     </p>
                   ) : null}
 

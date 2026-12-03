@@ -140,6 +140,57 @@ export const RISK_LEVEL_LABELS: Readonly<Record<CategoryRiskLevel, string>> = {
   HIGH: "Cao",
 };
 
+export type CredentialStatusBadgeVariant =
+  | "success"
+  | "destructive"
+  | "warning"
+  | "outline";
+
+export const CREDENTIAL_STATUS_META: Readonly<
+  Record<
+    EffectiveRequirementStatus,
+    { label: string; badgeVariant: CredentialStatusBadgeVariant }
+  >
+> = {
+  VERIFIED: { label: "Đã xác minh", badgeVariant: "success" },
+  PENDING: { label: "Chờ duyệt", badgeVariant: "outline" },
+  REJECTED: { label: "Từ chối", badgeVariant: "destructive" },
+  REVOKED: { label: "Đã thu hồi", badgeVariant: "destructive" },
+  EXPIRED: { label: "Hết hạn", badgeVariant: "destructive" },
+  MISSING: { label: "Chưa nộp", badgeVariant: "warning" },
+  BLOCKED: { label: "Chưa hỗ trợ (MVP-03.3)", badgeVariant: "outline" },
+};
+
+export function serializeCredentialDocuments(
+  docs: readonly CredentialDocumentSummary[] | undefined,
+  documentType: string,
+  fallbackName: string
+): string {
+  if (!docs || docs.length === 0) return "";
+  return JSON.stringify(
+    docs.map((doc) => ({
+      ...(doc.mediaId ? { mediaId: doc.mediaId } : {}),
+      documentType,
+      fileName: doc.fileName ?? fallbackName,
+      objectKey: doc.objectKey ?? doc.mediaId ?? doc.id,
+      bucket: doc.bucket ?? "private-docs",
+      ...(doc.contentType ? { contentType: doc.contentType } : {}),
+    }))
+  );
+}
+
+export function formatCredentialDate(iso?: string | null): string | null {
+  if (!iso) return null;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleDateString("vi-VN");
+}
+
+export function toDateInputValue(iso?: string | null): string {
+  if (!iso) return "";
+  return iso.slice(0, 10);
+}
+
 /**
  * Historical/loading fallback for legacy service category codes when DB categories
  * are inactive or still loading. Do not use this to drive selectable UI lists.

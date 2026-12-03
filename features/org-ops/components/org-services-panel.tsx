@@ -35,11 +35,11 @@ import { formatVnd } from "@/shared/lib/utils";
 import { getServiceCategoryLabel } from "../lib/service-labels";
 import {
   buildCategoryLookup,
+  CREDENTIAL_STATUS_META,
   resolveCategoryMeta,
   resolveServiceCategoryName,
   useActiveServiceCategories,
   type CategoryEligibilityItem,
-  type EffectiveRequirementStatus,
   type ServiceCategoryItem,
 } from "@/shared/api/service-categories";
 
@@ -68,16 +68,6 @@ function getCategoryEligibilityBadge(el?: CategoryEligibilityItem): {
   }
   return { label: "Chưa nộp", variant: "warning" };
 }
-
-const REQUIREMENT_STATUS_TEXT: Record<EffectiveRequirementStatus, string> = {
-  VERIFIED: "Đã xác minh",
-  PENDING: "Chờ duyệt",
-  EXPIRED: "Hết hạn",
-  REJECTED: "Từ chối",
-  REVOKED: "Đã thu hồi",
-  MISSING: "Chưa nộp",
-  BLOCKED: "Chưa hỗ trợ (03.3)",
-};
 
 const coverageAreaDraftSchema = z.object({
   locationCode: z.string(),
@@ -990,7 +980,7 @@ export function OrgServicesPanel({
                         </span>
                       </div>
                       <span className="text-muted-foreground">
-                        {REQUIREMENT_STATUS_TEXT[req.effectiveStatus]}
+                        {CREDENTIAL_STATUS_META[req.effectiveStatus].label}
                       </span>
                     </li>
                   ))}

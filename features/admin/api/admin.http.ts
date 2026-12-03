@@ -38,7 +38,7 @@ export interface SaveServiceCategoryPayload {
   iconName?: string | null;
   displayOrder: number;
   active?: boolean;
-  requiresQualification: boolean;
+  requiresQualification?: boolean;
   riskLevel?: CategoryRiskLevel;
   requirements?: CategoryRequirementPayload[];
   minWorkmanshipDays: number;
