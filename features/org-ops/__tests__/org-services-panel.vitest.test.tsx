@@ -26,6 +26,7 @@ vi.mock("../api/org-ops.http", () => ({
     updateService: vi.fn(),
     replaceServiceCoverage: vi.fn(),
     deleteService: vi.fn(),
+    listCurrentQualifications: vi.fn(),
   },
 }));
 
@@ -71,7 +72,15 @@ describe("OrgServicesPanel", () => {
     vi.clearAllMocks();
   });
 
-  it("renders Vietnamese category label in table and syncs NativeSelect, warranty range, and qualification alert in drawer", () => {
+  it("renders Vietnamese category label in table and syncs NativeSelect, warranty range, and qualification alert in drawer", async () => {
+    vi.mocked(orgOpsHttpApi.listCurrentQualifications).mockResolvedValue([
+      {
+        id: "qualification-1",
+        providerId: "org-1",
+        category: "AC_REPAIR_INSTALL",
+        status: "UNVERIFIED",
+      },
+    ]);
     renderWithQuery(
       <OrgServicesPanel
         organizationId="org-1"
@@ -80,9 +89,10 @@ describe("OrgServicesPanel", () => {
     );
 
     expect(
-      screen.getByText("Sửa chữa & Lắp đặt máy lạnh")
-    ).toBeInTheDocument();
+      screen.getAllByText("Sửa chữa & Lắp đặt máy lạnh").length
+    ).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Cần chứng chỉ")).toBeInTheDocument();
+    expect((await screen.findAllByText("Chờ duyệt")).length).toBeGreaterThanOrEqual(1);
 
     fireEvent.click(screen.getByRole("button", { name: /Thêm dịch vụ/i }));
 
@@ -106,6 +116,10 @@ describe("OrgServicesPanel", () => {
     expect(
       screen.getByText(/thuộc nhóm rủi ro cao/i)
     ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Chứng chỉ chuyên môn/i })).toHaveAttribute(
+      "href",
+      "/org/services?tab=qualifications#qualifications"
+    );
   });
 
   it("saves official ward and province codes, with coverage in place before activation", async () => {

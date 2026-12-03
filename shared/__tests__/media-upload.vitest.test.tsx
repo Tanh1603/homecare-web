@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { browserHttpClient } from "@/shared/api/http-client";
 import {
   isUploadAbortError,
+  normalizeMediaUrl,
   parseUploadedMediaRefs,
   uploadMediaFile,
 } from "@/shared/api/media-upload";
@@ -344,5 +345,14 @@ describe("media-upload centralized flow", () => {
 
     const csv = parseUploadedMediaRefs("org/a.pdf, org/b.pdf");
     expect(csv.map((item) => item.objectKey)).toEqual(["org/a.pdf", "org/b.pdf"]);
+  });
+
+  it("rewrites relative /api/v1/ media URLs to /api/gateway/ while preserving external HTTPS URLs", () => {
+    expect(normalizeMediaUrl("/api/v1/media/local/bucket/file.jpg")).toBe(
+      "/api/gateway/media/local/bucket/file.jpg"
+    );
+    expect(normalizeMediaUrl("https://cdn.example.com/signed.jpg")).toBe(
+      "https://cdn.example.com/signed.jpg"
+    );
   });
 });

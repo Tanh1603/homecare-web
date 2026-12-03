@@ -299,6 +299,11 @@ export interface BookingDetailDto {
   quotedPrice: number;
   preferredStart?: string | null;
   preferredEnd?: string | null;
+  rescheduleCount?: number;
+  pendingRescheduleStart?: string | null;
+  pendingRescheduleEnd?: string | null;
+  pendingRescheduleBy?: string | null;
+  pendingRescheduleReason?: string | null;
   createdAt?: string;
   version?: number;
   workUpdates?: BookingWorkUpdateDto[];
@@ -444,6 +449,41 @@ export const orgOpsHttpApi = {
     });
   },
 
+  async requestReschedule(
+    organizationId: string,
+    bookingId: string,
+    version: number | undefined,
+    input: { preferredStart: string; preferredEnd: string; reason?: string }
+  ): Promise<BookingDetailDto> {
+    return requestGateway<BookingDetailDto>({
+      url: `/bookings/${encodeURIComponent(bookingId)}/reschedule-request`,
+      method: "POST",
+      headers: gatewayHeaders({ organizationId, version }),
+      data: {
+        preferredStart: input.preferredStart,
+        preferredEnd: input.preferredEnd,
+        reason: input.reason?.trim() || undefined,
+      },
+    });
+  },
+
+  async confirmReschedule(
+    organizationId: string,
+    bookingId: string,
+    version: number | undefined,
+    input: { approved: boolean; reason?: string }
+  ): Promise<BookingDetailDto> {
+    return requestGateway<BookingDetailDto>({
+      url: `/bookings/${encodeURIComponent(bookingId)}/reschedule-confirm`,
+      method: "POST",
+      headers: gatewayHeaders({ organizationId, version }),
+      data: {
+        approved: input.approved,
+        reason: input.reason?.trim() || undefined,
+      },
+    });
+  },
+
   async getOrder(organizationId: string, orderId: string): Promise<OrgOrderItem> {
     return requestGateway<OrgOrderItem>({
       url: `/orders/${encodeURIComponent(orderId)}`,
@@ -575,6 +615,10 @@ export const orgOpsHttpApi = {
       headers: gatewayHeaders({ organizationId }),
       data: { areas },
     });
+  },
+
+  async getServiceRequest(organizationId:string, requestId:string):Promise<OrgServiceRequestItem> {
+    return requestGateway({url:`/service-requests/${encodeURIComponent(requestId)}`,method:"GET",headers:gatewayHeaders({organizationId})});
   },
 
   async listServiceRequests(

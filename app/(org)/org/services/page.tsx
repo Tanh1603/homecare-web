@@ -8,7 +8,7 @@ import { ServerPagination } from "@/shared/ui/server-pagination";
 export default async function OrgServicesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<{ page?: string; tab?: string }>;
 }) {
   const ctx = await requireOrgContext();
   if (ctx.activeOrganization.organizationStatus !== "APPROVED") {
@@ -18,23 +18,23 @@ export default async function OrgServicesPage({
   const sp = await searchParams;
   const page = Math.max(1, Number(sp.page) || 1);
   const orgId = ctx.activeOrganization.organizationId;
-  const { items: services, pagination } = await orgOpsApi.listServicesPage(
-    orgId,
-    page,
-    20
-  );
+  const servicesPage = await orgOpsApi.listServicesPage(orgId, page, 20);
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <PageHeader
-        title="Dịch vụ cung cấp"
-        description="Quản lý danh mục dịch vụ sửa chữa & bảo dưỡng của tổ chức."
+        title="Danh mục dịch vụ & Năng lực"
+        description="Quản lý dịch vụ, phạm vi phục vụ và trạng thái chứng chỉ chuyên môn ngay trên cùng một trang."
       />
-      <OrgServicesPanel organizationId={orgId} initialServices={services} />
+      <OrgServicesPanel
+        organizationId={orgId}
+        initialServices={servicesPage.items}
+        initialOpenCapabilities={sp.tab === "qualifications"}
+      />
       <ServerPagination
-        page={pagination.page}
-        totalPages={pagination.totalPages}
-        totalItems={pagination.totalItems}
+        page={servicesPage.pagination.page}
+        totalPages={servicesPage.pagination.totalPages}
+        totalItems={servicesPage.pagination.totalItems}
         basePath="/org/services"
       />
     </div>

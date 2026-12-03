@@ -14,6 +14,20 @@ import { Textarea } from "@/shared/ui/textarea";
 import { formatShortId, formatVnd } from "@/shared/lib/utils";
 
 const DEFAULT_QUOTE_VALID_HOURS = "48";
+export const REVISED_QUOTE_BOOKING_STATUSES = new Set([
+  "ASSIGNED",
+  "IN_PROGRESS",
+  "WAITING_FOR_PARTS",
+]);
+
+export function canIssueRevisedQuotation(booking: {
+  status: string;
+  purpose?: string | null;
+}): boolean {
+  if (booking.purpose === "DIAGNOSTIC") return false;
+  return REVISED_QUOTE_BOOKING_STATUSES.has(booking.status);
+}
+
 const SURVEY_BOOKING_STATUSES = new Set([
   "COMPLETED",
   "IN_PROGRESS",
@@ -285,7 +299,7 @@ export function OrgQuotationDrawer({
           {surveyReport.workUpdates?.filter(({ kind, note }) => kind === "DIAGNOSED" && note?.trim())
             .slice(-1).map((update) => (
               <div key={update.id} className="space-y-2">
-                <p className="whitespace-pre-wrap break-words text-sm">{update.note}</p>
+                <p className="whitespace-pre-wrap wrap-break-word text-sm">{update.note}</p>
                 {update.evidence?.filter(({ signedUrl }) => signedUrl).map((photo, index) => (
                   <a key={photo.id} href={photo.signedUrl!} target="_blank" rel="noreferrer" className="mr-3 text-sm underline">
                     Xem minh chứng {index + 1}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateQuotationPreview, hasRecordedOnsiteSurvey } from "./org-requests-panel";
+import { calculateQuotationPreview, hasRecordedOnsiteSurvey } from "./org-quotation-drawer";
 
 describe("OrgRequestsPanel onsite quotation preflight", () => {
   const diagnostic = {

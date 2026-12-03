@@ -6,7 +6,7 @@ import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm, useWatch } from "react-hook-form";
-import { Pencil, Plus, Trash2, X } from "lucide-react";
+import { Award, Pencil, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
 import type {
@@ -14,6 +14,7 @@ import type {
   OrgServiceItem,
 } from "../api/org-ops.adapter";
 import { orgOpsHttpApi } from "../api/org-ops.http";
+import { OrgQualificationsPanel } from "./org-qualifications-panel";
 import { gatewayHeaders, requestGateway } from "@/shared/api/http-client";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Badge } from "@/shared/ui/badge";
@@ -31,58 +32,13 @@ import { StatusBadge } from "@/shared/ui/status-badge";
 import { Textarea } from "@/shared/ui/textarea";
 import { formatVnd } from "@/shared/lib/utils";
 
-export const V01_SERVICE_CATEGORIES = [
-  {
-    code: "AC_CLEANING_MAINTENANCE",
-    label: "Vệ sinh & Bảo dưỡng máy lạnh",
-    minDays: 0,
-    maxDays: 30,
-    requiresQualification: false,
-  },
-  {
-    code: "AC_REPAIR_INSTALL",
-    label: "Sửa chữa & Lắp đặt máy lạnh",
-    minDays: 7,
-    maxDays: 90,
-    requiresQualification: true,
-  },
-  {
-    code: "ELECTRICAL_REPAIR",
-    label: "Sửa chữa điện dân dụng",
-    minDays: 7,
-    maxDays: 90,
-    requiresQualification: true,
-  },
-  {
-    code: "PLUMBING",
-    label: "Sửa chữa ống nước & Thiết bị vệ sinh",
-    minDays: 7,
-    maxDays: 90,
-    requiresQualification: false,
-  },
-  {
-    code: "APPLIANCE_REPAIR",
-    label: "Sửa chữa thiết bị gia dụng",
-    minDays: 7,
-    maxDays: 90,
-    requiresQualification: false,
-  },
-  {
-    code: "WATER_HEATER_GAS",
-    label: "Máy nước nóng & Thiết bị gas",
-    minDays: 7,
-    maxDays: 90,
-    requiresQualification: true,
-  },
-] as const;
+import {
+  getServiceCategoryLabel,
+  getServiceCategoryMeta,
+  V01_SERVICE_CATEGORIES,
+} from "../lib/service-labels";
 
-export function getServiceCategoryMeta(code: string) {
-  return V01_SERVICE_CATEGORIES.find((c) => c.code === code);
-}
-
-export function getServiceCategoryLabel(code: string): string {
-  return getServiceCategoryMeta(code)?.label ?? code;
-}
+export { getServiceCategoryLabel, getServiceCategoryMeta, V01_SERVICE_CATEGORIES };
 
 const coverageAreaDraftSchema = z.object({
   locationCode: z.string(),
@@ -184,14 +140,30 @@ const DEFAULT_SERVICE_FORM: ServiceFormValues = {
 export function OrgServicesPanel({
   organizationId,
   initialServices,
+  initialOpenCapabilities = false,
 }: {
   organizationId: string;
   initialServices: OrgServiceItem[];
+  initialOpenCapabilities?: boolean;
 }) {
   const router = useRouter();
   const [services, setServices] =
     React.useState<OrgServiceItem[]>(initialServices);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const [capabilitiesOpen, setCapabilitiesOpen] = React.useState(initialOpenCapabilities);
+  const [isDesktopTable, setIsDesktopTable] = React.useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(min-width: 1024px)").matches
+      : true
+  );
+  React.useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const update = () => setIsDesktopTable(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
   const [editTarget, setEditTarget] = React.useState<OrgServiceItem | null>(
     null
   );
@@ -222,6 +194,11 @@ export function OrgServicesPanel({
   const currentInspectionPolicy = watchedValues.inspectionFeePolicy ?? "NO_FEE";
   const selectedCategoryMeta = getServiceCategoryMeta(currentCategory);
   const errors = form.formState.errors;
+
+  const qualificationsQuery = useQuery({
+    queryKey: ["org", organizationId, "qualifications"],
+    queryFn: () => orgOpsHttpApi.listCurrentQualifications(organizationId),
+  });
 
   const provinces = useQuery({
     queryKey: ["locations", "provinces"],
@@ -512,9 +489,25 @@ export function OrgServicesPanel({
             <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
               <span>{getServiceCategoryLabel(s.category)}</span>
               {getServiceCategoryMeta(s.category)?.requiresQualification ? (
-                <Badge variant="outline" className="text-[11px] font-normal">
-                  Cần chứng chỉ
-                </Badge>
+                <>
+                  <Badge variant="outline" className="text-[11px] font-normal">
+                    Cần chứng chỉ
+                  </Badge>
+                  {qualificationsQuery.data ? (
+                    <Badge variant="secondary" className="text-[11px] font-normal">
+                      {(() => {
+                        const status = qualificationsQuery.data.find(
+                          (qualification) => qualification.category === s.category
+                        )?.status;
+                        if (status === "VERIFIED") return "Đã xác minh";
+                        if (status === "UNVERIFIED") return "Chờ duyệt";
+                        if (status === "REJECTED") return "Cần nộp lại";
+                        if (status === "REVOKED") return "Đã thu hồi";
+                        return "Chưa có hồ sơ";
+                      })()}
+                    </Badge>
+                  ) : null}
+                </>
               ) : null}
             </div>
           );
@@ -603,25 +596,146 @@ export function OrgServicesPanel({
         },
       },
     ],
-    [deleteMutation, openEdit]
+    [deleteMutation, openEdit, qualificationsQuery.data]
   );
 
-  return (
-    <div className="space-y-4">
-      <div className="flex justify-end">
-        <Button size="sm" onClick={openCreate}>
-          <Plus className="h-4 w-4" />
-          Thêm dịch vụ
-        </Button>
-      </div>
+  const highRiskCategories = V01_SERVICE_CATEGORIES.filter((c) => c.requiresQualification);
 
-      <DataTable
-        hideSearch
-        serverSide
-        data={services}
-        columns={columns}
-        emptyMessage="Chưa có dịch vụ nào."
-      />
+  return (
+    <div className="min-w-0 space-y-4">
+      <section
+        aria-label="Năng lực chuyên môn"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3.5"
+      >
+        <div className="min-w-0 space-y-1.5">
+          <p className="text-xs font-semibold text-foreground">
+            Chứng chỉ năng lực bắt buộc (nhóm dịch vụ rủi ro cao)
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {highRiskCategories.map((cat) => {
+              const qual = qualificationsQuery.data?.find((q) => q.category === cat.code);
+              const badgeLabel =
+                qual?.status === "VERIFIED"
+                  ? "Đã xác minh"
+                  : qual?.status === "UNVERIFIED"
+                    ? "Chờ duyệt"
+                    : qual?.status === "REJECTED" || qual?.status === "REVOKED"
+                      ? "Cần nộp lại"
+                      : "Chưa nộp";
+              return (
+                <Badge
+                  key={cat.code}
+                  variant={qual?.status === "VERIFIED" ? "success" : "secondary"}
+                  className="gap-1.5"
+                >
+                  <span>{cat.label}:</span>
+                  <span className="font-semibold">{badgeLabel}</span>
+                </Badge>
+              );
+            })}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setDrawerOpen(false);
+              setCapabilitiesOpen(true);
+            }}
+          >
+            <Award className="h-4 w-4" />
+            Chứng chỉ năng lực
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => {
+              setCapabilitiesOpen(false);
+              openCreate();
+            }}
+          >
+            <Plus className="h-4 w-4" />
+            Thêm dịch vụ
+          </Button>
+        </div>
+      </section>
+
+      {isDesktopTable ? (
+        <DataTable
+          hideSearch
+          serverSide
+          data={services}
+          columns={columns}
+          emptyMessage="Chưa có dịch vụ nào."
+        />
+      ) : services.length === 0 ? (
+        <p className="rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
+          Chưa có dịch vụ nào.
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {services.map((s) => {
+            const catMeta = getServiceCategoryMeta(s.category);
+            const qual = qualificationsQuery.data?.find((q) => q.category === s.category);
+            const covCount = (s.coverageAreas ?? []).filter((c) => c.active !== false).length;
+            return (
+              <div key={s.id} className="rounded-xl border border-border bg-card p-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-medium text-foreground">{s.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {getServiceCategoryLabel(s.category)} ·{" "}
+                      {covCount > 0 ? `${covCount} khu vực` : "Chưa cấu hình"}
+                    </p>
+                  </div>
+                  <StatusBadge status={s.active ? "ACTIVE" : "INACTIVE"} />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-foreground">
+                    {s.priceType === "QUOTE_REQUIRED"
+                      ? "Cần báo giá"
+                      : s.basePrice
+                        ? formatVnd(s.basePrice)
+                        : "Liên hệ"}
+                  </span>
+                  {catMeta?.requiresQualification ? (
+                    <Badge variant={qual?.status === "VERIFIED" ? "success" : "warning"}>
+                      {qual?.status === "VERIFIED" ? "Đủ chứng chỉ" : "Cần chứng chỉ xác minh"}
+                    </Badge>
+                  ) : null}
+                </div>
+                <div className="flex justify-end gap-2 pt-1 border-t border-border">
+                  <Button type="button" size="sm" variant="outline" onClick={() => openEdit(s)}>
+                    <Pencil className="h-3.5 w-3.5" />
+                    Sửa
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="text-destructive"
+                    onClick={() => deleteMutation.mutate(s)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Xóa
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <FormDrawer
+        open={capabilitiesOpen}
+        onClose={() => setCapabilitiesOpen(false)}
+        title="Chứng chỉ năng lực theo danh mục"
+        description="Tải lên chứng chỉ để mở khóa kích hoạt các dịch vụ thuộc nhóm rủi ro cao."
+        size="lg"
+      >
+        <OrgQualificationsPanel organizationId={organizationId} />
+      </FormDrawer>
 
       <FormDrawer
         open={drawerOpen}
@@ -700,7 +814,7 @@ export function OrgServicesPanel({
                 Danh mục <strong>{selectedCategoryMeta.label}</strong> thuộc nhóm
                 rủi ro cao: cần nộp và được Admin xác minh tại{" "}
                 <Link
-                  href="/org/settings#qualifications"
+                  href="/org/services?tab=qualifications#qualifications"
                   className="font-medium underline underline-offset-2 hover:text-primary"
                 >
                   Cài đặt tổ chức → Chứng chỉ chuyên môn
