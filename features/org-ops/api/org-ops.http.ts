@@ -12,6 +12,10 @@ import {
   requestGateway,
 } from "@/shared/api/http-client";
 import type {
+  CategoryEligibilityItem,
+  CredentialItem,
+} from "@/shared/api/service-category-lookup";
+import type {
   OrgBookingItem,
   OrgOrderItem,
   OrgProductItem,
@@ -1077,35 +1081,59 @@ export const orgOpsHttpApi = {
     });
   },
 
-  async listCurrentQualifications(
+  async listCurrentCredentials(
     organizationId: string
-  ): Promise<CategoryQualificationItem[]> {
-    return requestGateway<CategoryQualificationItem[]>({
-      url: "/providers/current/qualifications",
+  ): Promise<CredentialItem[]> {
+    return requestGateway<CredentialItem[]>({
+      url: "/providers/current/credentials",
       method: "GET",
       headers: gatewayHeaders({ organizationId }),
     });
   },
 
-  async upsertCurrentQualification(
+  async listCurrentEligibility(
     organizationId: string,
-    category: string,
-    evidenceRefs: string
-  ): Promise<CategoryQualificationItem> {
-    return requestGateway<CategoryQualificationItem>({
-      url: `/providers/current/qualifications/${encodeURIComponent(category)}`,
-      method: "POST",
+    category?: string
+  ): Promise<CategoryEligibilityItem[]> {
+    const query = category?.trim()
+      ? `?category=${encodeURIComponent(category.trim())}`
+      : "";
+    return requestGateway<CategoryEligibilityItem[]>({
+      url: `/providers/current/eligibility${query}`,
+      method: "GET",
       headers: gatewayHeaders({ organizationId }),
-      data: { evidenceRefs: evidenceRefs.trim() },
     });
   },
 
-  async deleteCurrentQualification(
+  async submitCurrentCredential(
     organizationId: string,
-    category: string
+    credentialTypeId: string,
+    payload: {
+      expiresAt?: string | null;
+      certificateNumber?: string | null;
+      issuedBy?: string | null;
+      evidenceRefs: string;
+    }
+  ): Promise<CredentialItem> {
+    return requestGateway<CredentialItem>({
+      url: `/providers/current/credentials/${encodeURIComponent(credentialTypeId)}`,
+      method: "POST",
+      headers: gatewayHeaders({ organizationId }),
+      data: {
+        expiresAt: payload.expiresAt || null,
+        certificateNumber: payload.certificateNumber?.trim() || null,
+        issuedBy: payload.issuedBy?.trim() || null,
+        evidenceRefs: payload.evidenceRefs.trim(),
+      },
+    });
+  },
+
+  async deleteCurrentCredential(
+    organizationId: string,
+    credentialId: string
   ): Promise<void> {
     await requestGateway<null>({
-      url: `/providers/current/qualifications/${encodeURIComponent(category)}`,
+      url: `/providers/current/credentials/${encodeURIComponent(credentialId)}`,
       method: "DELETE",
       headers: gatewayHeaders({ organizationId }),
     });

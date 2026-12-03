@@ -3,22 +3,28 @@
 import { useQuery } from "@tanstack/react-query";
 import { requestGateway } from "@/shared/api/http-client";
 import {
-  buildCategoryLookup,
-  CATEGORY_ICON_OPTIONS,
-  resolveCategoryMeta,
-  resolveServiceCategoryName,
-  type AdminServiceCategoryItem,
   type ServiceCategoryItem,
 } from "@/shared/api/service-category-lookup";
 
 export {
   buildCategoryLookup,
   CATEGORY_ICON_OPTIONS,
+  RISK_LEVEL_LABELS,
   resolveCategoryMeta,
   resolveServiceCategoryName,
   type AdminServiceCategoryItem,
+  type CategoryRequirementItem,
+  type CategoryRiskLevel,
+  type CategoryEligibilityItem,
+  type CredentialDocumentSummary,
+  type CredentialItem,
+  type CredentialStatus,
+  type CredentialTargetScope,
+  type CredentialTypeItem,
+  type EffectiveRequirementStatus,
+  type RequirementEligibilityItem,
   type ServiceCategoryItem,
-};
+} from "@/shared/api/service-category-lookup";
 
 export const ACTIVE_SERVICE_CATEGORIES_QUERY_KEY = [
   "service-categories",

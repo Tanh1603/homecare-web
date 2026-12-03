@@ -6,19 +6,48 @@ import { toast } from "sonner";
 import { adminHttpApi } from "@/features/admin/api/admin.http";
 import { useAdminCategoryLookup } from "@/features/admin/components/admin-category-lookup";
 import { formatServiceCategory } from "@/features/admin/lib/admin-labels";
+import { serializeUploadedMediaRefs } from "@/shared/api/media-upload";
+import type {
+  CredentialItem,
+  CredentialStatus,
+  EffectiveRequirementStatus,
+} from "@/shared/api/service-categories";
 import { Badge } from "@/shared/ui/badge";
-import { Skeleton } from "@/shared/ui/skeleton";
 import { Button } from "@/shared/ui/button";
 import { EvidenceDocumentsList } from "@/shared/ui/evidence-documents-list";
 import { Input } from "@/shared/ui/input";
-import type { CategoryQualificationItem } from "@/features/org-ops/api/org-ops.http";
+import { Skeleton } from "@/shared/ui/skeleton";
 
-const STATUS_LABELS: Record<CategoryQualificationItem["status"], string> = {
-  UNVERIFIED: "Chờ duyệt",
+const STATUS_LABELS: Record<EffectiveRequirementStatus, string> = {
+  PENDING: "Chờ duyệt",
   VERIFIED: "Đã xác minh",
   REJECTED: "Từ chối",
   REVOKED: "Đã thu hồi",
+  EXPIRED: "Hết hạn",
+  MISSING: "Thiếu hồ sơ",
+  BLOCKED: "Chưa hỗ trợ",
 };
+
+function toSerializedDocs(item: CredentialItem): string {
+  if (!item.documents?.length) return "[]";
+  return serializeUploadedMediaRefs(
+    item.documents.map((doc) => ({
+      mediaId: doc.mediaId ?? undefined,
+      documentType: item.credentialTypeCode,
+      fileName: doc.fileName ?? item.credentialTypeName,
+      objectKey: doc.objectKey ?? doc.mediaId ?? doc.id,
+      bucket: doc.bucket ?? "private-docs",
+      contentType: doc.contentType ?? undefined,
+    }))
+  );
+}
+
+function formatExpiryDate(iso?: string | null): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString("vi-VN");
+}
 
 export function AdminQualificationsPanel({
   organizationId,
@@ -29,75 +58,102 @@ export function AdminQualificationsPanel({
   const [reasons, setReasons] = React.useState<Record<string, string>>({});
   const categoryLookup = useAdminCategoryLookup();
 
-  const queryKey = ["admin", "provider-qualifications", organizationId] as const;
+  const credQueryKey = ["admin", "provider-credentials", organizationId] as const;
+  const eligQueryKey = ["admin", "provider-eligibility", organizationId] as const;
 
-  const qualificationsQuery = useQuery({
-    queryKey,
-    queryFn: () => adminHttpApi.adminListProviderQualifications(organizationId),
+  const credentialsQuery = useQuery({
+    queryKey: credQueryKey,
+    queryFn: () => adminHttpApi.adminListProviderCredentials(organizationId),
+  });
+
+  const eligibilityQuery = useQuery({
+    queryKey: eligQueryKey,
+    queryFn: () => adminHttpApi.adminListProviderEligibility(organizationId),
   });
 
   const verifyMutation = useMutation({
     mutationFn: (vars: {
-      category: string;
-      decision: "VERIFIED" | "REJECTED" | "REVOKED";
+      credentialId: string;
+      decision: Exclude<CredentialStatus, "PENDING">;
       reason?: string;
     }) =>
-      adminHttpApi.adminVerifyProviderQualification(
-        organizationId,
-        vars.category,
-        { decision: vars.decision, reason: vars.reason }
-      ),
-    onSuccess: (updated, vars) => {
-      queryClient.setQueryData<CategoryQualificationItem[]>(queryKey, (prev = []) =>
-        prev.map((it) => (it.category === vars.category ? updated : it))
+      adminHttpApi.adminVerifyCredential(vars.credentialId, {
+        decision: vars.decision,
+        reason: vars.reason,
+      }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<CredentialItem[]>(credQueryKey, (prev = []) =>
+        prev.map((it) => (it.id === updated.id ? updated : it))
       );
-      toast.success(
-        `Đã cập nhật chứng chỉ ${formatServiceCategory(vars.category, categoryLookup)}.`
-      );
+      void queryClient.invalidateQueries({ queryKey: eligQueryKey });
+      toast.success(`Đã cập nhật hồ sơ ${updated.credentialTypeName}.`);
     },
     onError: (err) => {
       toast.error(
-        err instanceof Error ? err.message : "Không thể cập nhật chứng chỉ."
+        err instanceof Error ? err.message : "Không thể cập nhật trạng thái hồ sơ."
       );
     },
   });
 
   function handleVerify(
-    category: string,
-    decision: "VERIFIED" | "REJECTED" | "REVOKED"
+    credentialId: string,
+    decision: Exclude<CredentialStatus, "PENDING">
   ) {
-    const reason = (reasons[category] ?? "").trim();
+    const reason = (reasons[credentialId] ?? "").trim();
     if (decision !== "VERIFIED" && !reason) {
       toast.error("Vui lòng nhập lý do từ chối hoặc thu hồi.");
       return;
     }
     verifyMutation.mutate({
-      category,
+      credentialId,
       decision,
       reason: reason || undefined,
     });
   }
 
-  const items = qualificationsQuery.data ?? [];
-  const busyKey = verifyMutation.isPending ? verifyMutation.variables?.category ?? null : null;
+  const items = credentialsQuery.data ?? [];
+  const eligibilityItems = eligibilityQuery.data ?? [];
+  const busyId = verifyMutation.isPending
+    ? verifyMutation.variables?.credentialId ?? null
+    : null;
 
   return (
     <section className="rounded-xl border border-border bg-surface">
       <div className="border-b border-border px-5 py-3.5">
         <h2 className="text-sm font-semibold text-foreground">
-          Chứng chỉ chuyên môn theo danh mục
+          Hồ sơ năng lực & Chứng chỉ doanh nghiệp
         </h2>
       </div>
-      <div className="p-5">
-        {qualificationsQuery.isPending ? (
+      <div className="space-y-4 p-5">
+        {eligibilityItems.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {eligibilityItems.map((el) => (
+              <Badge
+                key={el.categoryCode}
+                variant={el.eligible ? "success" : "secondary"}
+                className="gap-1.5 text-xs"
+              >
+                <span>{el.categoryName}:</span>
+                <span className="font-semibold">
+                  {el.eligible ? "Đủ điều kiện" : "Chưa đạt"}
+                </span>
+              </Badge>
+            ))}
+          </div>
+        ) : null}
+
+        {credentialsQuery.isPending ? (
           <div
             className="flex flex-col gap-3"
             role="status"
             aria-busy="true"
-            aria-label="Đang tải chứng chỉ"
+            aria-label="Đang tải hồ sơ chứng chỉ"
           >
-            {[0, 1, 2].map((row) => (
-              <div key={row} className="flex flex-col gap-3 rounded-lg border border-border p-4">
+            {[0, 1].map((row) => (
+              <div
+                key={row}
+                className="flex flex-col gap-3 rounded-lg border border-border p-4"
+              >
                 <Skeleton className="h-4 w-1/3" />
                 <Skeleton className="h-3 w-2/3" />
                 <Skeleton className="h-9 w-full" />
@@ -106,49 +162,76 @@ export function AdminQualificationsPanel({
           </div>
         ) : items.length === 0 ? (
           <p className="text-xs text-muted-foreground">
-            Tổ chức chưa nộp chứng chỉ chuyên môn nào.
+            Tổ chức chưa nộp hồ sơ chứng chỉ nào.
           </p>
         ) : (
           <div className="space-y-4">
             {items.map((item) => {
-              const isBusy = busyKey === item.category;
+              const isBusy = busyId === item.id;
+              const expiryText = formatExpiryDate(item.expiresAt);
+              const isExpired = item.effectiveStatus === "EXPIRED";
+              const canApprove =
+                item.effectiveStatus !== "VERIFIED" &&
+                !isExpired &&
+                item.documents.length > 0;
               return (
                 <div
                   key={item.id}
                   className="space-y-3 rounded-lg border border-border bg-surface-secondary/40 p-4"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-foreground">
-                      {formatServiceCategory(item.category, categoryLookup)}
-                    </span>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="space-y-1">
+                      <p className="text-sm font-medium text-foreground">
+                        {item.credentialTypeName}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">
+                          {item.credentialTypeCode}
+                        </code>
+                        {item.requiredByCategoryCodes.length > 0 ? (
+                          <span>
+                            Áp dụng:{" "}
+                            {item.requiredByCategoryCodes
+                              .map((c) => formatServiceCategory(c, categoryLookup))
+                              .join(", ")}
+                          </span>
+                        ) : null}
+                        {expiryText ? (
+                          <span className={isExpired ? "font-medium text-destructive" : ""}>
+                            Hết hạn: {expiryText}
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
                     <Badge
                       variant={
-                        item.status === "VERIFIED"
+                        item.effectiveStatus === "VERIFIED"
                           ? "success"
-                          : item.status === "REJECTED" ||
-                              item.status === "REVOKED"
+                          : item.effectiveStatus === "REJECTED" ||
+                              item.effectiveStatus === "REVOKED" ||
+                              item.effectiveStatus === "EXPIRED"
                             ? "destructive"
                             : "outline"
                       }
                     >
-                      {STATUS_LABELS[item.status]}
+                      {STATUS_LABELS[item.effectiveStatus]}
                     </Badge>
                   </div>
 
                   <EvidenceDocumentsList
-                    value={item.evidenceRefs}
+                    value={toSerializedDocs(item)}
                     organizationId={organizationId}
                   />
 
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <Input
                       placeholder="Lý do (bắt buộc khi từ chối / thu hồi)"
-                      value={reasons[item.category] ?? item.reason ?? ""}
+                      value={reasons[item.id] ?? item.rejectionReason ?? ""}
                       disabled={isBusy}
                       onChange={(e) =>
                         setReasons((prev) => ({
                           ...prev,
-                          [item.category]: e.target.value,
+                          [item.id]: e.target.value,
                         }))
                       }
                       className="h-8 text-xs"
@@ -157,8 +240,8 @@ export function AdminQualificationsPanel({
                       <Button
                         type="button"
                         size="sm"
-                        disabled={isBusy || item.status === "VERIFIED"}
-                        onClick={() => handleVerify(item.category, "VERIFIED")}
+                        disabled={isBusy || !canApprove}
+                        onClick={() => handleVerify(item.id, "VERIFIED")}
                       >
                         Duyệt
                       </Button>
@@ -167,7 +250,7 @@ export function AdminQualificationsPanel({
                         size="sm"
                         variant="outline"
                         disabled={isBusy}
-                        onClick={() => handleVerify(item.category, "REJECTED")}
+                        onClick={() => handleVerify(item.id, "REJECTED")}
                       >
                         Từ chối
                       </Button>
@@ -177,7 +260,7 @@ export function AdminQualificationsPanel({
                           size="sm"
                           variant="destructive"
                           disabled={isBusy}
-                          onClick={() => handleVerify(item.category, "REVOKED")}
+                          onClick={() => handleVerify(item.id, "REVOKED")}
                         >
                           Thu hồi
                         </Button>

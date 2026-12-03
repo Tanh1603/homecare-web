@@ -1,8 +1,32 @@
 import { gatewayHeaders, requestGateway } from "@/shared/api/http-client";
 import type { PageResponse } from "@/shared/api/api-envelope";
-import type { AdminServiceCategoryItem } from "@/shared/api/service-category-lookup";
-import type { CategoryQualificationItem } from "@/features/org-ops/api/org-ops.http";
+import type {
+  AdminServiceCategoryItem,
+  CategoryEligibilityItem,
+  CategoryRiskLevel,
+  CredentialItem,
+  CredentialStatus,
+  CredentialTargetScope,
+  CredentialTypeItem,
+} from "@/shared/api/service-category-lookup";
 import type { AdminUserItem } from "./admin.adapter";
+
+export interface CategoryRequirementPayload {
+  credentialTypeId: string;
+  targetScope: CredentialTargetScope;
+  required: boolean;
+  requiresExpiry: boolean;
+  displayOrder?: number;
+}
+
+export interface SaveCredentialTypePayload {
+  code?: string;
+  name: string;
+  description?: string | null;
+  defaultTargetScope?: CredentialTargetScope;
+  defaultRequiresExpiry?: boolean;
+  active?: boolean;
+}
 
 export interface SaveServiceCategoryPayload {
   code?: string;
@@ -15,6 +39,8 @@ export interface SaveServiceCategoryPayload {
   displayOrder: number;
   active?: boolean;
   requiresQualification: boolean;
+  riskLevel?: CategoryRiskLevel;
+  requirements?: CategoryRequirementPayload[];
   minWorkmanshipDays: number;
   maxWorkmanshipDays: number;
   defaultWorkmanshipDays: number;
@@ -50,32 +76,73 @@ export const adminHttpApi = {
     });
   },
 
-  async adminListProviderQualifications(
+  async adminListProviderCredentials(
     organizationId: string
-  ): Promise<CategoryQualificationItem[]> {
-    return requestGateway<CategoryQualificationItem[]>({
-      url: `/admin/providers/${encodeURIComponent(organizationId)}/qualifications`,
+  ): Promise<CredentialItem[]> {
+    return requestGateway<CredentialItem[]>({
+      url: `/admin/providers/${encodeURIComponent(organizationId)}/credentials`,
       method: "GET",
       headers: gatewayHeaders({ personal: true }),
     });
   },
 
-  async adminVerifyProviderQualification(
+  async adminListProviderEligibility(
     organizationId: string,
-    category: string,
+    category?: string
+  ): Promise<CategoryEligibilityItem[]> {
+    const query = category?.trim()
+      ? `?category=${encodeURIComponent(category.trim())}`
+      : "";
+    return requestGateway<CategoryEligibilityItem[]>({
+      url: `/admin/providers/${encodeURIComponent(organizationId)}/eligibility${query}`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    });
+  },
+
+  async adminVerifyCredential(
+    credentialId: string,
     payload: {
-      decision: "VERIFIED" | "REJECTED" | "REVOKED";
+      decision: Exclude<CredentialStatus, "PENDING">;
       reason?: string;
     }
-  ): Promise<CategoryQualificationItem> {
-    return requestGateway<CategoryQualificationItem>({
-      url: `/admin/providers/${encodeURIComponent(organizationId)}/qualifications/${encodeURIComponent(category)}/verify`,
+  ): Promise<CredentialItem> {
+    return requestGateway<CredentialItem>({
+      url: `/admin/credentials/${encodeURIComponent(credentialId)}/verify`,
       method: "POST",
       headers: gatewayHeaders({ personal: true }),
       data: {
         decision: payload.decision,
         reason: payload.reason?.trim() || undefined,
       },
+    });
+  },
+
+  async listCredentialTypes(params?: {
+    q?: string;
+    active?: boolean;
+  }): Promise<CredentialTypeItem[]> {
+    const query = new URLSearchParams();
+    if (params?.q?.trim()) query.set("q", params.q.trim());
+    if (typeof params?.active === "boolean") {
+      query.set("active", String(params.active));
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return requestGateway<CredentialTypeItem[]>({
+      url: `/admin/credential-types${suffix}`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    });
+  },
+
+  async createCredentialType(
+    payload: SaveCredentialTypePayload & { code: string }
+  ): Promise<CredentialTypeItem> {
+    return requestGateway<CredentialTypeItem>({
+      url: "/admin/credential-types",
+      method: "POST",
+      headers: gatewayHeaders({ personal: true }),
+      data: payload,
     });
   },
 
