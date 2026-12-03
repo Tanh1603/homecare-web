@@ -237,7 +237,7 @@ export function OrgQualificationsPanel({
                         persistQualification(cat.code, next);
                       }
                     }}
-                    purpose="PROVIDER_QUALIFICATION"
+                    purpose="PRIVATE_DOCUMENT"
                     organizationId={organizationId}
                     scope="org"
                     documentType={cat.code}

@@ -51,7 +51,7 @@ describe("FileUploader lifecycle, partial failures, retry, and cancel", () => {
         <FileUploader
           value={val}
           onChange={setVal}
-          purpose="ORG_LEGAL_EVIDENCE"
+          purpose="PRIVATE_DOCUMENT"
           documentType="COMPANY"
           onUploadingChange={(busy) => uploadingStates.push(busy)}
         />
@@ -112,7 +112,7 @@ describe("FileUploader lifecycle, partial failures, retry, and cancel", () => {
       <FileUploader
         value=""
         onChange={vi.fn()}
-        purpose="CATALOG_PRODUCT_IMAGE"
+        purpose="PUBLIC_IMAGE"
       />
     );
 
@@ -156,7 +156,7 @@ describe("FileUploader lifecycle, partial failures, retry, and cancel", () => {
         <FileUploader
           value={val}
           onChange={setVal}
-          purpose="ORG_LEGAL_EVIDENCE"
+          purpose="PRIVATE_DOCUMENT"
           documentType="COMPANY"
         />
       );

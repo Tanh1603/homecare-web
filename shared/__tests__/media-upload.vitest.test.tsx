@@ -78,7 +78,7 @@ describe("media-upload centralized flow", () => {
               success: true,
               data: {
                 mediaId: "media-123",
-                purpose: "ORG_LEGAL_EVIDENCE",
+                purpose: "PRIVATE_DOCUMENT",
                 visibility: "PRIVATE",
                 immutable: true,
                 bucket: "organization-evidence",
@@ -97,7 +97,7 @@ describe("media-upload centralized flow", () => {
               success: true,
               data: {
                 mediaId: "media-123",
-                purpose: "ORG_LEGAL_EVIDENCE",
+                purpose: "PRIVATE_DOCUMENT",
                 visibility: "PRIVATE",
                 status: "VERIFIED",
                 bucket: "organization-evidence",
@@ -125,7 +125,7 @@ describe("media-upload centralized flow", () => {
     const progressEvents: number[] = [];
     const file = new File(["pdf-bytes"], "gpkd.pdf", { type: "application/pdf" });
     const result = await uploadMediaFile({
-      purpose: "ORG_LEGAL_EVIDENCE",
+      purpose: "PRIVATE_DOCUMENT",
       file,
       documentType: "COMPANY",
       onProgress: (pct) => progressEvents.push(pct),
@@ -156,7 +156,7 @@ describe("media-upload centralized flow", () => {
             success: true,
             data: {
               mediaId: "media-local-1",
-              purpose: "CATALOG_PRODUCT_IMAGE",
+              purpose: "PUBLIC_IMAGE",
               visibility: "PUBLIC",
               immutable: false,
               bucket: "product-images",
@@ -175,7 +175,7 @@ describe("media-upload centralized flow", () => {
           success: true,
           data: {
             mediaId: "media-local-1",
-            purpose: "CATALOG_PRODUCT_IMAGE",
+            purpose: "PUBLIC_IMAGE",
             visibility: "PUBLIC",
             status: "VERIFIED",
             bucket: "product-images",
@@ -195,7 +195,7 @@ describe("media-upload centralized flow", () => {
 
     const file = new File(["png"], "photo.png", { type: "image/png" });
     const result = await uploadMediaFile({
-      purpose: "CATALOG_PRODUCT_IMAGE",
+      purpose: "PUBLIC_IMAGE",
       file,
       organizationId: "org-1",
       scope: "org",
@@ -216,7 +216,7 @@ describe("media-upload centralized flow", () => {
               success: true,
               data: {
                 mediaId: "media-abort",
-                purpose: "PROVIDER_QUALIFICATION",
+                purpose: "PRIVATE_DOCUMENT",
                 visibility: "PRIVATE",
                 immutable: true,
                 bucket: "organization-evidence",
@@ -246,7 +246,7 @@ describe("media-upload centralized flow", () => {
     let caught: unknown;
     try {
       await uploadMediaFile({
-        purpose: "PROVIDER_QUALIFICATION",
+        purpose: "PRIVATE_DOCUMENT",
         file,
         organizationId: "org-1",
         scope: "org",
@@ -276,7 +276,7 @@ describe("media-upload centralized flow", () => {
               success: true,
               data: {
                 mediaId: "media-confirm-fail",
-                purpose: "ORG_LEGAL_EVIDENCE",
+                purpose: "PRIVATE_DOCUMENT",
                 visibility: "PRIVATE",
                 immutable: true,
                 bucket: "organization-evidence",
@@ -307,7 +307,7 @@ describe("media-upload centralized flow", () => {
 
     const file = new File(["pdf"], "doc.pdf", { type: "application/pdf" });
     await expect(
-      uploadMediaFile({ purpose: "ORG_LEGAL_EVIDENCE", file })
+      uploadMediaFile({ purpose: "PRIVATE_DOCUMENT", file })
     ).rejects.toThrow("Hash mismatch");
 
     expect(requestSpy).toHaveBeenCalledWith(
@@ -323,7 +323,7 @@ describe("media-upload centralized flow", () => {
       JSON.stringify([
         {
           mediaId: "m-1",
-          documentType: "CATALOG_PRODUCT_IMAGE",
+          documentType: "PUBLIC_IMAGE",
           fileName: "part.png",
           objectKey: "catalog/part.png",
           bucket: "product-images",
