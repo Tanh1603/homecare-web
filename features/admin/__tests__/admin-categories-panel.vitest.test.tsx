@@ -1,0 +1,229 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { AdminCategoriesPanel } from "@/features/admin/components/admin-categories-panel";
+import { adminHttpApi } from "@/features/admin/api/admin.http";
+import type { AdminServiceCategoryItem } from "@/shared/api/service-categories";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    replace: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}));
+
+vi.mock("@/features/admin/api/admin.http", () => ({
+  adminHttpApi: {
+    listServiceCategories: vi.fn(),
+    createServiceCategory: vi.fn(),
+    updateServiceCategory: vi.fn(),
+    updateServiceCategoryStatus: vi.fn(),
+  },
+}));
+
+vi.mock("@/shared/ui/file-uploader", () => ({
+  FileUploader: ({
+    onChange,
+    onUploadingChange,
+  }: {
+    onChange: (v: string) => void;
+    onUploadingChange?: (busy: boolean) => void;
+  }) => (
+    <div data-testid="mock-file-uploader">
+      <button
+        type="button"
+        onClick={() =>
+          onChange(
+            JSON.stringify([
+              {
+                mediaId: "media-cat-1",
+                documentType: "PUBLIC_IMAGE",
+                fileName: "cat.webp",
+                objectKey: "public-catalog/PUBLIC_IMAGE/cat.webp",
+                bucket: "public-catalog",
+                publicUrl: "https://cdn.example/public-catalog/cat.webp",
+              },
+            ])
+          )
+        }
+      >
+        Mock Upload Thumbnail
+      </button>
+      <button type="button" onClick={() => onUploadingChange?.(true)}>
+        Mock Start Upload
+      </button>
+      <button type="button" onClick={() => onUploadingChange?.(false)}>
+        Mock Finish Upload
+      </button>
+    </div>
+  ),
+}));
+
+function renderWithQuery(ui: React.ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
+
+const sampleCategories: AdminServiceCategoryItem[] = [
+  {
+    id: "cat-1",
+    code: "AC_CLEANING_MAINTENANCE",
+    name: "Vệ sinh & Bảo dưỡng máy lạnh",
+    description: "Vệ sinh định kỳ",
+    thumbnailMediaId: null,
+    thumbnailUrl: null,
+    iconName: "wind",
+    displayOrder: 1,
+    active: true,
+    requiresQualification: false,
+    minWorkmanshipDays: 0,
+    maxWorkmanshipDays: 30,
+    defaultWorkmanshipDays: 14,
+    offeringCount: 5,
+    qualificationCount: 0,
+    referenced: true,
+    createdAt: "2026-12-03T00:00:00Z",
+    updatedAt: "2026-12-03T00:00:00Z",
+  },
+  {
+    id: "cat-2",
+    code: "LEGACY_GAS",
+    name: "Sửa bếp gas cũ",
+    description: "Ngừng nhận mới",
+    thumbnailMediaId: null,
+    thumbnailUrl: null,
+    iconName: "flame",
+    displayOrder: 9,
+    active: false,
+    requiresQualification: true,
+    minWorkmanshipDays: 7,
+    maxWorkmanshipDays: 90,
+    defaultWorkmanshipDays: 30,
+    offeringCount: 1,
+    qualificationCount: 1,
+    referenced: true,
+    createdAt: "2026-12-03T00:00:00Z",
+    updatedAt: "2026-12-03T00:00:00Z",
+  },
+];
+
+describe("AdminCategoriesPanel", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("renders categories without delete button, filters, and toggles status", async () => {
+    vi.mocked(adminHttpApi.listServiceCategories).mockResolvedValue({
+      items: sampleCategories,
+      pagination: { page: 1, size: 20, totalItems: 2, totalPages: 1 },
+    });
+    vi.mocked(adminHttpApi.updateServiceCategoryStatus).mockResolvedValue({
+      ...sampleCategories[0],
+      active: false,
+    });
+
+    renderWithQuery(<AdminCategoriesPanel />);
+
+    expect(
+      await screen.findByText("Vệ sinh & Bảo dưỡng máy lạnh")
+    ).toBeInTheDocument();
+    expect(screen.getByText("AC_CLEANING_MAINTENANCE")).toBeInTheDocument();
+    expect(screen.getByText("Sửa bếp gas cũ")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /xóa danh mục/i })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /xóa/i })).toBeNull();
+
+    // Filter by status
+    fireEvent.change(screen.getByLabelText("Lọc trạng thái danh mục"), {
+      target: { value: "ACTIVE" },
+    });
+    await waitFor(() => {
+      expect(adminHttpApi.listServiceCategories).toHaveBeenCalledWith(
+        expect.objectContaining({ active: true })
+      );
+    });
+
+    // Deactivate via row action (wait for filtered query to settle)
+    const rowMenus = await screen.findAllByRole("button", {
+      name: /Thao tác cho danh mục/i,
+    });
+    fireEvent.keyDown(rowMenus[0], { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Tạm ngưng/i }));
+
+    await waitFor(() => {
+      expect(adminHttpApi.updateServiceCategoryStatus).toHaveBeenCalledWith("cat-1", false);
+    });
+  });
+
+  it("creates category with thumbnail upload and keeps code immutable on edit", async () => {
+    vi.mocked(adminHttpApi.listServiceCategories).mockResolvedValue({
+      items: sampleCategories,
+      pagination: { page: 1, size: 20, totalItems: 2, totalPages: 1 },
+    });
+    vi.mocked(adminHttpApi.createServiceCategory).mockResolvedValue({
+      ...sampleCategories[0],
+      id: "cat-new",
+      code: "SMART_LOCK",
+      name: "Khóa thông minh",
+      thumbnailMediaId: "media-cat-1",
+      thumbnailUrl: "https://cdn.example/public-catalog/cat.webp",
+    });
+    vi.mocked(adminHttpApi.updateServiceCategory).mockResolvedValue({
+      ...sampleCategories[0],
+      name: "Vệ sinh máy lạnh Pro",
+    });
+
+    renderWithQuery(<AdminCategoriesPanel />);
+    await screen.findByText("Vệ sinh & Bảo dưỡng máy lạnh");
+
+    fireEvent.click(screen.getByRole("button", { name: /Thêm danh mục/i }));
+
+    fireEvent.change(screen.getByLabelText(/Mã danh mục/i), {
+      target: { value: "smart_lock" },
+    });
+    fireEvent.change(screen.getByLabelText(/Tên danh mục/i), {
+      target: { value: "Khóa thông minh" },
+    });
+
+    // Upload in progress disables submit
+    fireEvent.click(screen.getByRole("button", { name: "Mock Start Upload" }));
+    expect(screen.getByRole("button", { name: /Tạo danh mục/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Mock Finish Upload" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mock Upload Thumbnail" }));
+
+    fireEvent.click(screen.getByRole("button", { name: /Tạo danh mục/i }));
+
+    await waitFor(() => {
+      expect(adminHttpApi.createServiceCategory).toHaveBeenCalledWith(
+        expect.objectContaining({
+          code: "SMART_LOCK",
+          name: "Khóa thông minh",
+          thumbnailMediaId: "media-cat-1",
+          thumbnailUrl: "https://cdn.example/public-catalog/cat.webp",
+        })
+      );
+    });
+
+    // Edit existing category -> code input is disabled (immutable)
+    const editButtons = screen.getAllByRole("button", { name: "Chỉnh sửa" });
+    fireEvent.click(editButtons[0]);
+
+    const codeInput = screen.getByLabelText(/Mã danh mục/i) as HTMLInputElement;
+    expect(codeInput).toBeDisabled();
+    expect(codeInput.value).toBe("AC_CLEANING_MAINTENANCE");
+
+    fireEvent.change(screen.getByLabelText(/Tên danh mục/i), {
+      target: { value: "Vệ sinh máy lạnh Pro" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Lưu thay đổi/i }));
+
+    await waitFor(() => {
+      expect(adminHttpApi.updateServiceCategory).toHaveBeenCalledWith(
+        "cat-1",
+        expect.objectContaining({ name: "Vệ sinh máy lạnh Pro" })
+      );
+    });
+  });
+});

@@ -29,6 +29,10 @@ import {
   type WeeklyScheduleOverview,
 } from "../api/org-ops.http";
 import { getServiceCategoryLabel } from "../lib/service-labels";
+import {
+  buildCategoryLookup,
+  useActiveServiceCategories,
+} from "@/shared/api/service-categories";
 import { OrgScheduleRequestsPanel } from "./org-schedule-requests-panel";
 import { TechnicianFormDrawer } from "./technician-form-drawer";
 import { TechnicianScheduleExceptionsTab } from "./technician-schedule-exceptions-tab";
@@ -198,6 +202,12 @@ export function OrgScheduleCalendar({
     const timer = window.setTimeout(() => setDebouncedKeyword(keyword), 250);
     return () => window.clearTimeout(timer);
   }, [keyword]);
+
+  const categoriesQuery = useActiveServiceCategories();
+  const categoryLookup = React.useMemo(
+    () => buildCategoryLookup(categoriesQuery.data),
+    [categoriesQuery.data]
+  );
 
   const pendingRequestsQuery = useQuery({
     queryKey: ["org", organizationId, "schedule-requests", "PENDING"],
@@ -599,7 +609,7 @@ export function OrgScheduleCalendar({
                           </span>
                         </div>
                         <div className="mt-0.5 text-[11px] text-muted-foreground">
-                          {row.specialties.map(getServiceCategoryLabel).join(", ") || "Đa năng"}
+                          {row.specialties.map((s) => getServiceCategoryLabel(s, categoryLookup)).join(", ") || "Đa năng"}
                         </div>
                       </button>
                     </td>
@@ -660,7 +670,7 @@ export function OrgScheduleCalendar({
                       <div className="min-w-0">
                         <div className="truncate font-semibold">{row.fullName}</div>
                         <div className="truncate text-xs opacity-80">
-                          {row.specialties.map(getServiceCategoryLabel).join(", ") || "Đa năng"}
+                          {row.specialties.map((s) => getServiceCategoryLabel(s, categoryLookup)).join(", ") || "Đa năng"}
                         </div>
                       </div>
                       <div className="shrink-0 text-right tabular-nums">
@@ -687,7 +697,7 @@ export function OrgScheduleCalendar({
         subtitle={
           inspectorDay
             ? `Ngày ${formatShortDayHeader(inspectorDay.date)} (${DOW_LABELS[inspectorDay.dayOfWeek] ?? inspectorDay.dayOfWeek}) · ${inspectorTech?.timezone ?? "Asia/Ho_Chi_Minh"}`
-            : inspectorTech?.specialties.map(getServiceCategoryLabel).join(", ") || "Asia/Ho_Chi_Minh"
+            : inspectorTech?.specialties.map((s) => getServiceCategoryLabel(s, categoryLookup)).join(", ") || "Asia/Ho_Chi_Minh"
         }
         className="max-w-2xl"
       >
@@ -700,7 +710,7 @@ export function OrgScheduleCalendar({
                     {inspectorTech.isOnline ? "Online" : "Offline"}
                   </Badge>
                   <span className="text-muted-foreground">
-                    {inspectorTech.specialties.map(getServiceCategoryLabel).join(", ") || "Đa năng"}
+                    {inspectorTech.specialties.map((s) => getServiceCategoryLabel(s, categoryLookup)).join(", ") || "Đa năng"}
                   </span>
                 </div>
                 <Button

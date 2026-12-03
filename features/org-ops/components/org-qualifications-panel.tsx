@@ -9,6 +9,11 @@ import {
   type CategoryQualificationItem,
 } from "../api/org-ops.http";
 import {
+  buildCategoryLookup,
+  resolveServiceCategoryName,
+  useActiveServiceCategories,
+} from "@/shared/api/service-categories";
+import {
   parseUploadedMediaRefs,
   serializeUploadedMediaRefs,
 } from "@/shared/api/media-upload";
@@ -21,12 +26,6 @@ import { Skeleton } from "@/shared/ui/skeleton";
 import { FileUploader } from "@/shared/ui/file-uploader";
 
 export type { CategoryQualificationItem };
-
-const HIGH_RISK_CATEGORIES = [
-  { code: "AC_REPAIR_INSTALL", label: "Sửa chữa & Lắp đặt máy lạnh" },
-  { code: "ELECTRICAL_REPAIR", label: "Sửa chữa điện dân dụng" },
-  { code: "WATER_HEATER_GAS", label: "Máy nước nóng & Thiết bị gas" },
-] as const;
 
 const STATUS_LABELS: Record<CategoryQualificationItem["status"], string> = {
   UNVERIFIED: "Chờ duyệt",
@@ -48,6 +47,12 @@ export function OrgQualificationsPanel({
   >({});
 
   const queryKey = ["org", organizationId, "qualifications"] as const;
+
+  const categoriesQuery = useActiveServiceCategories();
+  const categoryLookup = React.useMemo(
+    () => buildCategoryLookup(categoriesQuery.data),
+    [categoriesQuery.data]
+  );
 
   const qualificationsQuery = useQuery({
     queryKey,
@@ -155,7 +160,11 @@ export function OrgQualificationsPanel({
       ? qualificationsQuery.error.message
       : qualificationsQuery.isError
         ? "Không thể tải danh sách chứng chỉ chuyên môn."
-        : null;
+        : categoriesQuery.error instanceof Error
+          ? categoriesQuery.error.message
+          : categoriesQuery.isError
+            ? "Không thể tải danh mục dịch vụ bắt buộc chứng chỉ."
+            : null;
 
   return (
     <Card id="qualifications" className="p-5 space-y-4 scroll-mt-20">
@@ -168,122 +177,180 @@ export function OrgQualificationsPanel({
 
       {loadError ? (
         <Alert variant="destructive">
-          <AlertDescription>{loadError}</AlertDescription>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <span>{loadError}</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                if (qualificationsQuery.isError) void qualificationsQuery.refetch();
+                if (categoriesQuery.isError) void categoriesQuery.refetch();
+              }}
+            >
+              Thử lại
+            </Button>
+          </AlertDescription>
         </Alert>
       ) : null}
 
-      {qualificationsQuery.isPending ? (
+      {qualificationsQuery.isPending || categoriesQuery.isPending ? (
         <div
           className="grid gap-4 lg:grid-cols-3"
           role="status"
           aria-busy="true"
           aria-label="Đang tải chứng chỉ"
         >
-          {HIGH_RISK_CATEGORIES.map((category) => (
-            <div key={category.code} className="flex flex-col gap-3 rounded-lg border border-border p-4">
+          {[0, 1, 2].map((idx) => (
+            <div key={idx} className="flex flex-col gap-3 rounded-lg border border-border p-4">
               <Skeleton className="h-4 w-2/3" />
               <Skeleton className="h-3 w-full" />
               <Skeleton className="h-9 w-full" />
             </div>
           ))}
         </div>
-      ) : (
-        <div className="grid gap-4 lg:grid-cols-3">
-          {HIGH_RISK_CATEGORIES.map((cat) => {
-            const current = items.find((it) => it.category === cat.code);
-            const status = current?.status;
-            const draft = drafts[cat.code] ?? current?.evidenceRefs ?? "";
-            const isUploading = Boolean(uploadingByCategory[cat.code]);
-            const isSaving =
-              (upsertMutation.isPending && upsertMutation.variables?.category === cat.code) ||
-              (removeMutation.isPending && removeMutation.variables?.category === cat.code);
+      ) : categoriesQuery.isError ? null : (() => {
+        const activeRequired = (categoriesQuery.data ?? []).filter(
+          (c) => c.requiresQualification
+        );
+        const categoryCards: Array<{
+          code: string;
+          label: string;
+          inactive: boolean;
+        }> = activeRequired.map((c) => ({
+          code: c.code,
+          label: c.name,
+          inactive: false,
+        }));
+        const seen = new Set(categoryCards.map((c) => c.code.toUpperCase()));
+        for (const item of items) {
+          const upper = item.category.trim().toUpperCase();
+          if (!seen.has(upper)) {
+            seen.add(upper);
+            categoryCards.push({
+              code: item.category,
+              label: resolveServiceCategoryName(item.category, categoryLookup),
+              inactive: true,
+            });
+          }
+        }
+        if (categoryCards.length === 0) {
+          return (
+            <p className="text-xs text-muted-foreground">
+              Hiện chưa có danh mục nào yêu cầu chứng chỉ chuyên môn bắt buộc.
+            </p>
+          );
+        }
+        return (
+          <div className="grid gap-4 lg:grid-cols-3">
+            {categoryCards.map((cat) => {
+              const current = items.find((it) => it.category === cat.code);
+              const status = current?.status;
+              const draft = drafts[cat.code] ?? current?.evidenceRefs ?? "";
+              const isUploading = Boolean(uploadingByCategory[cat.code]);
+              const isSaving =
+                (upsertMutation.isPending && upsertMutation.variables?.category === cat.code) ||
+                (removeMutation.isPending && removeMutation.variables?.category === cat.code);
 
-            return (
-              <div
-                key={cat.code}
-                className="flex flex-col justify-between gap-3 rounded-lg border border-border bg-surface-secondary/40 p-4"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-xs font-semibold text-foreground">
-                      {cat.label}
-                    </p>
-                    <Badge
-                      variant={
-                        status === "VERIFIED"
-                          ? "success"
-                          : status === "REJECTED" || status === "REVOKED"
-                            ? "destructive"
-                            : "outline"
-                      }
-                      className="shrink-0 text-[11px]"
-                    >
-                      {status ? STATUS_LABELS[status] : "Chưa nộp"}
-                    </Badge>
-                  </div>
-
-                  {current?.reason ? (
-                    <p className="text-xs text-destructive">
-                      Ghi chú: {current.reason}
-                    </p>
-                  ) : null}
-
-                  <FileUploader
-                    value={draft}
-                    showFileList={false}
-                    onChange={(next) => {
-                      setDrafts((prev) => ({ ...prev, [cat.code]: next }));
-                      if (next.trim()) {
-                        persistQualification(cat.code, next);
-                      }
-                    }}
-                    purpose="PRIVATE_DOCUMENT"
-                    organizationId={organizationId}
-                    scope="org"
-                    documentType={cat.code}
-                    inputLabel={`Chọn chứng chỉ ${cat.label}`}
-                    buttonLabel="Tải chứng chỉ"
-                    onUploadingChange={(uploading) =>
-                      setUploadingByCategory((prev) => ({
-                        ...prev,
-                        [cat.code]: uploading,
-                      }))
-                    }
-                    disabled={isSaving}
-                  />
-
-                  <div className="pt-1">
-                    <EvidenceDocumentsList
-                      organizationId={organizationId}
-                      value={draft}
-                      emptyText="Chưa có tệp chứng chỉ nào."
-                      onRemove={(objectKey) =>
-                        handleRemoveFile(cat.code, objectKey, draft)
-                      }
-                      removingKey={removingKey}
-                      disabled={isSaving || isUploading}
-                    />
-                  </div>
-                </div>
-
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={!draft.trim() || isSaving || isUploading}
-                  onClick={() => persistQualification(cat.code, draft)}
+              return (
+                <div
+                  key={cat.code}
+                  className="flex flex-col justify-between gap-3 rounded-lg border border-border bg-surface-secondary/40 p-4"
                 >
-                  {isSaving
-                    ? "Đang gửi..."
-                    : isUploading
-                      ? "Đang tải tệp..."
-                      : "Gửi duyệt chứng chỉ"}
-                </Button>
-              </div>
-            );
-          })}
-        </div>
-      )}
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-foreground">
+                          {cat.label}
+                        </p>
+                        {cat.inactive ? (
+                          <p className="text-[11px] text-warning">
+                            Danh mục đã tạm ngưng — chỉ lưu giữ lịch sử
+                          </p>
+                        ) : null}
+                      </div>
+                      <Badge
+                        variant={
+                          status === "VERIFIED"
+                            ? "success"
+                            : status === "REJECTED" || status === "REVOKED"
+                              ? "destructive"
+                              : "outline"
+                        }
+                        className="shrink-0 text-[11px]"
+                      >
+                        {status ? STATUS_LABELS[status] : "Chưa nộp"}
+                      </Badge>
+                    </div>
+
+                    {current?.reason ? (
+                      <p className="text-xs text-destructive">
+                        Ghi chú: {current.reason}
+                      </p>
+                    ) : null}
+
+                    {!cat.inactive ? (
+                      <FileUploader
+                        value={draft}
+                        showFileList={false}
+                        onChange={(next) => {
+                          setDrafts((prev) => ({ ...prev, [cat.code]: next }));
+                          if (next.trim()) {
+                            persistQualification(cat.code, next);
+                          }
+                        }}
+                        purpose="PRIVATE_DOCUMENT"
+                        organizationId={organizationId}
+                        scope="org"
+                        documentType={cat.code}
+                        inputLabel={`Chọn chứng chỉ ${cat.label}`}
+                        buttonLabel="Tải chứng chỉ"
+                        onUploadingChange={(uploading) =>
+                          setUploadingByCategory((prev) => ({
+                            ...prev,
+                            [cat.code]: uploading,
+                          }))
+                        }
+                        disabled={isSaving}
+                      />
+                    ) : null}
+
+                    <div className="pt-1">
+                      <EvidenceDocumentsList
+                        organizationId={organizationId}
+                        value={draft}
+                        emptyText="Chưa có tệp chứng chỉ nào."
+                        onRemove={
+                          cat.inactive
+                            ? undefined
+                            : (objectKey) =>
+                                handleRemoveFile(cat.code, objectKey, draft)
+                        }
+                        removingKey={removingKey}
+                        disabled={isSaving || isUploading}
+                      />
+                    </div>
+                  </div>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={cat.inactive || !draft.trim() || isSaving || isUploading}
+                    onClick={() => persistQualification(cat.code, draft)}
+                  >
+                    {isSaving
+                      ? "Đang gửi..."
+                      : isUploading
+                        ? "Đang tải tệp..."
+                        : "Gửi duyệt chứng chỉ"}
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
     </Card>
   );
 }

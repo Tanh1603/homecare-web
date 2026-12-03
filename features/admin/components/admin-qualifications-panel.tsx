@@ -4,18 +4,14 @@ import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { adminHttpApi } from "@/features/admin/api/admin.http";
+import { useAdminCategoryLookup } from "@/features/admin/components/admin-category-lookup";
+import { formatServiceCategory } from "@/features/admin/lib/admin-labels";
 import { Badge } from "@/shared/ui/badge";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { Button } from "@/shared/ui/button";
 import { EvidenceDocumentsList } from "@/shared/ui/evidence-documents-list";
 import { Input } from "@/shared/ui/input";
 import type { CategoryQualificationItem } from "@/features/org-ops/api/org-ops.http";
-
-const CATEGORY_LABELS: Record<string, string> = {
-  AC_REPAIR_INSTALL: "Sửa chữa & Lắp đặt máy lạnh",
-  ELECTRICAL_REPAIR: "Sửa chữa điện dân dụng",
-  WATER_HEATER_GAS: "Máy nước nóng & Thiết bị gas",
-};
 
 const STATUS_LABELS: Record<CategoryQualificationItem["status"], string> = {
   UNVERIFIED: "Chờ duyệt",
@@ -31,6 +27,7 @@ export function AdminQualificationsPanel({
 }) {
   const queryClient = useQueryClient();
   const [reasons, setReasons] = React.useState<Record<string, string>>({});
+  const categoryLookup = useAdminCategoryLookup();
 
   const queryKey = ["admin", "provider-qualifications", organizationId] as const;
 
@@ -55,7 +52,7 @@ export function AdminQualificationsPanel({
         prev.map((it) => (it.category === vars.category ? updated : it))
       );
       toast.success(
-        `Đã cập nhật chứng chỉ ${CATEGORY_LABELS[vars.category] ?? vars.category}.`
+        `Đã cập nhật chứng chỉ ${formatServiceCategory(vars.category, categoryLookup)}.`
       );
     },
     onError: (err) => {
@@ -122,7 +119,7 @@ export function AdminQualificationsPanel({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-sm font-medium text-foreground">
-                      {CATEGORY_LABELS[item.category] ?? item.category}
+                      {formatServiceCategory(item.category, categoryLookup)}
                     </span>
                     <Badge
                       variant={
