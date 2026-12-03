@@ -124,7 +124,7 @@ export const organizationsHttpAdapter = {
     }
   ): Promise<OrganizationEvidenceRef> {
     return uploadMediaFile({
-      purpose: "ORG_LEGAL_EVIDENCE",
+      purpose: "PRIVATE_DOCUMENT",
       file,
       documentType,
       scope: "personal",
