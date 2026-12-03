@@ -3,6 +3,7 @@ import { gatewayHeaders, requestGateway } from "./http-client";
 
 export type MediaPurpose =
   | "PRIVATE_DOCUMENT"
+  | "PRIVATE_EVIDENCE"
   | "PRIVATE_IMAGE"
   | "PUBLIC_IMAGE"
   | "PUBLIC_AVATAR";
