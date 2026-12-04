@@ -66,6 +66,10 @@ function TechnicianFormDrawerInner({
   );
   const [experienceYears, setExperienceYears] = React.useState(initialExp);
   const [status, setStatus] = React.useState<"ACTIVE" | "INACTIVE">(initialStatus);
+  const [techCredPending, setTechCredPending] = React.useState({
+    hasUnsavedDrafts: false,
+    isUploading: false,
+  });
 
   const categoriesQuery = useActiveServiceCategories();
   const categoryLookup = React.useMemo(
@@ -88,7 +92,11 @@ function TechnicianFormDrawerInner({
     experienceYears,
     status,
   });
-  const isDirty = open && currentSnapshot !== initialSnapshot;
+  const isDirty =
+    open &&
+    (currentSnapshot !== initialSnapshot ||
+      techCredPending.hasUnsavedDrafts ||
+      techCredPending.isUploading);
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -110,8 +118,14 @@ function TechnicianFormDrawerInner({
       });
     },
     onSuccess: (saved) => {
-      toast.success(editTarget ? "Đã cập nhật hồ sơ kỹ thuật viên." : "Đã thêm kỹ thuật viên mới.");
       onSaved(saved);
+      if (techCredPending.hasUnsavedDrafts) {
+        toast.info(
+          'Đã lưu hồ sơ kỹ thuật viên. Vui lòng nhấn "Gửi duyệt chứng chỉ" hoặc "Cập nhật & gửi duyệt lại" để hoàn tất tải tài liệu.'
+        );
+        return;
+      }
+      toast.success(editTarget ? "Đã cập nhật hồ sơ kỹ thuật viên." : "Đã thêm kỹ thuật viên mới.");
       onClose();
     },
     onError: (err) => {
@@ -149,7 +163,7 @@ function TechnicianFormDrawerInner({
       isDirty={isDirty}
       saving={saveMutation.isPending}
       submitLabel={editTarget ? "Lưu cập nhật" : "Tạo kỹ thuật viên"}
-      submitDisabled={!editTarget && !provisioned}
+      submitDisabled={(!editTarget && !provisioned) || techCredPending.isUploading}
       formId="tech-step2-form"
       size="lg"
     >
@@ -258,6 +272,7 @@ function TechnicianFormDrawerInner({
             organizationId={organizationId}
             technicianId={editTarget.id}
             embedded
+            onPendingStateChange={setTechCredPending}
           />
         </div>
       ) : null}

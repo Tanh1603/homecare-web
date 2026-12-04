@@ -15,6 +15,7 @@ import {
   type CredentialItem,
   type CredentialStatus,
 } from "@/shared/api/service-categories";
+import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { CredentialHistoryList } from "@/shared/ui/credential-history-list";
@@ -183,6 +184,24 @@ export function AdminQualificationsPanel({
             <div className="space-y-3" role="status" aria-busy="true">
               <Skeleton className="h-20 w-full rounded-lg" />
             </div>
+          ) : techCredentialsQuery.isError ? (
+            <Alert variant="destructive">
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  {techCredentialsQuery.error instanceof Error
+                    ? techCredentialsQuery.error.message
+                    : "Không thể tải danh sách chứng chỉ kỹ thuật viên."}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void techCredentialsQuery.refetch()}
+                >
+                  Thử lại
+                </Button>
+              </AlertDescription>
+            </Alert>
           ) : techGroups.length === 0 ? (
             <p className="text-xs text-muted-foreground">
               Tổ chức chưa có kỹ thuật viên nào được đăng ký.
