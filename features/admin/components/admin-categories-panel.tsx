@@ -20,6 +20,7 @@ import {
 import { toast } from "sonner";
 import { adminHttpApi } from "../api/admin.http";
 import { AdminCategoryDrawer } from "./admin-category-drawer";
+import { GatewayApiError } from "@/shared/api/api-envelope";
 import {
   ACTIVE_SERVICE_CATEGORIES_QUERY_KEY,
   RISK_LEVEL_LABELS,
@@ -73,8 +74,8 @@ export function AdminCategoriesPanel() {
   });
 
   const statusMutation = useMutation({
-    mutationFn: (vars: { id: string; active: boolean }) =>
-      adminHttpApi.updateServiceCategoryStatus(vars.id, vars.active),
+    mutationFn: (vars: { id: string; active: boolean; version?: number }) =>
+      adminHttpApi.updateServiceCategoryStatus(vars.id, vars.active, vars.version),
     onSuccess: (updated) => {
       void queryClient.invalidateQueries({ queryKey: ["admin", "service-categories"] });
       void queryClient.invalidateQueries({ queryKey: ACTIVE_SERVICE_CATEGORIES_QUERY_KEY });
@@ -85,6 +86,16 @@ export function AdminCategoriesPanel() {
       );
     },
     onError: (err) => {
+      if (
+        err instanceof GatewayApiError &&
+        (err.status === 409 || err.errorCode === "CONFLICT")
+      ) {
+        toast.error(
+          "Danh mục vừa được quản trị viên khác cập nhật. Đang tải lại danh sách mới nhất."
+        );
+        void queryClient.invalidateQueries({ queryKey: ["admin", "service-categories"] });
+        return;
+      }
       toast.error(
         err instanceof Error ? err.message : "Không thể cập nhật trạng thái danh mục."
       );
@@ -162,16 +173,16 @@ export function AdminCategoriesPanel() {
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge
                 variant={risk === "HIGH" ? "destructive" : risk === "MEDIUM" ? "warning" : "secondary"}
-                className="text-[11px]"
+                className="text-xs"
               >
                 {RISK_LEVEL_LABELS[risk]}
               </Badge>
               {reqCount > 0 ? (
-                <Badge variant="outline" className="text-[11px]">
+                <Badge variant="outline" className="text-xs">
                   {reqCount} hồ sơ
                 </Badge>
               ) : item.requiresQualification ? (
-                <Badge variant="outline" className="text-[11px]">
+                <Badge variant="outline" className="text-xs">
                   Bắt buộc xác minh
                 </Badge>
               ) : (
@@ -244,7 +255,11 @@ export function AdminCategoriesPanel() {
                         label: item.active ? "Tạm ngưng danh mục" : "Kích hoạt danh mục",
                         icon: Power,
                         onSelect: () =>
-                          statusMutation.mutate({ id: item.id, active: !item.active }),
+                          statusMutation.mutate({
+                            id: item.id,
+                            active: !item.active,
+                            version: item.version,
+                          }),
                       },
                     ],
                   },

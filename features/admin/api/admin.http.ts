@@ -45,6 +45,7 @@ export interface SaveServiceCategoryPayload {
   minWorkmanshipDays: number;
   maxWorkmanshipDays: number;
   defaultWorkmanshipDays: number;
+  version?: number;
 }
 
 export interface UserStatusResult {
@@ -203,13 +204,17 @@ export const adminHttpApi = {
 
   async updateServiceCategoryStatus(
     id: string,
-    active: boolean
+    active: boolean,
+    version?: number
   ): Promise<AdminServiceCategoryItem> {
     return requestGateway<AdminServiceCategoryItem>({
       url: `/admin/service-categories/${encodeURIComponent(id)}/status`,
       method: "PATCH",
       headers: gatewayHeaders({ personal: true }),
-      data: { active },
+      data: {
+        active,
+        ...(typeof version === "number" ? { version } : {}),
+      },
     });
   },
 };

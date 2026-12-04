@@ -223,9 +223,9 @@ export function OrgQualificationsPanel({
     const remaining = currentRefs.filter((item) => item.objectKey !== objectKey);
     const nextSerialized = serializeUploadedMediaRefs(remaining);
     const cred = card.existing;
-    // Preserve audited credentials (VERIFIED/REJECTED/REVOKED): stage file edits in local draft until resubmit.
+    // Rely strictly on backend-authoritative deletable flag so resubmitted PENDING records with prior review history stay protected.
     const canDeleteDraft = Boolean(
-      cred && cred.status === "PENDING" && !cred.verifiedAt && remaining.length === 0
+      cred && cred.deletable === true && remaining.length === 0
     );
     if (canDeleteDraft) {
       setRemovingKey(objectKey);
@@ -242,7 +242,7 @@ export function OrgQualificationsPanel({
     }));
     if (remaining.length === 0 && cred) {
       toast.info(
-        "Đã gỡ tệp khỏi bản nháp. Vui lòng tải tệp mới và nhấn Cập nhật & gửi duyệt lại."
+        "Hồ sơ đã có lịch sử xét duyệt nên không thể xóa hoàn toàn. Vui lòng tải tệp mới và nhấn Cập nhật & gửi duyệt lại."
       );
     }
   }
@@ -350,7 +350,7 @@ export function OrgQualificationsPanel({
                       <p className="text-sm font-semibold text-foreground">
                         {card.credentialTypeName}
                       </p>
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                         <code className="rounded bg-muted px-1.5 py-0.5 font-mono">
                           {card.credentialTypeCode}
                         </code>
@@ -364,7 +364,7 @@ export function OrgQualificationsPanel({
                     </div>
                     <Badge
                       variant={statusMeta.badgeVariant}
-                      className="shrink-0 text-[11px]"
+                      className="shrink-0 text-xs"
                     >
                       {statusMeta.label}
                     </Badge>
@@ -376,7 +376,7 @@ export function OrgQualificationsPanel({
                         <Badge
                           key={cat.code}
                           variant="secondary"
-                          className="text-[11px] font-normal"
+                          className="text-xs font-normal"
                         >
                           {cat.name}
                         </Badge>

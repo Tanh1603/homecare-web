@@ -64,6 +64,7 @@ export interface CredentialItem {
   documents: CredentialDocumentSummary[];
   createdAt: string;
   updatedAt: string;
+  deletable?: boolean;
 }
 
 export interface RequirementEligibilityItem {
@@ -132,6 +133,7 @@ export interface ServiceCategoryItem {
 }
 
 export interface AdminServiceCategoryItem extends ServiceCategoryItem {
+  version?: number;
   offeringCount: number;
   qualificationCount: number;
   referenced: boolean;

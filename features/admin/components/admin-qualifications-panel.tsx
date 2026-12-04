@@ -162,7 +162,7 @@ export function AdminQualificationsPanel({
                         {item.credentialTypeName}
                       </p>
                       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">
+                        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
                           {item.credentialTypeCode}
                         </code>
                         {item.requiredByCategoryCodes.length > 0 ? (

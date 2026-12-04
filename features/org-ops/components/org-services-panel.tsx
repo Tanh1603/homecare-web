@@ -589,7 +589,7 @@ export function OrgServicesPanel({
               <span>{getServiceCategoryLabel(s.category, categoryLookup)}</span>
               {catMeta?.requiresQualification ? (
                 <>
-                  <Badge variant="outline" className="text-[11px] font-normal">
+                  <Badge variant="outline" className="text-xs font-normal">
                     Cần chứng chỉ
                   </Badge>
                   {eligibilityQuery.data ? (
@@ -598,7 +598,7 @@ export function OrgServicesPanel({
                         eligibilityByCategory.get(s.category.trim().toUpperCase())
                       );
                       return (
-                        <Badge variant={info.variant} className="text-[11px] font-normal">
+                        <Badge variant={info.variant} className="text-xs font-normal">
                           {info.label}
                         </Badge>
                       );
