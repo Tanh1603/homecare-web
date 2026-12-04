@@ -1,6 +1,5 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { OrgPublicProfilePanel } from "../components/org-public-profile-panel";
 
@@ -28,6 +27,10 @@ function renderPanel() {
 }
 
 describe("OrgPublicProfilePanel", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   beforeEach(() => {
     requestGatewayMock.mockReset();
     requestGatewayMock.mockImplementation(async (cfg: { url: string; method: string }) => {
@@ -63,20 +66,19 @@ describe("OrgPublicProfilePanel", () => {
   });
 
   it("loads public profile, toggles customer preview without leaking private phone, and saves updates", async () => {
-    const user = userEvent.setup();
     renderPanel();
 
     await waitFor(() => {
       expect(screen.getByText(/Mức độ hoàn thiện hồ sơ công khai: 40%/i)).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole("button", { name: /Xem trước hồ sơ khách hàng/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Xem trước hồ sơ khách hàng/i }));
     expect(screen.getByText("Điện Lạnh Minh Tâm")).toBeInTheDocument();
     expect(screen.getByText(/Đạt chuẩn: Sửa điều hòa/)).toBeInTheDocument();
 
     const phoneInput = screen.getByLabelText(/Số điện thoại công khai/i);
-    await user.type(phoneInput, "02838221100");
-    await user.click(screen.getByRole("button", { name: /Lưu hồ sơ công khai/i }));
+    fireEvent.change(phoneInput, { target: { value: "02838221100" } });
+    fireEvent.click(screen.getByRole("button", { name: /Lưu hồ sơ công khai/i }));
 
     await waitFor(() => {
       expect(requestGatewayMock).toHaveBeenCalledWith(

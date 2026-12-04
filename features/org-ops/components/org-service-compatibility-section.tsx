@@ -44,11 +44,8 @@ export function OrgServiceCompatibilitySection({
   onChangeMode,
   onChangeSpec,
 }: OrgServiceCompatibilitySectionProps) {
-  const [brandsText, setBrandsText] = React.useState(spec.supportedBrands.join(", "));
-
-  React.useEffect(() => {
-    setBrandsText(spec.supportedBrands.join(", "));
-  }, [spec.supportedBrands]);
+  const [brandsDraft, setBrandsDraft] = React.useState<string | null>(null);
+  const displayBrands = brandsDraft ?? spec.supportedBrands.join(", ");
 
   const linkableFields = React.useMemo(
     () => categoryFields.filter((f) => f.active && Boolean(LINKABLE_SPEC_MAP[f.code])),
@@ -71,6 +68,7 @@ export function OrgServiceCompatibilitySection({
           .filter(Boolean)
       )
     );
+    setBrandsDraft(null);
     onChangeSpec({ ...spec, supportedBrands: brands });
   }
 
@@ -148,8 +146,8 @@ export function OrgServiceCompatibilitySection({
                 <Input
                   id="svc-compat-brands"
                   placeholder="VD: Daikin, Panasonic, LG"
-                  value={brandsText}
-                  onChange={(e) => setBrandsText(e.target.value)}
+                  value={displayBrands}
+                  onChange={(e) => setBrandsDraft(e.target.value)}
                   onBlur={(e) => handleBrandsBlur(e.target.value)}
                 />
               </FormField>
