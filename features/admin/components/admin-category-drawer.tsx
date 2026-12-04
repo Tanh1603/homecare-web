@@ -355,12 +355,6 @@ function AdminCategoryDrawerInner({
         });
       }
 
-      if (values.active && hasRequiredTechScope) {
-        throw new Error(
-          "Chưa thể kích hoạt danh mục có hồ sơ bắt buộc dành cho Kỹ thuật viên ở MVP-03.1. Vui lòng chọn Tạm ngưng hoặc chuyển sang Doanh nghiệp."
-        );
-      }
-
       const parsedThumb = parseUploadedMediaRefs(thumbnailRefs)[0];
       const hadOriginalThumb = Boolean(
         loadedTarget?.thumbnailMediaId || loadedTarget?.thumbnailUrl
@@ -454,9 +448,7 @@ function AdminCategoryDrawerInner({
       }
       isDirty={isDirty}
       saving={saveMutation.isPending}
-      submitDisabled={
-        uploadingThumb || reloadingLatest || (Boolean(activeValue) && hasRequiredTechScope)
-      }
+      submitDisabled={uploadingThumb || reloadingLatest}
       submitLabel={loadedTarget ? "Lưu thay đổi" : "Tạo danh mục"}
       formId="admin-category-form"
       size="lg"

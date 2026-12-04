@@ -1140,6 +1140,80 @@ export const orgOpsHttpApi = {
     });
   },
 
+  async listOrgTechnicianCredentials(
+    organizationId: string,
+    technicianId: string
+  ): Promise<CredentialItem[]> {
+    return requestGateway<CredentialItem[]>({
+      url: `/providers/current/technicians/${encodeURIComponent(technicianId)}/credentials`,
+      method: "GET",
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+
+  async listOrgTechnicianEligibility(
+    organizationId: string,
+    technicianId: string,
+    category?: string
+  ): Promise<CategoryEligibilityItem[]> {
+    const query = category?.trim()
+      ? `?category=${encodeURIComponent(category.trim())}`
+      : "";
+    return requestGateway<CategoryEligibilityItem[]>({
+      url: `/providers/current/technicians/${encodeURIComponent(technicianId)}/eligibility${query}`,
+      method: "GET",
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+
+  async submitOrgTechnicianCredential(
+    organizationId: string,
+    technicianId: string,
+    credentialTypeId: string,
+    payload: {
+      expiresAt?: string | null;
+      certificateNumber?: string | null;
+      issuedBy?: string | null;
+      evidenceRefs: string;
+    }
+  ): Promise<CredentialItem> {
+    return requestGateway<CredentialItem>({
+      url: `/providers/current/technicians/${encodeURIComponent(technicianId)}/credentials/${encodeURIComponent(credentialTypeId)}`,
+      method: "POST",
+      headers: gatewayHeaders({ organizationId }),
+      data: {
+        expiresAt: payload.expiresAt || null,
+        certificateNumber: payload.certificateNumber?.trim() || null,
+        issuedBy: payload.issuedBy?.trim() || null,
+        evidenceRefs: payload.evidenceRefs.trim(),
+      },
+    });
+  },
+
+  async deleteOrgTechnicianCredential(
+    organizationId: string,
+    technicianId: string,
+    credentialId: string
+  ): Promise<void> {
+    await requestGateway<null>({
+      url: `/providers/current/technicians/${encodeURIComponent(technicianId)}/credentials/${encodeURIComponent(credentialId)}`,
+      method: "DELETE",
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+
+  async listOrgTechnicianCredentialHistory(
+    organizationId: string,
+    technicianId: string,
+    credentialId: string
+  ): Promise<import("@/shared/api/service-categories").CredentialHistoryItem[]> {
+    return requestGateway<import("@/shared/api/service-categories").CredentialHistoryItem[]>({
+      url: `/providers/current/technicians/${encodeURIComponent(technicianId)}/credentials/${encodeURIComponent(credentialId)}/history`,
+      method: "GET",
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+
   async deleteOrganizationEvidence(
     organizationId: string,
     objectKey: string

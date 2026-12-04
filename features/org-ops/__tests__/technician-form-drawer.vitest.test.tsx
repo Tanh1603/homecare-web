@@ -5,10 +5,39 @@ import { TechnicianFormDrawer } from "../components/technician-form-drawer";
 import type { OrgTechnicianItem } from "../api/org-ops.adapter";
 
 const updateTechnicianMock = vi.fn();
+const listTechCredentialsMock = vi.fn().mockResolvedValue([]);
+const listTechEligibilityMock = vi.fn().mockResolvedValue([
+  {
+    categoryId: "cat-1",
+    categoryCode: "AC_REPAIR_INSTALL",
+    categoryName: "Sửa chữa & Lắp đặt máy lạnh",
+    riskLevel: "HIGH",
+    active: true,
+    requiresQualification: true,
+    eligible: false,
+    requirements: [
+      {
+        requirementId: "req-tech-1",
+        credentialTypeId: "ctype-tech-1",
+        credentialTypeCode: "TECH_HVAC_CERT",
+        credentialTypeName: "Chứng chỉ thợ điện lạnh",
+        targetScope: "TECHNICIAN",
+        required: true,
+        requiresExpiry: true,
+        effectiveStatus: "NOT_SUBMITTED",
+        satisfied: false,
+        statusReason: "Chưa nộp chứng chỉ KTV",
+        documents: [],
+      },
+    ],
+  },
+]);
 
 vi.mock("../api/org-ops.http", () => ({
   orgOpsHttpApi: {
     updateTechnician: (...args: unknown[]) => updateTechnicianMock(...args),
+    listOrgTechnicianCredentials: (...args: unknown[]) => listTechCredentialsMock(...args),
+    listOrgTechnicianEligibility: (...args: unknown[]) => listTechEligibilityMock(...args),
   },
 }));
 
@@ -99,6 +128,10 @@ describe("TechnicianFormDrawer", () => {
       expect(await screen.findByText("Bảo trì điện mặt trời")).toBeInTheDocument();
     });
     fireEvent.click(screen.getByText("Bảo trì điện mặt trời"));
+
+    // Embedded technician qualifications panel renders required technician credentials
+    expect(await screen.findByText("Chứng chỉ hành nghề Kỹ thuật viên")).toBeInTheDocument();
+    expect(await screen.findByText("Chứng chỉ thợ điện lạnh")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Lưu cập nhật/i }));
     await waitFor(() => {

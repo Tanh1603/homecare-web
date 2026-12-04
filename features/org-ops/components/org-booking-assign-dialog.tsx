@@ -66,6 +66,7 @@ export function assignmentUnavailableLabel(reason?: string | null): string | nul
   const labels: Readonly<Record<string, string>> = {
     TECHNICIAN_OFFLINE: "Đang ngoại tuyến",
     SPECIALTY_MISMATCH: "Chưa đúng chuyên môn",
+    TECHNICIAN_QUALIFICATION_REQUIRED: "Thiếu chứng chỉ KTV bắt buộc",
     TECHNICIAN_SCHEDULE_CONFLICT: "Trùng lịch hẹn khác",
     NO_AVAILABLE_SCHEDULE: "Không có ca làm việc phù hợp",
     PROVIDER_NOT_ACTIVE: "Tổ chức chưa hoạt động",

@@ -970,7 +970,7 @@ export function OrgServicesPanel({
                       key={req.requirementId}
                       className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/60 bg-card px-2.5 py-1.5"
                     >
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {req.effectiveStatus === "VERIFIED" ? (
                           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
                         ) : req.effectiveStatus === "PENDING" ? (
@@ -981,9 +981,12 @@ export function OrgServicesPanel({
                         <span className="font-medium text-foreground">
                           {req.credentialTypeName}
                         </span>
+                        <Badge variant="outline" className="text-xs font-normal">
+                          {req.targetScope === "TECHNICIAN" ? "Kỹ thuật viên" : "Doanh nghiệp"}
+                        </Badge>
                       </div>
                       <span className="text-muted-foreground">
-                        {CREDENTIAL_STATUS_META[req.effectiveStatus].label}
+                        {req.statusReason || CREDENTIAL_STATUS_META[req.effectiveStatus].label}
                       </span>
                     </li>
                   ))}
@@ -1002,6 +1005,17 @@ export function OrgServicesPanel({
                   >
                     Cài đặt tổ chức → Chứng chỉ chuyên môn
                   </Link>
+                  {selectedEligibility?.requirements.some((r) => r.targetScope === "TECHNICIAN" && !r.satisfied) ? (
+                    <>
+                      {" "}hoặc{" "}
+                      <Link
+                        href="/org/workforce"
+                        className="font-medium underline underline-offset-2 hover:text-primary"
+                      >
+                        Quản lý đội ngũ kỹ thuật viên
+                      </Link>
+                    </>
+                  ) : null}
                   .
                 </p>
               ) : null}

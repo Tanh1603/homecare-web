@@ -16,6 +16,7 @@ import {
 } from "@/features/organizations/components/account-provisioning-step";
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@/shared/ui/combobox";
 import { FormDrawer, FormField, FormSection } from "@/shared/ui/form-drawer";
+import { OrgQualificationsPanel } from "./org-qualifications-panel";
 import { Input } from "@/shared/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
 
@@ -251,6 +252,15 @@ function TechnicianFormDrawerInner({
           </FormSection>
         </form>
       )}
+      {editTarget ? (
+        <div className="mt-4 border-t border-border pt-4">
+          <OrgQualificationsPanel
+            organizationId={organizationId}
+            technicianId={editTarget.id}
+            embedded
+          />
+        </div>
+      ) : null}
     </FormDrawer>
   );
 }

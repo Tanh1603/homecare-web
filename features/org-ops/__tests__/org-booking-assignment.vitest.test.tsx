@@ -43,6 +43,7 @@ describe("organization booking assignment", () => {
     expect(assignmentUnavailableLabel("")).toBeNull();
     expect(assignmentUnavailableLabel("TECHNICIAN_SCHEDULE_CONFLICT")).toBe("Trùng lịch hẹn khác");
     expect(assignmentUnavailableLabel("SPECIALTY_MISMATCH")).toBe("Chưa đúng chuyên môn");
+    expect(assignmentUnavailableLabel("TECHNICIAN_QUALIFICATION_REQUIRED")).toBe("Thiếu chứng chỉ KTV bắt buộc");
     expect(assignmentUnavailableLabel("NO_AVAILABLE_SCHEDULE")).toBe("Không có ca làm việc phù hợp");
   });
 });

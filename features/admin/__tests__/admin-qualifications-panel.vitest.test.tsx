@@ -8,6 +8,7 @@ import type { CredentialItem } from "@/shared/api/service-categories";
 vi.mock("@/features/admin/api/admin.http", () => ({
   adminHttpApi: {
     adminListProviderCredentials: vi.fn(),
+    adminListProviderTechnicianCredentials: vi.fn(),
     adminListProviderEligibility: vi.fn(),
     adminVerifyCredential: vi.fn(),
     adminListCredentialHistory: vi.fn(),
@@ -78,6 +79,26 @@ describe("AdminQualificationsPanel", () => {
       pendingCred,
       expiredEmptyCred,
     ]);
+    vi.mocked(adminHttpApi.adminListProviderTechnicianCredentials).mockResolvedValue([
+      {
+        technicianId: "tech-1",
+        fullName: "KTV Nguyễn Văn Minh",
+        profileId: "tech-sub-1",
+        status: "ACTIVE",
+        specialties: ["ELECTRICAL_REPAIR"],
+        credentials: [
+          {
+            ...pendingCred,
+            id: "tech-cred-1",
+            ownerType: "TECHNICIAN",
+            ownerId: "tech-1",
+            credentialTypeId: "ctype-tech-1",
+            credentialTypeCode: "TECH_ELECTRIC_CARD",
+            credentialTypeName: "Thẻ thợ điện",
+          },
+        ],
+      },
+    ]);
     vi.mocked(adminHttpApi.adminListProviderEligibility).mockResolvedValue([
       {
         categoryId: "cat-1",
@@ -131,5 +152,17 @@ describe("AdminQualificationsPanel", () => {
     fireEvent.click(historyToggles[0]);
     expect(await screen.findByText("Chứng chỉ đã hết hạn hiệu lực.")).toBeInTheDocument();
     expect(screen.getByText(/Tệp \(1\): elec\.pdf/)).toBeInTheDocument();
+
+    // Verify grouped technician credentials section & approve technician credential
+    expect(await screen.findByText("KTV Nguyễn Văn Minh")).toBeInTheDocument();
+    expect(screen.getByText("Thẻ thợ điện")).toBeInTheDocument();
+    const updatedApproveButtons = screen.getAllByRole("button", { name: "Duyệt" });
+    fireEvent.click(updatedApproveButtons[2]);
+    await waitFor(() => {
+      expect(adminHttpApi.adminVerifyCredential).toHaveBeenCalledWith("tech-cred-1", {
+        decision: "VERIFIED",
+        reason: undefined,
+      });
+    });
   });
 });

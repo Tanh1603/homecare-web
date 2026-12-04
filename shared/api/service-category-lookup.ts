@@ -98,6 +98,15 @@ export interface CategoryEligibilityItem {
   requirements: RequirementEligibilityItem[];
 }
 
+export interface AdminTechnicianCredentialsGroup {
+  technicianId: string;
+  fullName: string;
+  profileId: string;
+  status: string;
+  specialties: string[];
+  credentials: CredentialItem[];
+}
+
 export interface CredentialHistoryItem {
   id: string;
   credentialId: string;

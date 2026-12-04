@@ -20,6 +20,7 @@ export {
   serializeCredentialDocuments,
   toDateInputValue,
   type AdminServiceCategoryItem,
+  type AdminTechnicianCredentialsGroup,
   type CategoryRequirementItem,
   type CategoryRiskLevel,
   type CategoryEligibilityItem,
