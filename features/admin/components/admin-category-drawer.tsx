@@ -16,6 +16,7 @@ import {
   AdminCategoryRequirementsSection,
   type RequirementDraft,
 } from "./admin-category-requirements-section";
+import { AdminCategoryFieldsSection } from "./admin-category-fields-section";
 import {
   cancelMediaUpload,
   parseUploadedMediaRefs,
@@ -645,6 +646,8 @@ function AdminCategoryDrawerInner({
           hasRequiredTechScope={hasRequiredTechScope}
           onBusyChange={setCreatingType}
         />
+
+        <AdminCategoryFieldsSection key={editTarget?.id ?? "new"} categoryId={editTarget?.id ?? null} />
 
         <FormSection
           title="Khung bảo hành tay nghề"

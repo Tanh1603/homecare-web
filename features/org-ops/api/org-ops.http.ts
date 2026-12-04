@@ -16,6 +16,7 @@ import type {
   CredentialItem,
 } from "@/shared/api/service-category-lookup";
 import type {
+  OfferingPublishReadiness,
   OrgBookingItem,
   OrgOrderItem,
   OrgProductItem,
@@ -557,6 +558,12 @@ export const orgOpsHttpApi = {
       name: string;
       category: string;
       description?: string;
+      shortDescription?: string;
+      includedWork?: string;
+      excludedWork?: string;
+      preparationNotes?: string;
+      thumbnailMediaId?: string;
+      galleryMediaIds?: string[];
       basePrice: number;
       priceType?: OrgServiceItem["priceType"];
       inspectionFee?: number | null;
@@ -564,6 +571,10 @@ export const orgOpsHttpApi = {
       workmanshipDurationDays?: number;
       estimatedDurationMinutes: number;
       active: boolean;
+      publicationStatus?: OrgServiceItem["publicationStatus"];
+      attributes?: Record<string, unknown>;
+      compatibilityMode?: OrgServiceItem["compatibilityMode"];
+      deviceCompatibility?: OrgServiceItem["deviceCompatibility"];
     }
   ): Promise<OrgServiceItem> {
     return requestGateway<OrgServiceItem>({
@@ -581,6 +592,13 @@ export const orgOpsHttpApi = {
       name?: string;
       category?: string;
       description?: string;
+      shortDescription?: string;
+      includedWork?: string;
+      excludedWork?: string;
+      preparationNotes?: string;
+      thumbnailMediaId?: string | null;
+      clearThumbnail?: boolean;
+      galleryMediaIds?: string[];
       basePrice?: number;
       priceType?: OrgServiceItem["priceType"];
       inspectionFee?: number | null;
@@ -588,6 +606,10 @@ export const orgOpsHttpApi = {
       workmanshipDurationDays?: number;
       estimatedDurationMinutes?: number;
       active?: boolean;
+      publicationStatus?: OrgServiceItem["publicationStatus"];
+      attributes?: Record<string, unknown>;
+      compatibilityMode?: OrgServiceItem["compatibilityMode"];
+      deviceCompatibility?: OrgServiceItem["deviceCompatibility"];
     }
   ): Promise<OrgServiceItem> {
     return requestGateway<OrgServiceItem>({
@@ -595,6 +617,39 @@ export const orgOpsHttpApi = {
       method: "PATCH",
       headers: gatewayHeaders({ organizationId }),
       data: input,
+    });
+  },
+
+  async publishService(
+    organizationId: string,
+    serviceId: string
+  ): Promise<OrgServiceItem> {
+    return requestGateway<OrgServiceItem>({
+      url: `/services/${encodeURIComponent(serviceId)}/publish`,
+      method: "POST",
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+
+  async deactivateService(
+    organizationId: string,
+    serviceId: string
+  ): Promise<OrgServiceItem> {
+    return requestGateway<OrgServiceItem>({
+      url: `/services/${encodeURIComponent(serviceId)}/deactivate`,
+      method: "POST",
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+
+  async getServicePublishReadiness(
+    organizationId: string,
+    serviceId: string
+  ): Promise<OfferingPublishReadiness> {
+    return requestGateway<OfferingPublishReadiness>({
+      url: `/services/${encodeURIComponent(serviceId)}/publish-readiness`,
+      method: "GET",
+      headers: gatewayHeaders({ organizationId }),
     });
   },
 

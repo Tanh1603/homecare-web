@@ -6,6 +6,7 @@ import {
 import { gatewayFetch } from "@/shared/api/gateway-client";
 import {
   buildCategoryLookup,
+  type OfferingAttributeDetail,
   type ServiceCategoryItem,
 } from "@/shared/api/service-category-lookup";
 import { buildOperationCases, collectOperationPages, paginateOperationCases, type OperationCaseFilters } from "../lib/operation-cases";
@@ -94,6 +95,44 @@ export interface OrgServiceCoverageArea {
   active?: boolean;
 }
 
+export type OfferingPublicationStatus = "DRAFT" | "PUBLISHED" | "INACTIVE";
+
+export type OfferingCompatibilityMode =
+  | "NOT_APPLICABLE"
+  | "ALL_OF_SUPPORTED_TYPES"
+  | "RESTRICTED";
+
+export interface OfferingDeviceAttributeRule {
+  specKey: string;
+  linkedFieldCode?: string | null;
+  minLinkedFieldCode?: string | null;
+  maxLinkedFieldCode?: string | null;
+  comparator?: string | null;
+  minValue?: number | null;
+  maxValue?: number | null;
+  allowedValues?: string[] | null;
+  requiredBoolean?: boolean | null;
+}
+
+export interface OfferingDeviceCompatibilitySpec {
+  supportedDeviceTypes: string[];
+  supportedBrands: string[];
+  attributeRules: OfferingDeviceAttributeRule[];
+}
+
+export interface OfferingMediaItem {
+  mediaId: string;
+  url?: string | null;
+  displayOrder: number;
+}
+
+export interface OfferingPublishReadiness {
+  offeringId: string;
+  publicationStatus: OfferingPublicationStatus;
+  readyToPublish: boolean;
+  blockingReasons: string[];
+}
+
 export interface OrgServiceItem {
   id: string;
   providerId: string;
@@ -101,6 +140,18 @@ export interface OrgServiceItem {
   name: string;
   category: string;
   description?: string;
+  shortDescription?: string | null;
+  includedWork?: string | null;
+  excludedWork?: string | null;
+  preparationNotes?: string | null;
+  thumbnailMediaId?: string | null;
+  thumbnailUrl?: string | null;
+  galleryMedia?: OfferingMediaItem[];
+  publicationStatus?: OfferingPublicationStatus;
+  attributes?: Record<string, unknown>;
+  attributeDetails?: OfferingAttributeDetail[];
+  compatibilityMode?: OfferingCompatibilityMode;
+  deviceCompatibility?: OfferingDeviceCompatibilitySpec;
   basePrice: number;
   priceType?: "FIXED" | "QUOTE_REQUIRED";
   inspectionFee?: number | null;

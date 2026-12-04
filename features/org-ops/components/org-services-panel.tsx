@@ -10,16 +10,28 @@ import { Award, CheckCircle2, Clock, Pencil, Plus, ShieldAlert, Trash2, X } from
 import { toast } from "sonner";
 import { z } from "zod";
 import type {
+  OfferingCompatibilityMode,
+  OfferingDeviceCompatibilitySpec,
   OrgServiceCoverageArea,
   OrgServiceItem,
 } from "../api/org-ops.adapter";
 import { orgOpsHttpApi } from "../api/org-ops.http";
+import { OrgServiceCompatibilitySection } from "./org-service-compatibility-section";
+import {
+  buildAttributesPayload,
+  OrgServiceDynamicFields,
+} from "./org-service-dynamic-fields";
 import { OrgQualificationsPanel } from "./org-qualifications-panel";
 import { gatewayHeaders, requestGateway } from "@/shared/api/http-client";
+import {
+  parseUploadedMediaRefs,
+  serializeUploadedMediaRefs,
+} from "@/shared/api/media-upload";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { DataTable, type DataTableColumn } from "@/shared/ui/data-table";
+import { FileUploader } from "@/shared/ui/file-uploader";
 import {
   FormDrawer,
   FormField,
@@ -39,6 +51,7 @@ import {
   resolveCategoryMeta,
   resolveServiceCategoryName,
   useActiveServiceCategories,
+  useCategoryFields,
   type CategoryEligibilityItem,
   type ServiceCategoryItem,
 } from "@/shared/api/service-categories";
@@ -95,6 +108,10 @@ function createServiceFormSchema(
         return Number.isFinite(n) && n >= 15;
       }, "Thời lượng tối thiểu 15 phút"),
       description: z.string(),
+      shortDescription: z.string().max(300, "Mô tả ngắn tối đa 300 ký tự"),
+      includedWork: z.string().max(4000, "Phạm vi bao gồm tối đa 4000 ký tự"),
+      excludedWork: z.string().max(4000, "Phạm vi không bao gồm tối đa 4000 ký tự"),
+      preparationNotes: z.string().max(2000, "Lưu ý chuẩn bị tối đa 2000 ký tự"),
       active: z.boolean(),
     })
     .superRefine((data, ctx) => {
@@ -170,6 +187,10 @@ type ServiceFormValues = {
   coverageAreas: CoverageDraftItem[];
   duration: string;
   description: string;
+  shortDescription: string;
+  includedWork: string;
+  excludedWork: string;
+  preparationNotes: string;
   active: boolean;
 };
 type CoverageDraftItem = z.infer<typeof coverageAreaDraftSchema>;
@@ -192,8 +213,50 @@ const DEFAULT_SERVICE_FORM: ServiceFormValues = {
   coverageAreas: [],
   duration: "60",
   description: "",
+  shortDescription: "",
+  includedWork: "",
+  excludedWork: "",
+  preparationNotes: "",
   active: false,
 };
+
+function toServicePublicationLabel(s: OrgServiceItem): {
+  status: string;
+  label?: string;
+} {
+  if (s.publicationStatus === "DRAFT" && !s.active) {
+    return { status: "DRAFT", label: "Bản nháp" };
+  }
+  return { status: s.active ? "ACTIVE" : "INACTIVE" };
+}
+
+function serializeOfferingThumbnail(s: OrgServiceItem | null): string {
+  if (!s || (!s.thumbnailMediaId && !s.thumbnailUrl)) return "";
+  return serializeUploadedMediaRefs([
+    {
+      mediaId: s.thumbnailMediaId ?? undefined,
+      documentType: "PUBLIC_IMAGE",
+      fileName: s.name,
+      objectKey: s.thumbnailUrl ?? s.id,
+      bucket: "public-catalog",
+      publicUrl: s.thumbnailUrl ?? undefined,
+    },
+  ]);
+}
+
+function serializeOfferingGallery(s: OrgServiceItem | null): string {
+  if (!s?.galleryMedia?.length) return "";
+  return serializeUploadedMediaRefs(
+    s.galleryMedia.map((g, idx) => ({
+      mediaId: g.mediaId,
+      documentType: "PUBLIC_IMAGE",
+      fileName: `gallery-${idx + 1}`,
+      objectKey: g.url ?? g.mediaId,
+      bucket: "public-catalog",
+      publicUrl: g.url ?? undefined,
+    }))
+  );
+}
 
 export function OrgServicesPanel({
   organizationId,
@@ -233,6 +296,18 @@ export function OrgServicesPanel({
   >("PROVINCE");
   const [coverageProvinceDraft, setCoverageProvinceDraft] = React.useState("");
   const [coverageWardDraft, setCoverageWardDraft] = React.useState("");
+  const [thumbnailValue, setThumbnailValue] = React.useState("");
+  const [galleryValue, setGalleryValue] = React.useState("");
+  const [mediaUploading, setMediaUploading] = React.useState(false);
+  const [attributesState, setAttributesState] = React.useState<Record<string, unknown>>({});
+  const [compatibilityMode, setCompatibilityMode] =
+    React.useState<OfferingCompatibilityMode>("NOT_APPLICABLE");
+  const [compatibilitySpec, setCompatibilitySpec] =
+    React.useState<OfferingDeviceCompatibilitySpec>({
+      supportedDeviceTypes: [],
+      supportedBrands: [],
+      attributeRules: [],
+    });
 
   const categoriesQuery = useActiveServiceCategories();
   const activeCategories = React.useMemo(
@@ -275,6 +350,11 @@ export function OrgServicesPanel({
     name: "coverageAreas",
   });
   const currentCategory = watchedValues.category ?? DEFAULT_SERVICE_FORM.category;
+  const categoryFieldsQuery = useCategoryFields(drawerOpen ? currentCategory : null);
+  const categoryFields = React.useMemo(
+    () => categoryFieldsQuery.data ?? [],
+    [categoryFieldsQuery.data]
+  );
   const currentCoverageAreas =
     watchedCoverageAreas ?? DEFAULT_SERVICE_FORM.coverageAreas;
   const currentActive = watchedValues.active ?? false;
@@ -339,16 +419,41 @@ export function OrgServicesPanel({
           active: true,
         })
       );
+      const attributesPayload = buildAttributesPayload(categoryFields, attributesState);
+      const thumbRef = parseUploadedMediaRefs(thumbnailValue)[0];
+      const galleryIds = parseUploadedMediaRefs(galleryValue)
+        .map((r) => r.mediaId)
+        .filter((id): id is string => Boolean(id));
       const basePayload = {
         name: values.name.trim(),
         category: values.category.trim(),
         description: values.description.trim() || undefined,
+        ...(values.shortDescription.trim()
+          ? { shortDescription: values.shortDescription.trim() }
+          : {}),
+        ...(values.includedWork.trim()
+          ? { includedWork: values.includedWork.trim() }
+          : {}),
+        ...(values.excludedWork.trim()
+          ? { excludedWork: values.excludedWork.trim() }
+          : {}),
+        ...(values.preparationNotes.trim()
+          ? { preparationNotes: values.preparationNotes.trim() }
+          : {}),
+        ...(thumbRef?.mediaId ? { thumbnailMediaId: thumbRef.mediaId } : {}),
+        ...(target && target.thumbnailMediaId && !thumbRef?.mediaId
+          ? { clearThumbnail: true }
+          : {}),
+        ...(galleryValue ? { galleryMediaIds: galleryIds } : target?.galleryMedia?.length ? { galleryMediaIds: [] } : {}),
         basePrice: Number(values.basePrice),
         priceType: values.priceType,
         inspectionFee: fee,
         inspectionFeePolicy: values.inspectionFeePolicy,
         workmanshipDurationDays: Number(values.workmanshipDurationDays),
         estimatedDurationMinutes: Math.max(15, Number(values.duration) || 60),
+        attributes: attributesPayload,
+        compatibilityMode,
+        deviceCompatibility: compatibilitySpec,
       };
       if (fee > 500000) {
         toast.warning(
@@ -466,6 +571,13 @@ export function OrgServicesPanel({
       });
     }
     form.clearErrors(["category", "workmanshipDurationDays"]);
+    setAttributesState({});
+    setCompatibilityMode("NOT_APPLICABLE");
+    setCompatibilitySpec({
+      supportedDeviceTypes: [],
+      supportedBrands: [],
+      attributeRules: [],
+    });
   }
 
   function handleAddCoverageArea() {
@@ -519,6 +631,15 @@ export function OrgServicesPanel({
     setCoverageLevelDraft("PROVINCE");
     setCoverageProvinceDraft("");
     setCoverageWardDraft("");
+    setThumbnailValue("");
+    setGalleryValue("");
+    setAttributesState({});
+    setCompatibilityMode("NOT_APPLICABLE");
+    setCompatibilitySpec({
+      supportedDeviceTypes: [],
+      supportedBrands: [],
+      attributeRules: [],
+    });
     setDrawerOpen(true);
   }, [activeCategories, form]);
 
@@ -543,6 +664,10 @@ export function OrgServicesPanel({
         coverageAreas: mappedAreas,
         duration: String(s.estimatedDurationMinutes),
         description: s.description ?? "",
+        shortDescription: s.shortDescription ?? "",
+        includedWork: s.includedWork ?? "",
+        excludedWork: s.excludedWork ?? "",
+        preparationNotes: s.preparationNotes ?? "",
         active: s.active,
       };
       setEditTarget(s);
@@ -551,6 +676,17 @@ export function OrgServicesPanel({
       setCoverageLevelDraft("PROVINCE");
       setCoverageProvinceDraft("");
       setCoverageWardDraft("");
+      setThumbnailValue(serializeOfferingThumbnail(s));
+      setGalleryValue(serializeOfferingGallery(s));
+      setAttributesState(s.attributes ? { ...s.attributes } : {});
+      setCompatibilityMode(s.compatibilityMode ?? "NOT_APPLICABLE");
+      setCompatibilitySpec(
+        s.deviceCompatibility ?? {
+          supportedDeviceTypes: [],
+          supportedBrands: [],
+          attributeRules: [],
+        }
+      );
       setDrawerOpen(true);
     },
     [form]
@@ -649,9 +785,14 @@ export function OrgServicesPanel({
       {
         accessorKey: "active",
         header: "Trạng thái",
-        cell: ({ row }) => (
-          <StatusBadge status={row.original.active ? "ACTIVE" : "INACTIVE"} />
-        ),
+        cell: ({ row }) => {
+          const badge = toServicePublicationLabel(row.original);
+          return badge.label ? (
+            <Badge variant="secondary">{badge.label}</Badge>
+          ) : (
+            <StatusBadge status={badge.status} />
+          );
+        },
       },
       {
         id: "actions",
@@ -838,8 +979,9 @@ export function OrgServicesPanel({
         onClose={() => setDrawerOpen(false)}
         title={editTarget ? "Cập nhật dịch vụ" : "Thêm dịch vụ mới"}
         description="Thiết lập thông tin danh mục, thời lượng và đơn giá niêm yết của dịch vụ."
-        isDirty={form.formState.isDirty}
+        isDirty={form.formState.isDirty || thumbnailValue !== serializeOfferingThumbnail(editTarget) || galleryValue !== serializeOfferingGallery(editTarget)}
         saving={saveMutation.isPending}
+        submitDisabled={mediaUploading}
         submitLabel={editTarget ? "Lưu cập nhật" : "Tạo dịch vụ"}
         onSubmit={form.handleSubmit((values) => {
           if (
@@ -1027,6 +1169,19 @@ export function OrgServicesPanel({
             </div>
           ) : null}
           <FormField
+            label="Mô tả ngắn"
+            htmlFor="svc-short-desc"
+            hint="Tối đa 300 ký tự, hiển thị ở thẻ dịch vụ."
+            error={errors.shortDescription?.message}
+          >
+            <Input
+              id="svc-short-desc"
+              maxLength={300}
+              placeholder="VD: Vệ sinh dàn lạnh, dàn nóng & kiểm tra áp suất gas"
+              {...form.register("shortDescription")}
+            />
+          </FormField>
+          <FormField
             label="Mô tả quy trình"
             htmlFor="svc-desc"
             hint="Các hạng mục công việc bao gồm trong gói dịch vụ."
@@ -1036,6 +1191,88 @@ export function OrgServicesPanel({
               rows={3}
               placeholder="Mô tả chi tiết phạm vi kiểm tra, vệ sinh, vật tư đi kèm..."
               {...form.register("description")}
+            />
+          </FormField>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField
+              label="Hạng mục bao gồm"
+              htmlFor="svc-included"
+              error={errors.includedWork?.message}
+            >
+              <Textarea
+                id="svc-included"
+                rows={2}
+                placeholder="VD: Kiểm tra block, xịt rửa lưới lọc, đo dòng điện..."
+                {...form.register("includedWork")}
+              />
+            </FormField>
+            <FormField
+              label="Hạng mục không bao gồm"
+              htmlFor="svc-excluded"
+              error={errors.excludedWork?.message}
+            >
+              <Textarea
+                id="svc-excluded"
+                rows={2}
+                placeholder="VD: Không bao gồm nạp gas bổ sung hoặc thay tụ đề..."
+                {...form.register("excludedWork")}
+              />
+            </FormField>
+          </div>
+          <FormField
+            label="Lưu ý khách hàng cần chuẩn bị"
+            htmlFor="svc-prep"
+            error={errors.preparationNotes?.message}
+          >
+            <Input
+              id="svc-prep"
+              maxLength={2000}
+              placeholder="VD: Dọn trống khu vực dưới điều hòa, chuẩn bị nguồn điện"
+              {...form.register("preparationNotes")}
+            />
+          </FormField>
+        </FormSection>
+
+        <FormSection
+          title="Hình ảnh dịch vụ"
+          description="Ảnh đại diện và bộ sưu tập tối đa 6 ảnh công khai (JPG, PNG, WEBP)."
+        >
+          <FormField label="Ảnh đại diện gói dịch vụ" htmlFor="svc-thumbnail-upload">
+            <FileUploader
+              value={thumbnailValue}
+              onChange={setThumbnailValue}
+              purpose="PUBLIC_IMAGE"
+              scope="organization"
+              organizationId={organizationId}
+              documentType="PUBLIC_IMAGE"
+              multiple={false}
+              maxFiles={1}
+              maxSizeMb={5}
+              accept="image/jpeg,image/png,image/webp"
+              allowedMimeTypes={["image/jpeg", "image/png", "image/webp"]}
+              formatLabel="JPG, PNG, WEBP · Tối đa 5MB"
+              buttonLabel="Tải ảnh đại diện"
+              disabled={saveMutation.isPending}
+              onUploadingChange={setMediaUploading}
+            />
+          </FormField>
+          <FormField label="Thư viện ảnh dịch vụ (tối đa 6 ảnh)" htmlFor="svc-gallery-upload">
+            <FileUploader
+              value={galleryValue}
+              onChange={setGalleryValue}
+              purpose="PUBLIC_IMAGE"
+              scope="organization"
+              organizationId={organizationId}
+              documentType="PUBLIC_IMAGE"
+              multiple
+              maxFiles={6}
+              maxSizeMb={5}
+              accept="image/jpeg,image/png,image/webp"
+              allowedMimeTypes={["image/jpeg", "image/png", "image/webp"]}
+              formatLabel="JPG, PNG, WEBP · Tối đa 6 ảnh, 5MB/ảnh"
+              buttonLabel="Thêm ảnh thư viện"
+              disabled={saveMutation.isPending}
+              onUploadingChange={setMediaUploading}
             />
           </FormField>
         </FormSection>
@@ -1149,6 +1386,19 @@ export function OrgServicesPanel({
             </FormField>
           </div>
         </FormSection>
+        <OrgServiceDynamicFields
+          fields={categoryFields}
+          loading={categoryFieldsQuery.isPending}
+          values={attributesState}
+          onChange={setAttributesState}
+        />
+        <OrgServiceCompatibilitySection
+          mode={compatibilityMode}
+          spec={compatibilitySpec}
+          categoryFields={categoryFields}
+          onChangeMode={setCompatibilityMode}
+          onChangeSpec={setCompatibilitySpec}
+        />
         <FormSection
           title="Khu vực phục vụ"
           description="Thêm ít nhất một khu vực để kích hoạt dịch vụ."

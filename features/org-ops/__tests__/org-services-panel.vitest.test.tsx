@@ -104,6 +104,9 @@ vi.mock("@/shared/api/http-client", () => ({
       case "/locations/26734":
         return { officialCode: "26734", name: "Phường Sài Gòn" };
       default:
+        if (url.startsWith("/service-categories/") && url.endsWith("/fields")) {
+          return [];
+        }
         throw new Error(`Unexpected location endpoint ${url}`);
     }
   }),
