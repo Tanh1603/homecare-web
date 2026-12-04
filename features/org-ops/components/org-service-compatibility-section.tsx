@@ -161,7 +161,10 @@ export function OrgServiceCompatibilitySection({
                     {linkableFields.map((field) => {
                       const mapping = LINKABLE_SPEC_MAP[field.code];
                       const checked = spec.attributeRules.some(
-                        (r) => r.linkedFieldCode === field.code
+                        (r) =>
+                          r.linkedFieldCode === field.code ||
+                          r.minLinkedFieldCode === field.code ||
+                          r.maxLinkedFieldCode === field.code
                       );
                       return (
                         <label
