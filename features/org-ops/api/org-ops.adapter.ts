@@ -97,6 +97,27 @@ export interface OrgServiceCoverageArea {
 
 export type OfferingPublicationStatus = "DRAFT" | "PUBLISHED" | "INACTIVE";
 
+export type OfferingCompatibilityMode =
+  | "NOT_APPLICABLE"
+  | "ALL_OF_SUPPORTED_TYPES"
+  | "RESTRICTED";
+
+export interface OfferingDeviceAttributeRule {
+  specKey: string;
+  linkedFieldCode?: string | null;
+  comparator?: string | null;
+  minValue?: number | null;
+  maxValue?: number | null;
+  allowedValues?: string[] | null;
+  requiredBoolean?: boolean | null;
+}
+
+export interface OfferingDeviceCompatibilitySpec {
+  supportedDeviceTypes: string[];
+  supportedBrands: string[];
+  attributeRules: OfferingDeviceAttributeRule[];
+}
+
 export interface OfferingMediaItem {
   mediaId: string;
   url?: string | null;
@@ -127,6 +148,8 @@ export interface OrgServiceItem {
   publicationStatus?: OfferingPublicationStatus;
   attributes?: Record<string, unknown>;
   attributeDetails?: OfferingAttributeDetail[];
+  compatibilityMode?: OfferingCompatibilityMode;
+  deviceCompatibility?: OfferingDeviceCompatibilitySpec;
   basePrice: number;
   priceType?: "FIXED" | "QUOTE_REQUIRED";
   inspectionFee?: number | null;

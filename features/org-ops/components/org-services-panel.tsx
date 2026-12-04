@@ -10,10 +10,13 @@ import { Award, CheckCircle2, Clock, Pencil, Plus, ShieldAlert, Trash2, X } from
 import { toast } from "sonner";
 import { z } from "zod";
 import type {
+  OfferingCompatibilityMode,
+  OfferingDeviceCompatibilitySpec,
   OrgServiceCoverageArea,
   OrgServiceItem,
 } from "../api/org-ops.adapter";
 import { orgOpsHttpApi } from "../api/org-ops.http";
+import { OrgServiceCompatibilitySection } from "./org-service-compatibility-section";
 import {
   buildAttributesPayload,
   OrgServiceDynamicFields,
@@ -297,6 +300,14 @@ export function OrgServicesPanel({
   const [galleryValue, setGalleryValue] = React.useState("");
   const [mediaUploading, setMediaUploading] = React.useState(false);
   const [attributesState, setAttributesState] = React.useState<Record<string, unknown>>({});
+  const [compatibilityMode, setCompatibilityMode] =
+    React.useState<OfferingCompatibilityMode>("NOT_APPLICABLE");
+  const [compatibilitySpec, setCompatibilitySpec] =
+    React.useState<OfferingDeviceCompatibilitySpec>({
+      supportedDeviceTypes: [],
+      supportedBrands: [],
+      attributeRules: [],
+    });
 
   const categoriesQuery = useActiveServiceCategories();
   const activeCategories = React.useMemo(
@@ -441,6 +452,8 @@ export function OrgServicesPanel({
         workmanshipDurationDays: Number(values.workmanshipDurationDays),
         estimatedDurationMinutes: Math.max(15, Number(values.duration) || 60),
         attributes: attributesPayload,
+        compatibilityMode,
+        deviceCompatibility: compatibilitySpec,
       };
       if (fee > 500000) {
         toast.warning(
@@ -559,6 +572,12 @@ export function OrgServicesPanel({
     }
     form.clearErrors(["category", "workmanshipDurationDays"]);
     setAttributesState({});
+    setCompatibilityMode("NOT_APPLICABLE");
+    setCompatibilitySpec({
+      supportedDeviceTypes: [],
+      supportedBrands: [],
+      attributeRules: [],
+    });
   }
 
   function handleAddCoverageArea() {
@@ -615,6 +634,12 @@ export function OrgServicesPanel({
     setThumbnailValue("");
     setGalleryValue("");
     setAttributesState({});
+    setCompatibilityMode("NOT_APPLICABLE");
+    setCompatibilitySpec({
+      supportedDeviceTypes: [],
+      supportedBrands: [],
+      attributeRules: [],
+    });
     setDrawerOpen(true);
   }, [activeCategories, form]);
 
@@ -654,6 +679,14 @@ export function OrgServicesPanel({
       setThumbnailValue(serializeOfferingThumbnail(s));
       setGalleryValue(serializeOfferingGallery(s));
       setAttributesState(s.attributes ? { ...s.attributes } : {});
+      setCompatibilityMode(s.compatibilityMode ?? "NOT_APPLICABLE");
+      setCompatibilitySpec(
+        s.deviceCompatibility ?? {
+          supportedDeviceTypes: [],
+          supportedBrands: [],
+          attributeRules: [],
+        }
+      );
       setDrawerOpen(true);
     },
     [form]
@@ -1358,6 +1391,13 @@ export function OrgServicesPanel({
           loading={categoryFieldsQuery.isPending}
           values={attributesState}
           onChange={setAttributesState}
+        />
+        <OrgServiceCompatibilitySection
+          mode={compatibilityMode}
+          spec={compatibilitySpec}
+          categoryFields={categoryFields}
+          onChangeMode={setCompatibilityMode}
+          onChangeSpec={setCompatibilitySpec}
         />
         <FormSection
           title="Khu vực phục vụ"
