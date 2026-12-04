@@ -572,6 +572,7 @@ export const orgOpsHttpApi = {
       estimatedDurationMinutes: number;
       active: boolean;
       publicationStatus?: OrgServiceItem["publicationStatus"];
+      attributes?: Record<string, unknown>;
     }
   ): Promise<OrgServiceItem> {
     return requestGateway<OrgServiceItem>({
@@ -604,6 +605,7 @@ export const orgOpsHttpApi = {
       estimatedDurationMinutes?: number;
       active?: boolean;
       publicationStatus?: OrgServiceItem["publicationStatus"];
+      attributes?: Record<string, unknown>;
     }
   ): Promise<OrgServiceItem> {
     return requestGateway<OrgServiceItem>({

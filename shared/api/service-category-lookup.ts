@@ -150,6 +150,46 @@ export interface AdminServiceCategoryItem extends ServiceCategoryItem {
   updatedAt: string;
 }
 
+export type ServiceCategoryFieldType =
+  | "TEXT"
+  | "NUMBER"
+  | "BOOLEAN"
+  | "SELECT"
+  | "MULTI_SELECT";
+
+export interface ServiceCategoryFieldOption {
+  value: string;
+  label: string;
+}
+
+export interface ServiceCategoryFieldItem {
+  id: string;
+  categoryId: string;
+  code: string;
+  label: string;
+  helpText?: string | null;
+  fieldType: ServiceCategoryFieldType;
+  required: boolean;
+  filterable: boolean;
+  active: boolean;
+  displayOrder: number;
+  unit?: string | null;
+  minValue?: number | null;
+  maxValue?: number | null;
+  maxLength?: number | null;
+  options: ServiceCategoryFieldOption[];
+  version?: number;
+}
+
+export interface OfferingAttributeDetail {
+  code: string;
+  label: string;
+  fieldType: ServiceCategoryFieldType;
+  value: unknown;
+  displayValue: string;
+  unit?: string | null;
+}
+
 export const CATEGORY_ICON_OPTIONS = [
   { value: "wind", label: "Máy lạnh / Thông gió (wind)" },
   { value: "wrench", label: "Sửa chữa kỹ thuật (wrench)" },

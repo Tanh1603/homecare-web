@@ -6,6 +6,7 @@ import {
 import { gatewayFetch } from "@/shared/api/gateway-client";
 import {
   buildCategoryLookup,
+  type OfferingAttributeDetail,
   type ServiceCategoryItem,
 } from "@/shared/api/service-category-lookup";
 import { buildOperationCases, collectOperationPages, paginateOperationCases, type OperationCaseFilters } from "../lib/operation-cases";
@@ -124,6 +125,8 @@ export interface OrgServiceItem {
   thumbnailUrl?: string | null;
   galleryMedia?: OfferingMediaItem[];
   publicationStatus?: OfferingPublicationStatus;
+  attributes?: Record<string, unknown>;
+  attributeDetails?: OfferingAttributeDetail[];
   basePrice: number;
   priceType?: "FIXED" | "QUOTE_REQUIRED";
   inspectionFee?: number | null;
