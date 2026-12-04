@@ -14,6 +14,10 @@ import type {
   OrgServiceItem,
 } from "../api/org-ops.adapter";
 import { orgOpsHttpApi } from "../api/org-ops.http";
+import {
+  buildAttributesPayload,
+  OrgServiceDynamicFields,
+} from "./org-service-dynamic-fields";
 import { OrgQualificationsPanel } from "./org-qualifications-panel";
 import { gatewayHeaders, requestGateway } from "@/shared/api/http-client";
 import {
@@ -44,6 +48,7 @@ import {
   resolveCategoryMeta,
   resolveServiceCategoryName,
   useActiveServiceCategories,
+  useCategoryFields,
   type CategoryEligibilityItem,
   type ServiceCategoryItem,
 } from "@/shared/api/service-categories";
@@ -291,6 +296,7 @@ export function OrgServicesPanel({
   const [thumbnailValue, setThumbnailValue] = React.useState("");
   const [galleryValue, setGalleryValue] = React.useState("");
   const [mediaUploading, setMediaUploading] = React.useState(false);
+  const [attributesState, setAttributesState] = React.useState<Record<string, unknown>>({});
 
   const categoriesQuery = useActiveServiceCategories();
   const activeCategories = React.useMemo(
@@ -333,6 +339,11 @@ export function OrgServicesPanel({
     name: "coverageAreas",
   });
   const currentCategory = watchedValues.category ?? DEFAULT_SERVICE_FORM.category;
+  const categoryFieldsQuery = useCategoryFields(drawerOpen ? currentCategory : null);
+  const categoryFields = React.useMemo(
+    () => categoryFieldsQuery.data ?? [],
+    [categoryFieldsQuery.data]
+  );
   const currentCoverageAreas =
     watchedCoverageAreas ?? DEFAULT_SERVICE_FORM.coverageAreas;
   const currentActive = watchedValues.active ?? false;
@@ -397,6 +408,7 @@ export function OrgServicesPanel({
           active: true,
         })
       );
+      const attributesPayload = buildAttributesPayload(categoryFields, attributesState);
       const thumbRef = parseUploadedMediaRefs(thumbnailValue)[0];
       const galleryIds = parseUploadedMediaRefs(galleryValue)
         .map((r) => r.mediaId)
@@ -428,6 +440,7 @@ export function OrgServicesPanel({
         inspectionFeePolicy: values.inspectionFeePolicy,
         workmanshipDurationDays: Number(values.workmanshipDurationDays),
         estimatedDurationMinutes: Math.max(15, Number(values.duration) || 60),
+        attributes: attributesPayload,
       };
       if (fee > 500000) {
         toast.warning(
@@ -545,6 +558,7 @@ export function OrgServicesPanel({
       });
     }
     form.clearErrors(["category", "workmanshipDurationDays"]);
+    setAttributesState({});
   }
 
   function handleAddCoverageArea() {
@@ -600,6 +614,7 @@ export function OrgServicesPanel({
     setCoverageWardDraft("");
     setThumbnailValue("");
     setGalleryValue("");
+    setAttributesState({});
     setDrawerOpen(true);
   }, [activeCategories, form]);
 
@@ -638,6 +653,7 @@ export function OrgServicesPanel({
       setCoverageWardDraft("");
       setThumbnailValue(serializeOfferingThumbnail(s));
       setGalleryValue(serializeOfferingGallery(s));
+      setAttributesState(s.attributes ? { ...s.attributes } : {});
       setDrawerOpen(true);
     },
     [form]
@@ -1337,6 +1353,12 @@ export function OrgServicesPanel({
             </FormField>
           </div>
         </FormSection>
+        <OrgServiceDynamicFields
+          fields={categoryFields}
+          loading={categoryFieldsQuery.isPending}
+          values={attributesState}
+          onChange={setAttributesState}
+        />
         <FormSection
           title="Khu vực phục vụ"
           description="Thêm ít nhất một khu vực để kích hoạt dịch vụ."

@@ -10,7 +10,27 @@ import type {
   CredentialStatus,
   CredentialTargetScope,
   CredentialTypeItem,
+  ServiceCategoryFieldItem,
+  ServiceCategoryFieldOption,
+  ServiceCategoryFieldType,
 } from "@/shared/api/service-category-lookup";
+
+export interface SaveCategoryFieldPayload {
+  code?: string;
+  label: string;
+  helpText?: string | null;
+  fieldType?: ServiceCategoryFieldType;
+  required: boolean;
+  filterable: boolean;
+  active?: boolean;
+  displayOrder?: number;
+  unit?: string | null;
+  minValue?: number | null;
+  maxValue?: number | null;
+  maxLength?: number | null;
+  options?: ServiceCategoryFieldOption[];
+  version?: number;
+}
 import type { AdminUserItem } from "./admin.adapter";
 
 export interface CategoryRequirementPayload {
@@ -226,6 +246,66 @@ export const adminHttpApi = {
         active,
         ...(typeof version === "number" ? { version } : {}),
       },
+    });
+  },
+
+  async listCategoryFields(categoryId: string): Promise<ServiceCategoryFieldItem[]> {
+    const res = await requestGateway<ServiceCategoryFieldItem[]>({
+      url: `/admin/service-categories/${encodeURIComponent(categoryId)}/fields`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    });
+    return Array.isArray(res) ? res : [];
+  },
+
+  async createCategoryField(
+    categoryId: string,
+    payload: SaveCategoryFieldPayload & { code: string; fieldType: ServiceCategoryFieldType }
+  ): Promise<ServiceCategoryFieldItem> {
+    return requestGateway<ServiceCategoryFieldItem>({
+      url: `/admin/service-categories/${encodeURIComponent(categoryId)}/fields`,
+      method: "POST",
+      headers: gatewayHeaders({ personal: true }),
+      data: payload,
+    });
+  },
+
+  async updateCategoryField(
+    categoryId: string,
+    fieldId: string,
+    payload: Omit<SaveCategoryFieldPayload, "code" | "fieldType">
+  ): Promise<ServiceCategoryFieldItem> {
+    return requestGateway<ServiceCategoryFieldItem>({
+      url: `/admin/service-categories/${encodeURIComponent(categoryId)}/fields/${encodeURIComponent(fieldId)}`,
+      method: "PATCH",
+      headers: gatewayHeaders({ personal: true }),
+      data: payload,
+    });
+  },
+
+  async updateCategoryFieldStatus(
+    categoryId: string,
+    fieldId: string,
+    active: boolean,
+    version?: number
+  ): Promise<ServiceCategoryFieldItem> {
+    return requestGateway<ServiceCategoryFieldItem>({
+      url: `/admin/service-categories/${encodeURIComponent(categoryId)}/fields/${encodeURIComponent(fieldId)}/status`,
+      method: "PATCH",
+      headers: gatewayHeaders({ personal: true }),
+      data: { active, ...(typeof version === "number" ? { version } : {}) },
+    });
+  },
+
+  async reorderCategoryFields(
+    categoryId: string,
+    fieldIds: string[]
+  ): Promise<ServiceCategoryFieldItem[]> {
+    return requestGateway<ServiceCategoryFieldItem[]>({
+      url: `/admin/service-categories/${encodeURIComponent(categoryId)}/fields/reorder`,
+      method: "PUT",
+      headers: gatewayHeaders({ personal: true }),
+      data: { fieldIds },
     });
   },
 };
