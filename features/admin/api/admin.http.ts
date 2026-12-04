@@ -2,6 +2,7 @@ import { gatewayHeaders, requestGateway } from "@/shared/api/http-client";
 import type { PageResponse } from "@/shared/api/api-envelope";
 import type {
   AdminServiceCategoryItem,
+  AdminTechnicianCredentialsGroup,
   CategoryEligibilityItem,
   CategoryRiskLevel,
   CredentialHistoryItem,
@@ -83,6 +84,16 @@ export const adminHttpApi = {
   ): Promise<CredentialItem[]> {
     return requestGateway<CredentialItem[]>({
       url: `/admin/providers/${encodeURIComponent(organizationId)}/credentials`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    });
+  },
+
+  async adminListProviderTechnicianCredentials(
+    organizationId: string
+  ): Promise<AdminTechnicianCredentialsGroup[]> {
+    return requestGateway<AdminTechnicianCredentialsGroup[]>({
+      url: `/admin/providers/${encodeURIComponent(organizationId)}/technician-credentials`,
       method: "GET",
       headers: gatewayHeaders({ personal: true }),
     });

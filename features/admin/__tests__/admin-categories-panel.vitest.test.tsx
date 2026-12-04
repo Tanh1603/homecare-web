@@ -265,7 +265,7 @@ describe("AdminCategoriesPanel", () => {
       code: "SOLAR_PANEL_CARE",
       name: "Lắp đặt & bảo trì điện mặt trời",
       riskLevel: "MEDIUM",
-      active: false,
+      active: true,
       requiresQualification: true,
     });
 
@@ -299,22 +299,19 @@ describe("AdminCategoriesPanel", () => {
       );
     });
 
-    // Switch requirement scope to TECHNICIAN while active=true -> publish guard warns & disables submit
+    // MVP-03.03: switching requirement scope to TECHNICIAN keeps active=true publishable and explains two-tier rule
     fireEvent.change(screen.getByLabelText("Phạm vi áp dụng yêu cầu 1"), {
       target: { value: "TECHNICIAN" },
     });
-    expect(screen.getByText(/MVP-03\.3/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Tạo danh mục/i })).toBeDisabled();
+    expect(
+      screen.getByText(/Chứng chỉ bắt buộc dành cho.*Kỹ thuật viên/i)
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Tạo danh mục/i })).toBeEnabled();
 
     // Preview policy
     fireEvent.click(screen.getByRole("button", { name: /Xem chính sách cấu hình/i }));
     expect(screen.getByText(/Tóm tắt chính sách danh mục/i)).toBeInTheDocument();
 
-    // Switch category initial status to INACTIVE -> saving draft succeeds
-    fireEvent.change(screen.getByLabelText(/Trạng thái ban đầu/i), {
-      target: { value: "INACTIVE" },
-    });
-    expect(screen.getByRole("button", { name: /Tạo danh mục/i })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: /Tạo danh mục/i }));
 
     await waitFor(() => {
@@ -322,7 +319,7 @@ describe("AdminCategoriesPanel", () => {
         expect.objectContaining({
           code: "SOLAR_PANEL_CARE",
           riskLevel: "MEDIUM",
-          active: false,
+          active: true,
           requirements: [
             expect.objectContaining({
               credentialTypeId: "ctype-new",

@@ -45,26 +45,41 @@ function toExpiryIso(dateStr?: string): string | null {
 
 export function OrgQualificationsPanel({
   organizationId,
+  technicianId,
+  embedded = false,
 }: {
   organizationId: string;
+  technicianId?: string;
+  embedded?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [docDrafts, setDocDrafts] = React.useState<Record<string, string>>({});
   const [expiryDrafts, setExpiryDrafts] = React.useState<Record<string, string>>({});
   const [removingKey, setRemovingKey] = React.useState<string | null>(null);
   const [uploadingByType, setUploadingByType] = React.useState<Record<string, boolean>>({});
+  const targetScope = technicianId ? "TECHNICIAN" : "ORGANIZATION";
 
-  const credQueryKey = ["org", organizationId, "credentials"] as const;
-  const eligQueryKey = ["org", organizationId, "eligibility"] as const;
+  const credQueryKey = technicianId
+    ? (["org", organizationId, "technician-credentials", technicianId] as const)
+    : (["org", organizationId, "credentials"] as const);
+  const eligQueryKey = technicianId
+    ? (["org", organizationId, "technician-eligibility", technicianId] as const)
+    : (["org", organizationId, "eligibility"] as const);
 
   const credentialsQuery = useQuery({
     queryKey: credQueryKey,
-    queryFn: () => orgOpsHttpApi.listCurrentCredentials(organizationId),
+    queryFn: () =>
+      technicianId
+        ? orgOpsHttpApi.listOrgTechnicianCredentials(organizationId, technicianId)
+        : orgOpsHttpApi.listCurrentCredentials(organizationId),
   });
 
   const eligibilityQuery = useQuery({
     queryKey: eligQueryKey,
-    queryFn: () => orgOpsHttpApi.listCurrentEligibility(organizationId),
+    queryFn: () =>
+      technicianId
+        ? orgOpsHttpApi.listOrgTechnicianEligibility(organizationId, technicianId)
+        : orgOpsHttpApi.listCurrentEligibility(organizationId),
   });
 
   const cards = React.useMemo<CredentialRequirementCard[]>(() => {
@@ -76,7 +91,7 @@ export function OrgQualificationsPanel({
 
     for (const cat of eligibilityQuery.data ?? []) {
       for (const req of cat.requirements) {
-        if (req.targetScope !== "ORGANIZATION") continue;
+        if (req.targetScope !== targetScope) continue;
         const existingCard = byType.get(req.credentialTypeId);
         if (existingCard) {
           if (!existingCard.categories.some((c) => c.code === cat.categoryCode)) {
@@ -120,7 +135,7 @@ export function OrgQualificationsPanel({
     }
 
     return Array.from(byType.values());
-  }, [credentialsQuery.data, eligibilityQuery.data]);
+  }, [credentialsQuery.data, eligibilityQuery.data, targetScope]);
 
   const submitMutation = useMutation({
     mutationFn: (vars: {
@@ -128,14 +143,24 @@ export function OrgQualificationsPanel({
       expiresAt?: string | null;
       evidenceRefs: string;
     }) =>
-      orgOpsHttpApi.submitCurrentCredential(
-        organizationId,
-        vars.credentialTypeId,
-        {
-          expiresAt: vars.expiresAt ?? null,
-          evidenceRefs: vars.evidenceRefs,
-        }
-      ),
+      technicianId
+        ? orgOpsHttpApi.submitOrgTechnicianCredential(
+            organizationId,
+            technicianId,
+            vars.credentialTypeId,
+            {
+              expiresAt: vars.expiresAt ?? null,
+              evidenceRefs: vars.evidenceRefs,
+            }
+          )
+        : orgOpsHttpApi.submitCurrentCredential(
+            organizationId,
+            vars.credentialTypeId,
+            {
+              expiresAt: vars.expiresAt ?? null,
+              evidenceRefs: vars.evidenceRefs,
+            }
+          ),
     onSuccess: (updated) => {
       queryClient.setQueryData<CredentialItem[]>(credQueryKey, (prev = []) => {
         const exists = prev.some((it) => it.id === updated.id);
@@ -144,6 +169,9 @@ export function OrgQualificationsPanel({
           : [...prev, updated];
       });
       void queryClient.invalidateQueries({ queryKey: eligQueryKey });
+      if (technicianId) {
+        void queryClient.invalidateQueries({ queryKey: ["org", organizationId, "eligibility"] });
+      }
       setDocDrafts((prev) => ({
         ...prev,
         [updated.credentialTypeId]: serializeCredentialDocuments(
@@ -167,7 +195,11 @@ export function OrgQualificationsPanel({
     }) => {
       const cred = vars.card.existing;
       if (cred) {
-        await orgOpsHttpApi.deleteCurrentCredential(organizationId, cred.id);
+        if (technicianId) {
+          await orgOpsHttpApi.deleteOrgTechnicianCredential(organizationId, technicianId, cred.id);
+        } else {
+          await orgOpsHttpApi.deleteCurrentCredential(organizationId, cred.id);
+        }
       }
       if (!vars.removedMediaId) {
         await orgOpsHttpApi.deleteOrganizationEvidence(organizationId, vars.objectKey);
@@ -186,6 +218,9 @@ export function OrgQualificationsPanel({
       });
       toast.success("Đã rút hồ sơ đang chờ duyệt.");
       void queryClient.invalidateQueries({ queryKey: eligQueryKey });
+      if (technicianId) {
+        void queryClient.invalidateQueries({ queryKey: ["org", organizationId, "eligibility"] });
+      }
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Không thể gỡ tệp chứng chỉ.");
@@ -258,18 +293,22 @@ export function OrgQualificationsPanel({
             ? "Không thể tải yêu cầu năng lực theo danh mục."
             : null;
 
-  return (
-    <Card id="qualifications" className="space-y-4 p-5 scroll-mt-20">
+  const content = (
+    <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
           <h2 className="text-sm font-semibold text-foreground">
-            Hồ sơ chứng chỉ doanh nghiệp (Tái sử dụng theo danh mục)
+            {technicianId
+              ? "Chứng chỉ hành nghề Kỹ thuật viên"
+              : "Hồ sơ chứng chỉ doanh nghiệp (Tái sử dụng theo danh mục)"}
           </h2>
         </div>
-        <span className="text-xs text-muted-foreground">
-          Một chứng chỉ hợp lệ tự động áp dụng cho tất cả danh mục có cùng yêu cầu.
-        </span>
+        {!embedded ? (
+          <span className="text-xs text-muted-foreground">
+            Một chứng chỉ hợp lệ tự động áp dụng cho tất cả danh mục có cùng yêu cầu.
+          </span>
+        ) : null}
       </div>
 
       {loadError ? (
@@ -293,7 +332,7 @@ export function OrgQualificationsPanel({
 
       {credentialsQuery.isPending || eligibilityQuery.isPending ? (
         <div
-          className="grid gap-4 lg:grid-cols-2"
+          className={embedded ? "grid gap-4" : "grid gap-4 lg:grid-cols-2"}
           role="status"
           aria-busy="true"
           aria-label="Đang tải chứng chỉ"
@@ -311,10 +350,12 @@ export function OrgQualificationsPanel({
         </div>
       ) : eligibilityQuery.isError ? null : cards.length === 0 ? (
         <p className="text-xs text-muted-foreground">
-          Hiện chưa có danh mục nào yêu cầu chứng chỉ năng lực từ doanh nghiệp.
+          {technicianId
+            ? "Chuyên môn hiện tại của kỹ thuật viên chưa yêu cầu chứng chỉ cá nhân bắt buộc."
+            : "Hiện chưa có danh mục nào yêu cầu chứng chỉ năng lực từ doanh nghiệp."}
         </p>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className={embedded ? "grid gap-4" : "grid gap-4 lg:grid-cols-2"}>
           {cards.map((card) => {
             const cred = card.existing;
             const status: EffectiveRequirementStatus = cred?.effectiveStatus ?? "MISSING";
@@ -481,9 +522,19 @@ export function OrgQualificationsPanel({
 
                 {cred ? (
                   <CredentialHistoryList
-                    queryKey={["org", organizationId, "credential-history", cred.id]}
+                    queryKey={
+                      technicianId
+                        ? ["org", organizationId, "technician-credential-history", technicianId, cred.id]
+                        : ["org", organizationId, "credential-history", cred.id]
+                    }
                     fetchHistory={() =>
-                      orgOpsHttpApi.listCurrentCredentialHistory(organizationId, cred.id)
+                      technicianId
+                        ? orgOpsHttpApi.listOrgTechnicianCredentialHistory(
+                            organizationId,
+                            technicianId,
+                            cred.id
+                          )
+                        : orgOpsHttpApi.listCurrentCredentialHistory(organizationId, cred.id)
                     }
                   />
                 ) : null}
@@ -492,6 +543,16 @@ export function OrgQualificationsPanel({
           })}
         </div>
       )}
+    </>
+  );
+
+  if (embedded) {
+    return <div className="space-y-3">{content}</div>;
+  }
+
+  return (
+    <Card id="qualifications" className="space-y-4 p-5 scroll-mt-20">
+      {content}
     </Card>
   );
 }

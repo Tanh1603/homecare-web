@@ -398,13 +398,12 @@ export function AdminCategoryRequirementsSection({
       )}
 
       {hasRequiredTechScope ? (
-        <Alert variant="destructive">
+        <Alert>
           <ShieldAlert className="h-4 w-4" />
           <AlertDescription className="text-xs">
-            Hồ sơ bắt buộc dành cho <strong>Kỹ thuật viên</strong> sẽ được kiểm
-            tra và kích hoạt ở giai đoạn <strong>MVP-03.3</strong>. Trong
-            MVP-03.1, danh mục có yêu cầu KTV bắt buộc chỉ có thể lưu ở trạng
-            thái <strong>Tạm ngưng</strong>.
+            Chứng chỉ bắt buộc dành cho <strong>Kỹ thuật viên</strong> yêu cầu
+            tổ chức có ít nhất một kỹ thuật viên đúng chuyên môn được duyệt
+            chứng chỉ trước khi bật dịch vụ và sẽ được kiểm tra khi phân công.
           </AlertDescription>
         </Alert>
       ) : null}
