@@ -93,7 +93,23 @@ export interface CategoryEligibilityItem {
   requiresQualification: boolean;
   eligible: boolean;
   blockingReason?: string | null;
+  policyVersion?: number;
   requirements: RequirementEligibilityItem[];
+}
+
+export interface CredentialHistoryItem {
+  id: string;
+  credentialId: string;
+  eventType: string;
+  status: CredentialStatus;
+  certificateNumber?: string | null;
+  issuedBy?: string | null;
+  issuedAt?: string | null;
+  expiresAt?: string | null;
+  reason?: string | null;
+  actorId?: string | null;
+  documents: CredentialDocumentSummary[];
+  occurredAt: string;
 }
 
 export interface ServiceCategoryItem {
@@ -111,6 +127,7 @@ export interface ServiceCategoryItem {
   minWorkmanshipDays: number;
   maxWorkmanshipDays: number;
   defaultWorkmanshipDays: number;
+  policyVersion?: number;
   requirements?: CategoryRequirementItem[];
 }
 
@@ -179,11 +196,70 @@ export function serializeCredentialDocuments(
   );
 }
 
+export const CREDENTIAL_HISTORY_EVENT_LABELS: Readonly<Record<string, string>> = {
+  SUBMITTED: "Nộp hồ sơ",
+  RESUBMITTED: "Nộp lại / gia hạn",
+  VERIFIED: "Đã duyệt",
+  REJECTED: "Từ chối",
+  REVOKED: "Thu hồi",
+  EXPIRED: "Hết hạn",
+};
+
 export function formatCredentialDate(iso?: string | null): string | null {
   if (!iso) return null;
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return null;
   return parsed.toLocaleDateString("vi-VN");
+}
+
+export function formatCredentialDateTime(iso?: string | null): string | null {
+  if (!iso) return null;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleString("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export interface CredentialExpiryNotice {
+  severity: "warning" | "destructive";
+  label: string;
+  message: string;
+}
+
+export function getCredentialExpiryNotice(
+  expiresAt: string | null | undefined,
+  effectiveStatus: EffectiveRequirementStatus,
+  now: Date = new Date()
+): CredentialExpiryNotice | null {
+  const formatted = formatCredentialDate(expiresAt);
+  if (effectiveStatus === "EXPIRED") {
+    return {
+      severity: "destructive",
+      label: "Đã hết hạn",
+      message: formatted
+        ? `Chứng chỉ đã hết hạn từ ${formatted}. Vui lòng nộp bản gia hạn mới.`
+        : "Chứng chỉ đã hết hạn hoặc thiếu ngày hết hạn. Vui lòng cập nhật và nộp lại.",
+    };
+  }
+  if (effectiveStatus !== "VERIFIED" || !expiresAt) {
+    return null;
+  }
+  const expMs = new Date(expiresAt).getTime();
+  if (Number.isNaN(expMs)) return null;
+  const daysLeft = Math.ceil((expMs - now.getTime()) / 86_400_000);
+  if (daysLeft <= 0 || daysLeft > 30) {
+    return null;
+  }
+  return {
+    severity: daysLeft <= 7 ? "destructive" : "warning",
+    label: `Sắp hết hạn (còn ${daysLeft} ngày)`,
+    message: `Chứng chỉ sẽ hết hạn vào ${formatted ?? "thời gian tới"} (còn ${daysLeft} ngày). Vui lòng nộp bản gia hạn sớm để tránh tạm ngưng dịch vụ.`,
+  };
 }
 
 export function toDateInputValue(iso?: string | null): string {

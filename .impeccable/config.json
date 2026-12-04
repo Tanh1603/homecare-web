@@ -1,6 +1,8 @@
 {
+  "buildPath": "code",
   "hook": {
-    "enabled": false,
+    "enabled": true,
+    "quiet": true,
     "limits": {
       "maxFindings": 5,
       "maxChars": 8000

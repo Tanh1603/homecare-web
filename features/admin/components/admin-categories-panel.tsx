@@ -177,6 +177,11 @@ export function AdminCategoriesPanel() {
               ) : (
                 <span className="text-xs text-muted-foreground">Không bắt buộc</span>
               )}
+              {typeof item.policyVersion === "number" && (reqCount > 0 || item.policyVersion > 1) ? (
+                <span className="tabular-nums text-xs text-muted-foreground">
+                  v{item.policyVersion}
+                </span>
+              ) : null}
             </div>
           );
         },

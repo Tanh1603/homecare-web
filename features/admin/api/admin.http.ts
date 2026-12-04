@@ -4,6 +4,7 @@ import type {
   AdminServiceCategoryItem,
   CategoryEligibilityItem,
   CategoryRiskLevel,
+  CredentialHistoryItem,
   CredentialItem,
   CredentialStatus,
   CredentialTargetScope,
@@ -115,6 +116,16 @@ export const adminHttpApi = {
         decision: payload.decision,
         reason: payload.reason?.trim() || undefined,
       },
+    });
+  },
+
+  async adminListCredentialHistory(
+    credentialId: string
+  ): Promise<CredentialHistoryItem[]> {
+    return requestGateway<CredentialHistoryItem[]>({
+      url: `/admin/credentials/${encodeURIComponent(credentialId)}/history`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
     });
   },
 

@@ -9,12 +9,14 @@ import { formatServiceCategory } from "@/features/admin/lib/admin-labels";
 import {
   CREDENTIAL_STATUS_META,
   formatCredentialDate,
+  getCredentialExpiryNotice,
   serializeCredentialDocuments,
   type CredentialItem,
   type CredentialStatus,
 } from "@/shared/api/service-categories";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
+import { CredentialHistoryList } from "@/shared/ui/credential-history-list";
 import { EvidenceDocumentsList } from "@/shared/ui/evidence-documents-list";
 import { Input } from "@/shared/ui/input";
 import { Skeleton } from "@/shared/ui/skeleton";
@@ -139,6 +141,10 @@ export function AdminQualificationsPanel({
             {items.map((item) => {
               const isBusy = busyId === item.id;
               const expiryText = formatCredentialDate(item.expiresAt);
+              const expiryNotice = getCredentialExpiryNotice(
+                item.expiresAt,
+                item.effectiveStatus
+              );
               const isExpired = item.effectiveStatus === "EXPIRED";
               const statusMeta = CREDENTIAL_STATUS_META[item.effectiveStatus];
               const canApprove =
@@ -168,8 +174,17 @@ export function AdminQualificationsPanel({
                           </span>
                         ) : null}
                         {expiryText ? (
-                          <span className={isExpired ? "font-medium text-destructive" : ""}>
+                          <span
+                            className={
+                              isExpired || expiryNotice?.severity === "destructive"
+                                ? "font-medium text-destructive"
+                                : expiryNotice?.severity === "warning"
+                                  ? "font-medium text-amber-700 dark:text-amber-400"
+                                  : ""
+                            }
+                          >
                             Hết hạn: {expiryText}
+                            {expiryNotice && !isExpired ? ` (${expiryNotice.label})` : ""}
                           </span>
                         ) : null}
                       </div>
@@ -232,6 +247,11 @@ export function AdminQualificationsPanel({
                       ) : null}
                     </div>
                   </div>
+
+                  <CredentialHistoryList
+                    queryKey={["admin", "credential-history", item.id]}
+                    fetchHistory={() => adminHttpApi.adminListCredentialHistory(item.id)}
+                  />
                 </div>
               );
             })}
