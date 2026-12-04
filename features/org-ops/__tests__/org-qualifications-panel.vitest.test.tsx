@@ -241,4 +241,75 @@ describe("OrgQualificationsPanel", () => {
       expect.objectContaining({ method: "DELETE" })
     );
   });
+
+  it("shows upcoming renewal warning and loads credential history on expand", async () => {
+    const expiringSoonIso = new Date(Date.now() + 5 * 86_400_000).toISOString();
+    vi.spyOn(browserHttpClient, "request").mockImplementation(async (config) => {
+      const url = String(config.url ?? "");
+      const method = String(config.method ?? "GET").toUpperCase();
+      if (url === "/providers/current/eligibility" && method === "GET") {
+        return { status: 200, data: { success: true, data: [] } };
+      }
+      if (url === "/providers/current/credentials" && method === "GET") {
+        return {
+          status: 200,
+          data: {
+            success: true,
+            data: [
+              {
+                id: "cred-soon",
+                ownerType: "ORGANIZATION",
+                ownerId: "p-1",
+                credentialTypeId: "ctype-1",
+                credentialTypeCode: "ELECTRICAL_SAFETY_CERT",
+                credentialTypeName: "Chứng chỉ an toàn điện",
+                expiresAt: expiringSoonIso,
+                status: "VERIFIED",
+                effectiveStatus: "VERIFIED",
+                requiredByCategoryCodes: ["ELECTRICAL_REPAIR"],
+                documents: [
+                  {
+                    id: "doc-1",
+                    mediaId: "media-1",
+                    objectKey: "orgs/1/elec.pdf",
+                    bucket: "private-docs",
+                    fileName: "elec.pdf",
+                  },
+                ],
+                createdAt: "2026-12-03T00:00:00Z",
+                updatedAt: "2026-12-03T00:00:00Z",
+              },
+            ],
+          },
+        };
+      }
+      if (url === "/providers/current/credentials/cred-soon/history" && method === "GET") {
+        return {
+          status: 200,
+          data: {
+            success: true,
+            data: [
+              {
+                id: "hist-1",
+                credentialId: "cred-soon",
+                eventType: "VERIFIED",
+                status: "VERIFIED",
+                reason: "Hồ sơ hợp lệ",
+                documents: [{ id: "doc-1", fileName: "elec.pdf" }],
+                occurredAt: "2026-12-03T12:00:00Z",
+              },
+            ],
+          },
+        };
+      }
+      return { status: 200, data: { success: true, data: null } };
+    });
+
+    renderWithQuery(<OrgQualificationsPanel organizationId="org-1" />);
+
+    expect(await screen.findByText(/Chứng chỉ sẽ hết hạn vào/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Lịch sử xét duyệt/ }));
+    expect(await screen.findByText("Hồ sơ hợp lệ")).toBeInTheDocument();
+    expect(screen.getByText(/Tệp \(1\): elec\.pdf/)).toBeInTheDocument();
+  });
 });

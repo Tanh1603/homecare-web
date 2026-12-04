@@ -10,6 +10,7 @@ vi.mock("@/features/admin/api/admin.http", () => ({
     adminListProviderCredentials: vi.fn(),
     adminListProviderEligibility: vi.fn(),
     adminVerifyCredential: vi.fn(),
+    adminListCredentialHistory: vi.fn(),
   },
 }));
 
@@ -112,5 +113,23 @@ describe("AdminQualificationsPanel", () => {
         reason: undefined,
       });
     });
+
+    vi.mocked(adminHttpApi.adminListCredentialHistory).mockResolvedValue([
+      {
+        id: "hist-1",
+        credentialId: "cred-1",
+        eventType: "EXPIRED",
+        status: "VERIFIED",
+        reason: "Chứng chỉ đã hết hạn hiệu lực.",
+        documents: [{ id: "doc-1", fileName: "elec.pdf" }],
+        occurredAt: "2026-12-03T10:00:00Z",
+      },
+    ]);
+    const historyToggles = screen.getAllByRole("button", {
+      name: /Lịch sử xét duyệt/,
+    });
+    fireEvent.click(historyToggles[0]);
+    expect(await screen.findByText("Chứng chỉ đã hết hạn hiệu lực.")).toBeInTheDocument();
+    expect(screen.getByText(/Tệp \(1\): elec\.pdf/)).toBeInTheDocument();
   });
 });

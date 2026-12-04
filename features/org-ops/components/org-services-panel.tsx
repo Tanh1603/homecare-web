@@ -955,6 +955,9 @@ export function OrgServicesPanel({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-foreground">
                   Điều kiện chứng chỉ danh mục {selectedCategoryMeta.name}
+                  {typeof selectedEligibility?.policyVersion === "number"
+                    ? ` (chính sách v${selectedEligibility.policyVersion})`
+                    : ""}
                 </span>
                 <Badge variant={selectedEligibility?.eligible ? "success" : "warning"}>
                   {selectedEligibility?.eligible ? "Đủ điều kiện kích hoạt" : "Chưa đủ điều kiện"}

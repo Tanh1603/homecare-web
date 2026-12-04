@@ -1129,6 +1129,17 @@ export const orgOpsHttpApi = {
     });
   },
 
+  async listCurrentCredentialHistory(
+    organizationId: string,
+    credentialId: string
+  ): Promise<import("@/shared/api/service-categories").CredentialHistoryItem[]> {
+    return requestGateway<import("@/shared/api/service-categories").CredentialHistoryItem[]>({
+      url: `/providers/current/credentials/${encodeURIComponent(credentialId)}/history`,
+      method: "GET",
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+
   async deleteOrganizationEvidence(
     organizationId: string,
     objectKey: string

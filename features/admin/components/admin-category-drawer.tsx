@@ -396,7 +396,7 @@ function AdminCategoryDrawerInner({
       title={editTarget ? "Chỉnh sửa danh mục dịch vụ" : "Tạo danh mục dịch vụ"}
       description={
         editTarget
-          ? "Cập nhật thông tin hiển thị, mức độ rủi ro nội bộ, yêu cầu hồ sơ năng lực và khung bảo hành tay nghề."
+          ? `Cập nhật thông tin hiển thị, mức độ rủi ro nội bộ, yêu cầu hồ sơ năng lực (chính sách v${editTarget.policyVersion ?? 1}) và khung bảo hành tay nghề.`
           : "Tạo danh mục dịch vụ kèm chính sách xác minh năng lực dùng chung cho đối tác, khách hàng và kỹ thuật viên."
       }
       isDirty={isDirty}

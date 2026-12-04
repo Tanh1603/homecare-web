@@ -11,7 +11,8 @@ import {
 } from "@/shared/api/media-upload";
 import {
   CREDENTIAL_STATUS_META,
-  formatCredentialDate,
+  getCredentialExpiryNotice,
+  resolveServiceCategoryName,
   serializeCredentialDocuments,
   toDateInputValue,
   type CredentialItem,
@@ -21,6 +22,7 @@ import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
+import { CredentialHistoryList } from "@/shared/ui/credential-history-list";
 import { EvidenceDocumentsList } from "@/shared/ui/evidence-documents-list";
 import { FileUploader } from "@/shared/ui/file-uploader";
 import { Input } from "@/shared/ui/input";
@@ -109,7 +111,7 @@ export function OrgQualificationsPanel({
           requiresExpiry: Boolean(cred.expiresAt),
           categories: (cred.requiredByCategoryCodes ?? []).map((code) => ({
             code,
-            name: code,
+            name: resolveServiceCategoryName(code),
             active: false,
           })),
           existing: cred,
@@ -317,6 +319,7 @@ export function OrgQualificationsPanel({
             const cred = card.existing;
             const status: EffectiveRequirementStatus = cred?.effectiveStatus ?? "MISSING";
             const statusMeta = CREDENTIAL_STATUS_META[status];
+            const expiryNotice = getCredentialExpiryNotice(cred?.expiresAt, status);
             const savedSerialized = cred
               ? serializeCredentialDocuments(
                   cred.documents,
@@ -387,9 +390,15 @@ export function OrgQualificationsPanel({
                     </p>
                   ) : null}
 
-                  {cred?.expiresAt && status === "EXPIRED" ? (
-                    <p className="text-xs font-medium text-destructive">
-                      Chứng chỉ đã hết hạn từ {formatCredentialDate(cred.expiresAt)}. Vui lòng nộp bản gia hạn mới.
+                  {expiryNotice ? (
+                    <p
+                      className={
+                        expiryNotice.severity === "destructive"
+                          ? "text-xs font-medium text-destructive"
+                          : "text-xs font-medium text-amber-700 dark:text-amber-400"
+                      }
+                    >
+                      {expiryNotice.message}
                     </p>
                   ) : null}
 
@@ -469,6 +478,15 @@ export function OrgQualificationsPanel({
                         ? "Cập nhật & gửi duyệt lại"
                         : "Gửi duyệt chứng chỉ"}
                 </Button>
+
+                {cred ? (
+                  <CredentialHistoryList
+                    queryKey={["org", organizationId, "credential-history", cred.id]}
+                    fetchHistory={() =>
+                      orgOpsHttpApi.listCurrentCredentialHistory(organizationId, cred.id)
+                    }
+                  />
+                ) : null}
               </div>
             );
           })}
