@@ -105,6 +105,8 @@ export type OfferingCompatibilityMode =
 export interface OfferingDeviceAttributeRule {
   specKey: string;
   linkedFieldCode?: string | null;
+  minLinkedFieldCode?: string | null;
+  maxLinkedFieldCode?: string | null;
   comparator?: string | null;
   minValue?: number | null;
   maxValue?: number | null;
