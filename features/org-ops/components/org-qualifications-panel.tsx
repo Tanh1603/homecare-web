@@ -47,10 +47,12 @@ export function OrgQualificationsPanel({
   organizationId,
   technicianId,
   embedded = false,
+  onPendingStateChange,
 }: {
   organizationId: string;
   technicianId?: string;
   embedded?: boolean;
+  onPendingStateChange?: (state: { hasUnsavedDrafts: boolean; isUploading: boolean }) => void;
 }) {
   const queryClient = useQueryClient();
   const [docDrafts, setDocDrafts] = React.useState<Record<string, string>>({});
@@ -137,6 +139,36 @@ export function OrgQualificationsPanel({
     return Array.from(byType.values());
   }, [credentialsQuery.data, eligibilityQuery.data, targetScope]);
 
+  const isAnyUploading = React.useMemo(
+    () => Object.values(uploadingByType).some(Boolean),
+    [uploadingByType]
+  );
+
+  const hasUnsavedDrafts = React.useMemo(
+    () =>
+      cards.some((card) => {
+        const cred = card.existing;
+        const savedSerialized = cred
+          ? serializeCredentialDocuments(
+              cred.documents,
+              card.credentialTypeCode,
+              card.credentialTypeName
+            )
+          : "";
+        const savedExpiry = toDateInputValue(cred?.expiresAt);
+        const curDoc = docDrafts[card.credentialTypeId];
+        const curExpiry = expiryDrafts[card.credentialTypeId];
+        const docDirty = curDoc !== undefined && curDoc !== savedSerialized;
+        const expDirty = curExpiry !== undefined && curExpiry !== savedExpiry;
+        return docDirty || expDirty;
+      }),
+    [cards, docDrafts, expiryDrafts]
+  );
+
+  React.useEffect(() => {
+    onPendingStateChange?.({ hasUnsavedDrafts, isUploading: isAnyUploading });
+  }, [hasUnsavedDrafts, isAnyUploading, onPendingStateChange]);
+
   const submitMutation = useMutation({
     mutationFn: (vars: {
       credentialTypeId: string;
@@ -172,14 +204,16 @@ export function OrgQualificationsPanel({
       if (technicianId) {
         void queryClient.invalidateQueries({ queryKey: ["org", organizationId, "eligibility"] });
       }
-      setDocDrafts((prev) => ({
-        ...prev,
-        [updated.credentialTypeId]: serializeCredentialDocuments(
-          updated.documents,
-          updated.credentialTypeCode,
-          updated.credentialTypeName
-        ),
-      }));
+      setDocDrafts((prev) => {
+        const next = { ...prev };
+        delete next[updated.credentialTypeId];
+        return next;
+      });
+      setExpiryDrafts((prev) => {
+        const next = { ...prev };
+        delete next[updated.credentialTypeId];
+        return next;
+      });
       toast.success("Đã gửi chứng chỉ để Admin xét duyệt.");
     },
     onError: (err) => {

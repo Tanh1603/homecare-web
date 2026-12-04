@@ -165,4 +165,22 @@ describe("AdminQualificationsPanel", () => {
       });
     });
   });
+
+  it("renders error alert with retry button when loading technician credentials fails", async () => {
+    vi.mocked(adminHttpApi.adminListProviderCredentials).mockResolvedValue([]);
+    vi.mocked(adminHttpApi.adminListProviderEligibility).mockResolvedValue([]);
+    vi.mocked(adminHttpApi.adminListProviderTechnicianCredentials)
+      .mockRejectedValueOnce(new Error("Lỗi tải chứng chỉ KTV"))
+      .mockResolvedValueOnce([]);
+
+    renderWithQuery(<AdminQualificationsPanel organizationId="org-1" />);
+
+    expect(await screen.findByText("Lỗi tải chứng chỉ KTV")).toBeInTheDocument();
+    expect(screen.queryByText(/Tổ chức chưa có kỹ thuật viên nào được đăng ký/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+    expect(
+      await screen.findByText(/Tổ chức chưa có kỹ thuật viên nào được đăng ký/i)
+    ).toBeInTheDocument();
+  });
 });

@@ -105,12 +105,13 @@ describe("TechnicianFormDrawer", () => {
       specialties: ["SOLAR_PANEL_CARE"],
     });
 
+    const onCloseSpy = vi.fn();
     renderWithQuery(
       <TechnicianFormDrawer
         organizationId="org-1"
         open={true}
         editTarget={existingTech}
-        onClose={vi.fn()}
+        onClose={onCloseSpy}
         onSaved={vi.fn()}
       />
     );
@@ -133,6 +134,10 @@ describe("TechnicianFormDrawer", () => {
     expect(await screen.findByText("Chứng chỉ hành nghề Kỹ thuật viên")).toBeInTheDocument();
     expect(await screen.findByText("Chứng chỉ thợ điện lạnh")).toBeInTheDocument();
 
+    // Dirtying embedded credential draft keeps drawer open after saving technician profile
+    const expiryInput = screen.getByLabelText(/Ngày hết hạn/i);
+    fireEvent.change(expiryInput, { target: { value: "2028-12-31" } });
+
     fireEvent.click(screen.getByRole("button", { name: /Lưu cập nhật/i }));
     await waitFor(() => {
       expect(updateTechnicianMock).toHaveBeenCalledWith(
@@ -143,5 +148,6 @@ describe("TechnicianFormDrawer", () => {
         })
       );
     });
+    expect(onCloseSpy).not.toHaveBeenCalled();
   });
 });
