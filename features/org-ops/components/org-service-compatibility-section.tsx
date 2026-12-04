@@ -22,9 +22,19 @@ const DEVICE_TYPE_OPTIONS = [
   { code: "OTHER_APPLIANCE", label: "Thiết bị gia dụng khác" },
 ] as const;
 
-const LINKABLE_SPEC_MAP: Readonly<Record<string, { specKey: string; label: string }>> = {
-  capacity_btu: { specKey: "cooling_capacity_btu", label: "Giới hạn theo công suất (BTU)" },
-  load_capacity_kg: { specKey: "load_capacity_kg", label: "Giới hạn theo khối lượng (kg)" },
+const LINKABLE_SPEC_MAP: Readonly<
+  Record<string, { specKey: string; label: string; expectedUnits?: readonly string[] }>
+> = {
+  capacity_btu: {
+    specKey: "cooling_capacity_btu",
+    label: "Giới hạn theo công suất (BTU)",
+    expectedUnits: ["BTU"],
+  },
+  load_capacity_kg: {
+    specKey: "load_capacity_kg",
+    label: "Giới hạn theo khối lượng (kg)",
+    expectedUnits: ["KG"],
+  },
   inverter_supported: { specKey: "inverter", label: "Ràng buộc theo hỗ trợ Inverter" },
   refrigerant_types: { specKey: "refrigerant", label: "Giới hạn theo loại gas hỗ trợ" },
 };
@@ -113,8 +123,8 @@ export function OrgServiceCompatibilitySection({
       ? {
           specKey,
           comparator: "RANGE_LINKED",
-          minLinkedFieldCode: minCode ?? fallbackFieldCode,
-          maxLinkedFieldCode: maxCode ?? fallbackFieldCode,
+          minLinkedFieldCode: minCode || undefined,
+          maxLinkedFieldCode: maxCode || undefined,
         }
       : {
           specKey,
@@ -217,13 +227,15 @@ export function OrgServiceCompatibilitySection({
                           </label>
                           {checked && field.fieldType === "NUMBER" ? (() => {
                             const fieldUnit = field.unit?.trim().toUpperCase() ?? "";
+                            if (!fieldUnit) return null;
+                            if (mapping.expectedUnits && !mapping.expectedUnits.includes(fieldUnit)) {
+                              return null;
+                            }
                             const compatibleNumericFields = numericFields.filter((nf) => {
                               const nfUnit = nf.unit?.trim().toUpperCase() ?? "";
-                              return !fieldUnit || !nfUnit || nfUnit === fieldUnit;
+                              return Boolean(nfUnit) && nfUnit === fieldUnit;
                             });
                             if (compatibleNumericFields.length < 2) return null;
-                            const defaultMaxCode =
-                              compatibleNumericFields.find((nf) => nf.code !== field.code)?.code ?? field.code;
                             return (
                               <div className="space-y-2 pl-5 pt-1">
                                 <label className="flex cursor-pointer items-center gap-2 text-[11px] text-muted-foreground">
@@ -235,50 +247,52 @@ export function OrgServiceCompatibilitySection({
                                         mapping.specKey,
                                         field.code,
                                         e.target.checked,
-                                        field.code,
-                                        defaultMaxCode
+                                        undefined,
+                                        undefined
                                       )
                                     }
                                   />
-                                  <span>Giới hạn theo khoảng min/max từ 2 thông số</span>
+                                  <span>Giới hạn theo khoảng min/max từ 2 thông số ({field.unit})</span>
                                 </label>
                                 {isPairedRange ? (
                                   <div className="grid grid-cols-2 gap-2">
                                     <NativeSelect
                                       aria-label={`Trường tối thiểu cho ${mapping.specKey}`}
-                                      value={activeRule?.minLinkedFieldCode ?? field.code}
+                                      value={activeRule?.minLinkedFieldCode ?? ""}
                                       onChange={(e) =>
                                         updatePairedRangeRule(
                                           mapping.specKey,
                                           field.code,
                                           true,
-                                          e.target.value,
-                                          activeRule?.maxLinkedFieldCode ?? defaultMaxCode
+                                          e.target.value || undefined,
+                                          activeRule?.maxLinkedFieldCode
                                         )
                                       }
                                     >
+                                      <NativeSelectOption value="">-- Chọn thông số tối thiểu --</NativeSelectOption>
                                       {compatibleNumericFields.map((nf) => (
                                         <NativeSelectOption key={nf.id} value={nf.code}>
-                                          Min: {nf.label}
+                                          Min: {nf.label} ({nf.unit})
                                         </NativeSelectOption>
                                       ))}
                                     </NativeSelect>
                                     <NativeSelect
                                       aria-label={`Trường tối đa cho ${mapping.specKey}`}
-                                      value={activeRule?.maxLinkedFieldCode ?? defaultMaxCode}
+                                      value={activeRule?.maxLinkedFieldCode ?? ""}
                                       onChange={(e) =>
                                         updatePairedRangeRule(
                                           mapping.specKey,
                                           field.code,
                                           true,
-                                          activeRule?.minLinkedFieldCode ?? field.code,
-                                          e.target.value
+                                          activeRule?.minLinkedFieldCode,
+                                          e.target.value || undefined
                                         )
                                       }
                                     >
+                                      <NativeSelectOption value="">-- Chọn thông số tối đa --</NativeSelectOption>
                                       {compatibleNumericFields.map((nf) => (
                                         <NativeSelectOption key={nf.id} value={nf.code}>
-                                          Max: {nf.label}
+                                          Max: {nf.label} ({nf.unit})
                                         </NativeSelectOption>
                                       ))}
                                     </NativeSelect>
