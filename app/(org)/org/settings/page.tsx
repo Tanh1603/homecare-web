@@ -3,6 +3,7 @@ import { requireOrgContext } from "@/shared/auth/guards";
 import { organizationsServerApi } from "@/features/organizations/api/organizations.server";
 import { OrgMembersPanel } from "@/features/organizations/components/org-members-panel";
 import { OrgProfileForm } from "@/features/organizations/components/org-profile-form";
+import { OrgPublicProfilePanel } from "@/features/organizations/components/org-public-profile-panel";
 import { PageHeader } from "@/shared/ui/page-header";
 
 export default async function OrgSettingsPage() {
@@ -29,6 +30,11 @@ export default async function OrgSettingsPage() {
         organizationStatus={ctx.activeOrganization.organizationStatus}
         currentUserRole={ctx.activeOrganization.memberRole}
         initialOrganization={detail}
+      />
+
+      <OrgPublicProfilePanel
+        organizationId={orgId}
+        currentUserRole={ctx.activeOrganization.memberRole}
       />
 
       <OrgMembersPanel
