@@ -15,10 +15,12 @@ import {
   type OrganizationMember,
   type OrganizationMemberRole,
   type OrganizationMembership,
+  type ProviderPublicProfileManage,
   type RegisterOrganizationInput,
   type ResubmitOrganizationInput,
   type ReviewOrganizationInput,
   type UpdateOrganizationInput,
+  type UpdateProviderPublicProfileInput,
 } from "../contracts/organization";
 
 export type PresignedEvidenceUpload = PresignedUploadResponse;
@@ -304,6 +306,30 @@ export const organizationsHttpAdapter = {
       method: "PUT",
       headers: gatewayHeaders({ personal: true }),
       data: { value },
+    });
+  },
+
+  async getCurrentPublicProfile(
+    organizationId: string
+  ): Promise<ProviderPublicProfileManage> {
+    return requestGateway<ProviderPublicProfileManage>({
+      url: "/providers/current/public-profile",
+      method: "GET",
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+
+  async updatePublicProfile(
+    organizationId: string,
+    providerId: string,
+    input: UpdateProviderPublicProfileInput,
+    version?: number
+  ): Promise<Record<string, unknown>> {
+    return requestGateway<Record<string, unknown>>({
+      url: `/providers/${encodeURIComponent(providerId)}`,
+      method: "PATCH",
+      headers: gatewayHeaders({ organizationId, version }),
+      data: input,
     });
   },
 };

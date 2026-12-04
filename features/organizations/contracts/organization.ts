@@ -341,3 +341,45 @@ export const updateOrganizationSchema = z.object({
 });
 
 export type UpdateOrganizationInput = z.infer<typeof updateOrganizationSchema>;
+
+export interface VerifiedCategoryBadge {
+  code: string;
+  name: string;
+}
+
+export interface ProviderPublicProfileManage {
+  id: string;
+  organizationId: string;
+  name: string;
+  city: string;
+  description?: string | null;
+  logoMediaId?: string | null;
+  logoUrl?: string | null;
+  coverMediaId?: string | null;
+  coverUrl?: string | null;
+  shortIntro?: string | null;
+  detailedDescription?: string | null;
+  publicPhone?: string | null;
+  publicEmail?: string | null;
+  identityVerified: boolean;
+  verifiedCategories: VerifiedCategoryBadge[];
+  coverageAreasCount: number;
+  publishedOfferingsCount: number;
+  ratingAvg: number;
+  reviewCount: number;
+  status: string;
+  completenessPercent: number;
+  missingProfileFields: string[];
+  version?: number;
+}
+
+export interface UpdateProviderPublicProfileInput {
+  logoMediaId?: string | null;
+  clearLogo?: boolean;
+  coverMediaId?: string | null;
+  clearCover?: boolean;
+  shortIntro?: string;
+  detailedDescription?: string;
+  publicPhone?: string;
+  publicEmail?: string;
+}
