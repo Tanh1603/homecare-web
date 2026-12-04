@@ -109,6 +109,7 @@ describe("OrgQualificationsPanel", () => {
                   ],
                   createdAt: "2026-12-03T00:00:00Z",
                   updatedAt: "2026-12-03T00:00:00Z",
+                  deletable: true,
                 },
               ],
             },
@@ -219,6 +220,7 @@ describe("OrgQualificationsPanel", () => {
                   ],
                   createdAt: "2026-12-03T00:00:00Z",
                   updatedAt: "2026-12-03T00:00:00Z",
+                  deletable: false,
                 },
               ],
             },
@@ -311,5 +313,68 @@ describe("OrgQualificationsPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /Lịch sử xét duyệt/ }));
     expect(await screen.findByText("Hồ sơ hợp lệ")).toBeInTheDocument();
     expect(screen.getByText(/Tệp \(1\): elec\.pdf/)).toBeInTheDocument();
+  });
+
+  it("stages draft removal locally instead of calling DELETE when a resubmitted PENDING credential has prior review history (deletable=false)", async () => {
+    const requestSpy = vi
+      .spyOn(browserHttpClient, "request")
+      .mockImplementation(async (config) => {
+        const url = String(config.url ?? "");
+        const method = String(config.method ?? "GET").toUpperCase();
+        if (url === "/providers/current/eligibility" && method === "GET") {
+          return { status: 200, data: { success: true, data: [] } };
+        }
+        if (url === "/providers/current/credentials" && method === "GET") {
+          return {
+            status: 200,
+            data: {
+              success: true,
+              data: [
+                {
+                  id: "cred-resubmitted",
+                  ownerType: "ORGANIZATION",
+                  ownerId: "p-1",
+                  credentialTypeId: "ctype-1",
+                  credentialTypeCode: "ELECTRICAL_SAFETY_CERT",
+                  credentialTypeName: "Chứng chỉ an toàn điện",
+                  expiresAt: "2027-12-31T23:59:59Z",
+                  status: "PENDING",
+                  effectiveStatus: "PENDING",
+                  verifiedAt: null,
+                  deletable: false,
+                  requiredByCategoryCodes: ["ELECTRICAL_REPAIR"],
+                  documents: [
+                    {
+                      id: "doc-r1",
+                      mediaId: "media-r1",
+                      objectKey: "orgs/1/renewed.pdf",
+                      bucket: "private-docs",
+                      fileName: "renewed-pending.pdf",
+                      contentType: "application/pdf",
+                    },
+                  ],
+                  createdAt: "2026-12-01T00:00:00Z",
+                  updatedAt: "2026-12-03T12:00:00Z",
+                },
+              ],
+            },
+          };
+        }
+        return { status: 200, data: { success: true, data: null } };
+      });
+
+    renderWithQuery(<OrgQualificationsPanel organizationId="org-1" />);
+
+    expect(await screen.findByText("renewed-pending.pdf")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Xóa tệp renewed-pending.pdf" })
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByText("renewed-pending.pdf")).not.toBeInTheDocument();
+    });
+    expect(requestSpy).not.toHaveBeenCalledWith(
+      expect.objectContaining({ method: "DELETE" })
+    );
   });
 });

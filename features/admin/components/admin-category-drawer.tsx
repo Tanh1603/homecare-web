@@ -6,6 +6,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
+import { GatewayApiError } from "@/shared/api/api-envelope";
 import {
   adminHttpApi,
   type CategoryRequirementPayload,
@@ -27,6 +28,8 @@ import {
   type CategoryRiskLevel,
   type CredentialTypeItem,
 } from "@/shared/api/service-categories";
+import { Alert, AlertDescription } from "@/shared/ui/alert";
+import { Button } from "@/shared/ui/button";
 import { FileUploader } from "@/shared/ui/file-uploader";
 import {
   FormDrawer,
@@ -191,19 +194,25 @@ function AdminCategoryDrawerInner({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  // Capture the snapshot loaded when opening so background refetches never replace the editing version silently.
+  const [loadedTarget, setLoadedTarget] = React.useState<AdminServiceCategoryItem | null>(
+    () => editTarget
+  );
   const initialThumbRef = React.useMemo(
-    () => serializeInitialThumbnail(editTarget),
-    [editTarget]
+    () => serializeInitialThumbnail(loadedTarget),
+    [loadedTarget]
   );
   const initialReqsRef = React.useMemo(
-    () => toInitialRequirements(editTarget),
-    [editTarget]
+    () => toInitialRequirements(loadedTarget),
+    [loadedTarget]
   );
 
   const [thumbnailRefs, setThumbnailRefs] = React.useState(initialThumbRef);
   const [uploadingThumb, setUploadingThumb] = React.useState(false);
   const [requirements, setRequirements] = React.useState<RequirementDraft[]>(initialReqsRef);
   const [creatingType, setCreatingType] = React.useState(false);
+  const [conflictMessage, setConflictMessage] = React.useState<string | null>(null);
+  const [reloadingLatest, setReloadingLatest] = React.useState(false);
   const sessionMediaIdsRef = React.useRef(new Set<string>());
 
   const credTypesQuery = useQuery({
@@ -226,7 +235,7 @@ function AdminCategoryDrawerInner({
 
   const form = useForm<CategoryFormValues>({
     resolver: zodResolver(categoryFormSchema),
-    defaultValues: toFormValues(editTarget),
+    defaultValues: toFormValues(loadedTarget),
   });
 
   const riskLevelValue = useWatch({ control: form.control, name: "riskLevel" });
@@ -265,9 +274,39 @@ function AdminCategoryDrawerInner({
   }
 
   function handleClose() {
-    if (saveMutation.isPending || uploadingThumb || creatingType) return;
+    if (saveMutation.isPending || uploadingThumb || creatingType || reloadingLatest) return;
     cancelSessionUploads();
     onClose();
+  }
+
+  async function handleReloadLatest() {
+    if (!loadedTarget) return;
+    setReloadingLatest(true);
+    try {
+      const res = await adminHttpApi.listServiceCategories({
+        q: loadedTarget.code,
+        page: 1,
+        size: 50,
+      });
+      const latest = res.items.find((item) => item.id === loadedTarget.id);
+      if (!latest) {
+        toast.error("Không tìm thấy phiên bản mới nhất của danh mục.");
+        return;
+      }
+      setLoadedTarget(latest);
+      form.reset(toFormValues(latest));
+      setRequirements(toInitialRequirements(latest));
+      setThumbnailRefs(serializeInitialThumbnail(latest));
+      setConflictMessage(null);
+      onSaved();
+      toast.info("Đã tải phiên bản mới nhất của danh mục. Vui lòng rà soát trước khi lưu.");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Không thể tải dữ liệu mới nhất."
+      );
+    } finally {
+      setReloadingLatest(false);
+    }
   }
 
   function handleThumbnailChange(nextSerialized: string) {
@@ -277,7 +316,7 @@ function AdminCategoryDrawerInner({
       nextRefs.map((item) => item.mediaId).filter((id): id is string => Boolean(id))
     );
     for (const item of nextRefs) {
-      if (item.mediaId && item.mediaId !== editTarget?.thumbnailMediaId) {
+      if (item.mediaId && item.mediaId !== loadedTarget?.thumbnailMediaId) {
         sessionMediaIdsRef.current.add(item.mediaId);
       }
     }
@@ -324,9 +363,9 @@ function AdminCategoryDrawerInner({
 
       const parsedThumb = parseUploadedMediaRefs(thumbnailRefs)[0];
       const hadOriginalThumb = Boolean(
-        editTarget?.thumbnailMediaId || editTarget?.thumbnailUrl
+        loadedTarget?.thumbnailMediaId || loadedTarget?.thumbnailUrl
       );
-      const clearThumbnail = Boolean(editTarget && hadOriginalThumb && !parsedThumb);
+      const clearThumbnail = Boolean(loadedTarget && hadOriginalThumb && !parsedThumb);
 
       const basePayload: SaveServiceCategoryPayload = {
         name: values.name.trim(),
@@ -338,6 +377,9 @@ function AdminCategoryDrawerInner({
         minWorkmanshipDays: Number(values.minWorkmanshipDays),
         maxWorkmanshipDays: Number(values.maxWorkmanshipDays),
         defaultWorkmanshipDays: Number(values.defaultWorkmanshipDays),
+        ...(typeof loadedTarget?.version === "number"
+          ? { version: loadedTarget.version }
+          : {}),
         ...(parsedThumb
           ? {
               thumbnailMediaId: parsedThumb.mediaId ?? null,
@@ -349,8 +391,8 @@ function AdminCategoryDrawerInner({
             : {}),
       };
 
-      if (editTarget) {
-        return adminHttpApi.updateServiceCategory(editTarget.id, basePayload);
+      if (loadedTarget) {
+        return adminHttpApi.updateServiceCategory(loadedTarget.id, basePayload);
       }
       return adminHttpApi.createServiceCategory({
         ...basePayload,
@@ -360,8 +402,9 @@ function AdminCategoryDrawerInner({
     },
     onSuccess: () => {
       sessionMediaIdsRef.current.clear();
+      setConflictMessage(null);
       toast.success(
-        editTarget
+        loadedTarget
           ? "Đã cập nhật danh mục dịch vụ."
           : "Đã tạo danh mục dịch vụ mới."
       );
@@ -369,6 +412,16 @@ function AdminCategoryDrawerInner({
       onClose();
     },
     onError: (err) => {
+      if (
+        err instanceof GatewayApiError &&
+        (err.status === 409 || err.errorCode === "CONFLICT")
+      ) {
+        const msg =
+          "Danh mục vừa được quản trị viên khác cập nhật. Dữ liệu bạn đang nhập vẫn được giữ nguyên — hãy tải lại bản mới nhất để đối chiếu trước khi lưu.";
+        setConflictMessage(msg);
+        toast.error(msg);
+        return;
+      }
       toast.error(
         err instanceof Error
           ? err.message
@@ -393,16 +446,18 @@ function AdminCategoryDrawerInner({
     <FormDrawer
       open={open}
       onClose={handleClose}
-      title={editTarget ? "Chỉnh sửa danh mục dịch vụ" : "Tạo danh mục dịch vụ"}
+      title={loadedTarget ? "Chỉnh sửa danh mục dịch vụ" : "Tạo danh mục dịch vụ"}
       description={
-        editTarget
-          ? `Cập nhật thông tin hiển thị, mức độ rủi ro nội bộ, yêu cầu hồ sơ năng lực (chính sách v${editTarget.policyVersion ?? 1}) và khung bảo hành tay nghề.`
+        loadedTarget
+          ? `Cập nhật thông tin hiển thị, mức độ rủi ro nội bộ, yêu cầu hồ sơ năng lực (chính sách v${loadedTarget.policyVersion ?? 1}) và khung bảo hành tay nghề.`
           : "Tạo danh mục dịch vụ kèm chính sách xác minh năng lực dùng chung cho đối tác, khách hàng và kỹ thuật viên."
       }
       isDirty={isDirty}
       saving={saveMutation.isPending}
-      submitDisabled={uploadingThumb || (Boolean(activeValue) && hasRequiredTechScope)}
-      submitLabel={editTarget ? "Lưu thay đổi" : "Tạo danh mục"}
+      submitDisabled={
+        uploadingThumb || reloadingLatest || (Boolean(activeValue) && hasRequiredTechScope)
+      }
+      submitLabel={loadedTarget ? "Lưu thay đổi" : "Tạo danh mục"}
       formId="admin-category-form"
       size="lg"
     >
@@ -411,6 +466,23 @@ function AdminCategoryDrawerInner({
         onSubmit={handleSubmit}
         className="space-y-5"
       >
+        {conflictMessage ? (
+          <Alert variant="destructive">
+            <AlertDescription className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <span>{conflictMessage}</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={reloadingLatest || saveMutation.isPending}
+                onClick={() => void handleReloadLatest()}
+              >
+                {reloadingLatest ? "Đang tải..." : "Tải lại dữ liệu mới nhất"}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
         <FormSection
           title="Thông tin chung"
           description="Mã danh mục chuẩn IN_HOA_GACH_DUOI là bất biến sau khi tạo."

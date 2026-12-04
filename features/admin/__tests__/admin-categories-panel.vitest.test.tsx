@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AdminCategoriesPanel } from "@/features/admin/components/admin-categories-panel";
 import { adminHttpApi } from "@/features/admin/api/admin.http";
+import { GatewayApiError } from "@/shared/api/api-envelope";
 import type { AdminServiceCategoryItem } from "@/shared/api/service-categories";
 
 vi.mock("next/navigation", () => ({
@@ -95,6 +96,7 @@ const sampleCategories: AdminServiceCategoryItem[] = [
     minWorkmanshipDays: 0,
     maxWorkmanshipDays: 30,
     defaultWorkmanshipDays: 14,
+    version: 2,
     offeringCount: 5,
     qualificationCount: 0,
     referenced: true,
@@ -167,7 +169,7 @@ describe("AdminCategoriesPanel", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: /Tạm ngưng/i }));
 
     await waitFor(() => {
-      expect(adminHttpApi.updateServiceCategoryStatus).toHaveBeenCalledWith("cat-1", false);
+      expect(adminHttpApi.updateServiceCategoryStatus).toHaveBeenCalledWith("cat-1", false, 2);
     });
   });
 
@@ -236,7 +238,7 @@ describe("AdminCategoriesPanel", () => {
     await waitFor(() => {
       expect(adminHttpApi.updateServiceCategory).toHaveBeenCalledWith(
         "cat-1",
-        expect.objectContaining({ name: "Vệ sinh máy lạnh Pro" })
+        expect.objectContaining({ name: "Vệ sinh máy lạnh Pro", version: 2 })
       );
     });
   });
@@ -329,6 +331,84 @@ describe("AdminCategoriesPanel", () => {
             }),
           ],
         })
+      );
+    });
+  });
+
+  it("handles 409 optimistic lock conflict without auto-retrying, preserves unsaved inputs, and reloads latest version on request", async () => {
+    vi.mocked(adminHttpApi.listServiceCategories)
+      .mockResolvedValueOnce({
+        items: sampleCategories,
+        pagination: { page: 1, size: 20, totalItems: 2, totalPages: 1 },
+      })
+      .mockResolvedValue({
+        items: [
+          {
+            ...sampleCategories[0],
+            name: "Bản từ admin khác",
+            version: 5,
+            policyVersion: 2,
+          },
+          sampleCategories[1],
+        ],
+        pagination: { page: 1, size: 20, totalItems: 2, totalPages: 1 },
+      });
+
+    vi.mocked(adminHttpApi.updateServiceCategory)
+      .mockRejectedValueOnce(
+        new GatewayApiError({
+          message: "Conflict",
+          status: 409,
+          errorCode: "CONFLICT",
+        })
+      )
+      .mockResolvedValueOnce({
+        ...sampleCategories[0],
+        name: "Bản gộp mới",
+        version: 6,
+      });
+
+    renderWithQuery(<AdminCategoriesPanel />);
+    await screen.findByText("Vệ sinh & Bảo dưỡng máy lạnh");
+
+    const editButtons = screen.getAllByRole("button", { name: "Chỉnh sửa" });
+    fireEvent.click(editButtons[0]);
+
+    const nameInput = screen.getByLabelText(/Tên danh mục/i) as HTMLInputElement;
+    fireEvent.change(nameInput, {
+      target: { value: "Tên chưa lưu của tôi" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Lưu thay đổi/i }));
+
+    // 409 preserves unsaved input, displays Vietnamese conflict prompt, and never auto-retries
+    expect(
+      await screen.findByText(/Danh mục vừa được quản trị viên khác cập nhật/i)
+    ).toBeInTheDocument();
+    expect(nameInput.value).toBe("Tên chưa lưu của tôi");
+    expect(adminHttpApi.updateServiceCategory).toHaveBeenCalledTimes(1);
+    expect(adminHttpApi.updateServiceCategory).toHaveBeenCalledWith(
+      "cat-1",
+      expect.objectContaining({ version: 2 })
+    );
+
+    // Explicit user reload loads latest version (5) cleanly
+    fireEvent.click(screen.getByRole("button", { name: /Tải lại dữ liệu mới nhất/i }));
+    await waitFor(() => {
+      expect((screen.getByLabelText(/Tên danh mục/i) as HTMLInputElement).value).toBe(
+        "Bản từ admin khác"
+      );
+    });
+
+    fireEvent.change(screen.getByLabelText(/Tên danh mục/i), {
+      target: { value: "Bản gộp mới" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Lưu thay đổi/i }));
+
+    await waitFor(() => {
+      expect(adminHttpApi.updateServiceCategory).toHaveBeenNthCalledWith(
+        2,
+        "cat-1",
+        expect.objectContaining({ name: "Bản gộp mới", version: 5 })
       );
     });
   });
