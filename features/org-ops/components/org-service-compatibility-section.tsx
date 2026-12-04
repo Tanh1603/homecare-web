@@ -52,6 +52,11 @@ export function OrgServiceCompatibilitySection({
     [categoryFields]
   );
 
+  const numericFields = React.useMemo(
+    () => categoryFields.filter((f) => f.active && f.fieldType === "NUMBER"),
+    [categoryFields]
+  );
+
   function toggleDeviceType(code: string, checked: boolean) {
     const nextTypes = checked
       ? Array.from(new Set([...spec.supportedDeviceTypes, code]))
@@ -94,6 +99,29 @@ export function OrgServiceCompatibilitySection({
       comparator,
     };
     onChangeSpec({ ...spec, attributeRules: [...withoutRule, rule] });
+  }
+
+  function updatePairedRangeRule(
+    specKey: string,
+    fallbackFieldCode: string,
+    useRange: boolean,
+    minCode?: string | null,
+    maxCode?: string | null
+  ) {
+    const withoutRule = spec.attributeRules.filter((r) => r.specKey !== specKey);
+    const nextRule: OfferingDeviceAttributeRule = useRange
+      ? {
+          specKey,
+          comparator: "RANGE_LINKED",
+          minLinkedFieldCode: minCode ?? fallbackFieldCode,
+          maxLinkedFieldCode: maxCode ?? fallbackFieldCode,
+        }
+      : {
+          specKey,
+          linkedFieldCode: fallbackFieldCode,
+          comparator: "LTE_LINKED",
+        };
+    onChangeSpec({ ...spec, attributeRules: [...withoutRule, nextRule] });
   }
 
   return (
@@ -160,30 +188,96 @@ export function OrgServiceCompatibilitySection({
                   <div className="space-y-1.5">
                     {linkableFields.map((field) => {
                       const mapping = LINKABLE_SPEC_MAP[field.code];
-                      const checked = spec.attributeRules.some(
+                      const activeRule = spec.attributeRules.find(
                         (r) =>
+                          r.specKey === mapping.specKey ||
                           r.linkedFieldCode === field.code ||
                           r.minLinkedFieldCode === field.code ||
                           r.maxLinkedFieldCode === field.code
                       );
+                      const checked = Boolean(activeRule);
+                      const isPairedRange =
+                        activeRule?.comparator === "RANGE_LINKED" ||
+                        Boolean(activeRule?.minLinkedFieldCode || activeRule?.maxLinkedFieldCode);
                       return (
-                        <label
-                          key={field.id}
-                          className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(e) => toggleLinkedFieldRule(field, e.target.checked)}
-                          />
-                          <span>
-                            {mapping.label} (liên kết trường{" "}
-                            <code className="rounded bg-muted px-1 py-0.5 text-[10px]">
-                              {field.label}
-                            </code>
-                            )
-                          </span>
-                        </label>
+                        <div key={field.id} className="space-y-2 rounded-md border px-2.5 py-1.5 text-xs">
+                          <label className="flex cursor-pointer items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => toggleLinkedFieldRule(field, e.target.checked)}
+                            />
+                            <span>
+                              {mapping.label} (liên kết trường{" "}
+                              <code className="rounded bg-muted px-1 py-0.5 text-[10px]">
+                                {field.label}
+                              </code>
+                              )
+                            </span>
+                          </label>
+                          {checked && field.fieldType === "NUMBER" && numericFields.length >= 2 ? (
+                            <div className="space-y-2 pl-5 pt-1">
+                              <label className="flex cursor-pointer items-center gap-2 text-[11px] text-muted-foreground">
+                                <input
+                                  type="checkbox"
+                                  checked={isPairedRange}
+                                  onChange={(e) =>
+                                    updatePairedRangeRule(
+                                      mapping.specKey,
+                                      field.code,
+                                      e.target.checked,
+                                      numericFields[0]?.code,
+                                      numericFields[1]?.code ?? field.code
+                                    )
+                                  }
+                                />
+                                <span>Giới hạn theo khoảng min/max từ 2 thông số</span>
+                              </label>
+                              {isPairedRange ? (
+                                <div className="grid grid-cols-2 gap-2">
+                                  <NativeSelect
+                                    aria-label={`Trường tối thiểu cho ${mapping.specKey}`}
+                                    value={activeRule?.minLinkedFieldCode ?? field.code}
+                                    onChange={(e) =>
+                                      updatePairedRangeRule(
+                                        mapping.specKey,
+                                        field.code,
+                                        true,
+                                        e.target.value,
+                                        activeRule?.maxLinkedFieldCode ?? field.code
+                                      )
+                                    }
+                                  >
+                                    {numericFields.map((nf) => (
+                                      <NativeSelectOption key={nf.id} value={nf.code}>
+                                        Min: {nf.label}
+                                      </NativeSelectOption>
+                                    ))}
+                                  </NativeSelect>
+                                  <NativeSelect
+                                    aria-label={`Trường tối đa cho ${mapping.specKey}`}
+                                    value={activeRule?.maxLinkedFieldCode ?? field.code}
+                                    onChange={(e) =>
+                                      updatePairedRangeRule(
+                                        mapping.specKey,
+                                        field.code,
+                                        true,
+                                        activeRule?.minLinkedFieldCode ?? field.code,
+                                        e.target.value
+                                      )
+                                    }
+                                  >
+                                    {numericFields.map((nf) => (
+                                      <NativeSelectOption key={nf.id} value={nf.code}>
+                                        Max: {nf.label}
+                                      </NativeSelectOption>
+                                    ))}
+                                  </NativeSelect>
+                                </div>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </div>
                       );
                     })}
                   </div>

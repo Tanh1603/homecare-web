@@ -1,9 +1,11 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AdminDisputesPanel } from "../components/admin-disputes-panel";
 import { disputesHttpApi } from "../api/disputes.http";
 import { useUiStore } from "@/shared/store/ui-store";
+
+let activeClient: QueryClient | null = null;
 
 function renderWithQueryClient(ui: React.ReactElement) {
   const client = new QueryClient({
@@ -12,6 +14,7 @@ function renderWithQueryClient(ui: React.ReactElement) {
       mutations: { retry: false },
     },
   });
+  activeClient = client;
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
@@ -21,7 +24,29 @@ describe("AdminDisputesPanel Notification Failed tab", () => {
     useUiStore.getState().resetUiStore();
   });
 
+  afterEach(() => {
+    cleanup();
+    activeClient?.clear();
+    activeClient = null;
+  });
+
   it("switches to Notification Failed tab via Zustand, inspects detail, and triggers retry with If-Match", async () => {
+    const listSpy = vi
+      .spyOn(disputesHttpApi, "adminListNotificationFailedBookings")
+      .mockResolvedValue([
+        {
+          bookingId: "bk-fail-1",
+          providerId: "prv-1",
+          requesterProfileId: "cust-1",
+          serviceName: "Ve sinh dieu hoa",
+          completionSubmittedAt: "2026-11-27T01:00:00Z",
+          notificationFailedAt: "2026-11-28T02:00:00Z",
+          notificationRetryCount: 1,
+          adminReviewReason: "NOTIFICATION_FAILED: 24h unconfirmed",
+          version: 5,
+        },
+      ]);
+
     const detailSpy = vi
       .spyOn(disputesHttpApi, "adminGetNotificationFailedBooking")
       .mockResolvedValue({
@@ -90,6 +115,10 @@ describe("AdminDisputesPanel Notification Failed tab", () => {
     fireEvent.click(screen.getByRole("button", { name: /Thử gửi lại thông báo/i }));
     await waitFor(() => {
       expect(retrySpy).toHaveBeenCalledWith("bk-fail-1", 4, "");
+      expect(listSpy).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(screen.getByText(/Số lần gửi lại:/i).parentElement?.textContent).toContain("1");
     });
   });
 });
