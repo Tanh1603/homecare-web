@@ -647,7 +647,7 @@ function AdminCategoryDrawerInner({
           onBusyChange={setCreatingType}
         />
 
-        <AdminCategoryFieldsSection categoryId={editTarget?.id ?? null} />
+        <AdminCategoryFieldsSection key={editTarget?.id ?? "new"} categoryId={editTarget?.id ?? null} />
 
         <FormSection
           title="Khung bảo hành tay nghề"

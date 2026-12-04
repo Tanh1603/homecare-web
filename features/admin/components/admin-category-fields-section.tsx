@@ -76,11 +76,6 @@ export function AdminCategoryFieldsSection({ categoryId }: AdminCategoryFieldsSe
     staleTime: 15_000,
   });
 
-  React.useEffect(() => {
-    setEditorOpen(false);
-    setDraft(EMPTY_FIELD_DRAFT);
-  }, [categoryId]);
-
   const invalidate = React.useCallback(() => {
     queryClient.invalidateQueries({ queryKey });
   }, [queryClient, queryKey]);

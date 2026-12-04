@@ -58,7 +58,6 @@ export function OrgPublicProfilePanel({
   organizationId: string;
   currentUserRole: OrganizationMemberRole;
 }) {
-  const queryClient = useQueryClient();
   const canEdit =
     currentUserRole === "ORG_OWNER" ||
     currentUserRole === "ORG_ADMIN" ||
@@ -74,82 +73,6 @@ export function OrgPublicProfilePanel({
   } = useQuery({
     queryKey: ["org-public-profile", organizationId],
     queryFn: () => organizationsApi.getCurrentPublicProfile(organizationId),
-  });
-
-  const [logoValue, setLogoValue] = React.useState("");
-  const [coverValue, setCoverValue] = React.useState("");
-  const [shortIntro, setShortIntro] = React.useState("");
-  const [detailedDescription, setDetailedDescription] = React.useState("");
-  const [publicPhone, setPublicPhone] = React.useState("");
-  const [publicEmail, setPublicEmail] = React.useState("");
-  const [logoUploading, setLogoUploading] = React.useState(false);
-  const [coverUploading, setCoverUploading] = React.useState(false);
-  const [previewOpen, setPreviewOpen] = React.useState(false);
-  const [formError, setFormError] = React.useState<string | null>(null);
-
-  const syncFromProfile = React.useCallback((p: ProviderPublicProfileManage) => {
-    setLogoValue(toMediaRefValue(p.logoMediaId, p.logoUrl, "Logo đơn vị", "PUBLIC_AVATAR"));
-    setCoverValue(toMediaRefValue(p.coverMediaId, p.coverUrl, "Ảnh bìa đơn vị", "PUBLIC_IMAGE"));
-    setShortIntro(p.shortIntro ?? "");
-    setDetailedDescription(p.detailedDescription ?? p.description ?? "");
-    setPublicPhone(p.publicPhone ?? "");
-    setPublicEmail(p.publicEmail ?? "");
-    setFormError(null);
-  }, []);
-
-  React.useEffect(() => {
-    if (profile) {
-      syncFromProfile(profile);
-    }
-  }, [profile, syncFromProfile]);
-
-  const initialLogoValue = profile
-    ? toMediaRefValue(profile.logoMediaId, profile.logoUrl, "Logo đơn vị", "PUBLIC_AVATAR")
-    : "";
-  const initialCoverValue = profile
-    ? toMediaRefValue(profile.coverMediaId, profile.coverUrl, "Ảnh bìa đơn vị", "PUBLIC_IMAGE")
-    : "";
-  const isDirty = Boolean(
-    profile &&
-      (logoValue !== initialLogoValue ||
-        coverValue !== initialCoverValue ||
-        shortIntro !== (profile.shortIntro ?? "") ||
-        detailedDescription !== (profile.detailedDescription ?? profile.description ?? "") ||
-        publicPhone !== (profile.publicPhone ?? "") ||
-        publicEmail !== (profile.publicEmail ?? ""))
-  );
-
-  const saveMutation = useMutation({
-    mutationFn: async () => {
-      if (!profile) return;
-      const logoRef = parseUploadedMediaRefs(logoValue)[0];
-      const coverRef = parseUploadedMediaRefs(coverValue)[0];
-      return organizationsApi.updatePublicProfile(
-        organizationId,
-        profile.id,
-        {
-          logoMediaId: logoRef?.mediaId ?? undefined,
-          clearLogo: Boolean(profile.logoMediaId && !logoRef?.mediaId),
-          coverMediaId: coverRef?.mediaId ?? undefined,
-          clearCover: Boolean(profile.coverMediaId && !coverRef?.mediaId),
-          shortIntro: shortIntro.trim(),
-          detailedDescription: detailedDescription.trim(),
-          publicPhone: publicPhone.trim(),
-          publicEmail: publicEmail.trim(),
-        },
-        profile.version
-      );
-    },
-    onSuccess: () => {
-      setFormError(null);
-      toast.success("Đã cập nhật hồ sơ công khai trên sàn dịch vụ");
-      void queryClient.invalidateQueries({ queryKey: ["org-public-profile", organizationId] });
-    },
-    onError: (err) => {
-      const msg = err instanceof Error ? err.message : "Không thể cập nhật hồ sơ công khai.";
-      setFormError(msg);
-      toast.error(msg);
-    },
   });
 
   if (isLoading) {
@@ -186,6 +109,104 @@ export function OrgPublicProfilePanel({
       </Card>
     );
   }
+
+  return (
+    <OrgPublicProfileForm
+      key={`${profile.id}:${profile.version ?? 0}`}
+      organizationId={organizationId}
+      canEdit={canEdit}
+      profile={profile}
+    />
+  );
+}
+
+function OrgPublicProfileForm({
+  organizationId,
+  canEdit,
+  profile,
+}: {
+  organizationId: string;
+  canEdit: boolean;
+  profile: ProviderPublicProfileManage;
+}) {
+  const queryClient = useQueryClient();
+
+  const initialLogoValue = toMediaRefValue(
+    profile.logoMediaId,
+    profile.logoUrl,
+    "Logo đơn vị",
+    "PUBLIC_AVATAR"
+  );
+  const initialCoverValue = toMediaRefValue(
+    profile.coverMediaId,
+    profile.coverUrl,
+    "Ảnh bìa đơn vị",
+    "PUBLIC_IMAGE"
+  );
+
+  const [logoValue, setLogoValue] = React.useState(initialLogoValue);
+  const [coverValue, setCoverValue] = React.useState(initialCoverValue);
+  const [shortIntro, setShortIntro] = React.useState(profile.shortIntro ?? "");
+  const [detailedDescription, setDetailedDescription] = React.useState(
+    profile.detailedDescription ?? profile.description ?? ""
+  );
+  const [publicPhone, setPublicPhone] = React.useState(profile.publicPhone ?? "");
+  const [publicEmail, setPublicEmail] = React.useState(profile.publicEmail ?? "");
+  const [logoUploading, setLogoUploading] = React.useState(false);
+  const [coverUploading, setCoverUploading] = React.useState(false);
+  const [previewOpen, setPreviewOpen] = React.useState(false);
+  const [formError, setFormError] = React.useState<string | null>(null);
+
+  const syncFromProfile = React.useCallback((p: ProviderPublicProfileManage) => {
+    setLogoValue(toMediaRefValue(p.logoMediaId, p.logoUrl, "Logo đơn vị", "PUBLIC_AVATAR"));
+    setCoverValue(toMediaRefValue(p.coverMediaId, p.coverUrl, "Ảnh bìa đơn vị", "PUBLIC_IMAGE"));
+    setShortIntro(p.shortIntro ?? "");
+    setDetailedDescription(p.detailedDescription ?? p.description ?? "");
+    setPublicPhone(p.publicPhone ?? "");
+    setPublicEmail(p.publicEmail ?? "");
+    setFormError(null);
+  }, []);
+
+  const isDirty = Boolean(
+    logoValue !== initialLogoValue ||
+      coverValue !== initialCoverValue ||
+      shortIntro !== (profile.shortIntro ?? "") ||
+      detailedDescription !== (profile.detailedDescription ?? profile.description ?? "") ||
+      publicPhone !== (profile.publicPhone ?? "") ||
+      publicEmail !== (profile.publicEmail ?? "")
+  );
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const logoRef = parseUploadedMediaRefs(logoValue)[0];
+      const coverRef = parseUploadedMediaRefs(coverValue)[0];
+      return organizationsApi.updatePublicProfile(
+        organizationId,
+        profile.id,
+        {
+          logoMediaId: logoRef?.mediaId ?? undefined,
+          clearLogo: Boolean(profile.logoMediaId && !logoRef?.mediaId),
+          coverMediaId: coverRef?.mediaId ?? undefined,
+          clearCover: Boolean(profile.coverMediaId && !coverRef?.mediaId),
+          shortIntro: shortIntro.trim(),
+          detailedDescription: detailedDescription.trim(),
+          publicPhone: publicPhone.trim(),
+          publicEmail: publicEmail.trim(),
+        },
+        profile.version
+      );
+    },
+    onSuccess: () => {
+      setFormError(null);
+      toast.success("Đã cập nhật hồ sơ công khai trên sàn dịch vụ");
+      void queryClient.invalidateQueries({ queryKey: ["org-public-profile", organizationId] });
+    },
+    onError: (err) => {
+      const msg = err instanceof Error ? err.message : "Không thể cập nhật hồ sơ công khai.";
+      setFormError(msg);
+      toast.error(msg);
+    },
+  });
 
   const parsedLogo = parseUploadedMediaRefs(logoValue)[0];
   const parsedCover = parseUploadedMediaRefs(coverValue)[0];
