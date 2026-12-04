@@ -573,6 +573,8 @@ export const orgOpsHttpApi = {
       active: boolean;
       publicationStatus?: OrgServiceItem["publicationStatus"];
       attributes?: Record<string, unknown>;
+      compatibilityMode?: OrgServiceItem["compatibilityMode"];
+      deviceCompatibility?: OrgServiceItem["deviceCompatibility"];
     }
   ): Promise<OrgServiceItem> {
     return requestGateway<OrgServiceItem>({
@@ -606,6 +608,8 @@ export const orgOpsHttpApi = {
       active?: boolean;
       publicationStatus?: OrgServiceItem["publicationStatus"];
       attributes?: Record<string, unknown>;
+      compatibilityMode?: OrgServiceItem["compatibilityMode"];
+      deviceCompatibility?: OrgServiceItem["deviceCompatibility"];
     }
   ): Promise<OrgServiceItem> {
     return requestGateway<OrgServiceItem>({
