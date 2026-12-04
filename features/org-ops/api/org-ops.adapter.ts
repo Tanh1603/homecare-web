@@ -94,6 +94,21 @@ export interface OrgServiceCoverageArea {
   active?: boolean;
 }
 
+export type OfferingPublicationStatus = "DRAFT" | "PUBLISHED" | "INACTIVE";
+
+export interface OfferingMediaItem {
+  mediaId: string;
+  url?: string | null;
+  displayOrder: number;
+}
+
+export interface OfferingPublishReadiness {
+  offeringId: string;
+  publicationStatus: OfferingPublicationStatus;
+  readyToPublish: boolean;
+  blockingReasons: string[];
+}
+
 export interface OrgServiceItem {
   id: string;
   providerId: string;
@@ -101,6 +116,14 @@ export interface OrgServiceItem {
   name: string;
   category: string;
   description?: string;
+  shortDescription?: string | null;
+  includedWork?: string | null;
+  excludedWork?: string | null;
+  preparationNotes?: string | null;
+  thumbnailMediaId?: string | null;
+  thumbnailUrl?: string | null;
+  galleryMedia?: OfferingMediaItem[];
+  publicationStatus?: OfferingPublicationStatus;
   basePrice: number;
   priceType?: "FIXED" | "QUOTE_REQUIRED";
   inspectionFee?: number | null;
