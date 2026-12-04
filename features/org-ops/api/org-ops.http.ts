@@ -12,6 +12,10 @@ import {
   requestGateway,
 } from "@/shared/api/http-client";
 import type {
+  CategoryEligibilityItem,
+  CredentialItem,
+} from "@/shared/api/service-category-lookup";
+import type {
   OrgBookingItem,
   OrgOrderItem,
   OrgProductItem,
@@ -307,16 +311,6 @@ export interface BookingDetailDto {
   createdAt?: string;
   version?: number;
   workUpdates?: BookingWorkUpdateDto[];
-}
-
-export interface CategoryQualificationItem {
-  id: string;
-  providerId: string;
-  category: string;
-  status: "UNVERIFIED" | "VERIFIED" | "REJECTED" | "REVOKED";
-  evidenceRefs?: string | null;
-  reason?: string | null;
-  verifiedAt?: string | null;
 }
 
 export interface BookingPaymentSummary {
@@ -1077,36 +1071,145 @@ export const orgOpsHttpApi = {
     });
   },
 
-  async listCurrentQualifications(
+  async listCurrentCredentials(
     organizationId: string
-  ): Promise<CategoryQualificationItem[]> {
-    return requestGateway<CategoryQualificationItem[]>({
-      url: "/providers/current/qualifications",
+  ): Promise<CredentialItem[]> {
+    return requestGateway<CredentialItem[]>({
+      url: "/providers/current/credentials",
       method: "GET",
       headers: gatewayHeaders({ organizationId }),
     });
   },
 
-  async upsertCurrentQualification(
+  async listCurrentEligibility(
     organizationId: string,
-    category: string,
-    evidenceRefs: string
-  ): Promise<CategoryQualificationItem> {
-    return requestGateway<CategoryQualificationItem>({
-      url: `/providers/current/qualifications/${encodeURIComponent(category)}`,
-      method: "POST",
+    category?: string
+  ): Promise<CategoryEligibilityItem[]> {
+    const query = category?.trim()
+      ? `?category=${encodeURIComponent(category.trim())}`
+      : "";
+    return requestGateway<CategoryEligibilityItem[]>({
+      url: `/providers/current/eligibility${query}`,
+      method: "GET",
       headers: gatewayHeaders({ organizationId }),
-      data: { evidenceRefs: evidenceRefs.trim() },
     });
   },
 
-  async deleteCurrentQualification(
+  async submitCurrentCredential(
     organizationId: string,
-    category: string
+    credentialTypeId: string,
+    payload: {
+      expiresAt?: string | null;
+      certificateNumber?: string | null;
+      issuedBy?: string | null;
+      evidenceRefs: string;
+    }
+  ): Promise<CredentialItem> {
+    return requestGateway<CredentialItem>({
+      url: `/providers/current/credentials/${encodeURIComponent(credentialTypeId)}`,
+      method: "POST",
+      headers: gatewayHeaders({ organizationId }),
+      data: {
+        expiresAt: payload.expiresAt || null,
+        certificateNumber: payload.certificateNumber?.trim() || null,
+        issuedBy: payload.issuedBy?.trim() || null,
+        evidenceRefs: payload.evidenceRefs.trim(),
+      },
+    });
+  },
+
+  async deleteCurrentCredential(
+    organizationId: string,
+    credentialId: string
   ): Promise<void> {
     await requestGateway<null>({
-      url: `/providers/current/qualifications/${encodeURIComponent(category)}`,
+      url: `/providers/current/credentials/${encodeURIComponent(credentialId)}`,
       method: "DELETE",
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+
+  async listCurrentCredentialHistory(
+    organizationId: string,
+    credentialId: string
+  ): Promise<import("@/shared/api/service-categories").CredentialHistoryItem[]> {
+    return requestGateway<import("@/shared/api/service-categories").CredentialHistoryItem[]>({
+      url: `/providers/current/credentials/${encodeURIComponent(credentialId)}/history`,
+      method: "GET",
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+
+  async listOrgTechnicianCredentials(
+    organizationId: string,
+    technicianId: string
+  ): Promise<CredentialItem[]> {
+    return requestGateway<CredentialItem[]>({
+      url: `/providers/current/technicians/${encodeURIComponent(technicianId)}/credentials`,
+      method: "GET",
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+
+  async listOrgTechnicianEligibility(
+    organizationId: string,
+    technicianId: string,
+    category?: string
+  ): Promise<CategoryEligibilityItem[]> {
+    const query = category?.trim()
+      ? `?category=${encodeURIComponent(category.trim())}`
+      : "";
+    return requestGateway<CategoryEligibilityItem[]>({
+      url: `/providers/current/technicians/${encodeURIComponent(technicianId)}/eligibility${query}`,
+      method: "GET",
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+
+  async submitOrgTechnicianCredential(
+    organizationId: string,
+    technicianId: string,
+    credentialTypeId: string,
+    payload: {
+      expiresAt?: string | null;
+      certificateNumber?: string | null;
+      issuedBy?: string | null;
+      evidenceRefs: string;
+    }
+  ): Promise<CredentialItem> {
+    return requestGateway<CredentialItem>({
+      url: `/providers/current/technicians/${encodeURIComponent(technicianId)}/credentials/${encodeURIComponent(credentialTypeId)}`,
+      method: "POST",
+      headers: gatewayHeaders({ organizationId }),
+      data: {
+        expiresAt: payload.expiresAt || null,
+        certificateNumber: payload.certificateNumber?.trim() || null,
+        issuedBy: payload.issuedBy?.trim() || null,
+        evidenceRefs: payload.evidenceRefs.trim(),
+      },
+    });
+  },
+
+  async deleteOrgTechnicianCredential(
+    organizationId: string,
+    technicianId: string,
+    credentialId: string
+  ): Promise<void> {
+    await requestGateway<null>({
+      url: `/providers/current/technicians/${encodeURIComponent(technicianId)}/credentials/${encodeURIComponent(credentialId)}`,
+      method: "DELETE",
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+
+  async listOrgTechnicianCredentialHistory(
+    organizationId: string,
+    technicianId: string,
+    credentialId: string
+  ): Promise<import("@/shared/api/service-categories").CredentialHistoryItem[]> {
+    return requestGateway<import("@/shared/api/service-categories").CredentialHistoryItem[]>({
+      url: `/providers/current/technicians/${encodeURIComponent(technicianId)}/credentials/${encodeURIComponent(credentialId)}/history`,
+      method: "GET",
       headers: gatewayHeaders({ organizationId }),
     });
   },

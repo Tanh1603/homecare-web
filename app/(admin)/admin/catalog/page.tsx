@@ -2,6 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { FolderTree, Package } from "lucide-react";
 import { adminApi } from "@/features/admin/api/admin.adapter";
+import { AdminCategoriesPanel } from "@/features/admin/components/admin-categories-panel";
 import { PageHeader } from "@/shared/ui/page-header";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { Badge } from "@/shared/ui/badge";
@@ -34,19 +35,29 @@ export default async function AdminCatalogPage({
   searchParams: Promise<{ page?: string; tab?: string }>;
 }) {
   const sp = await searchParams;
-  const tab = sp.tab === "products" ? "products" : "services";
+  const tab =
+    sp.tab === "products"
+      ? "products"
+      : sp.tab === "categories"
+        ? "categories"
+        : "services";
   const page = Math.max(1, Number(sp.page) || 1);
 
-  const pageData =
+  const [pageData, categoryLookup] =
     tab === "services"
-      ? await adminApi.listServicesCatalogPage(page, 20)
-      : await adminApi.listProductsCatalogPage(page, 20);
+      ? await Promise.all([
+          adminApi.listServicesCatalogPage(page, 20),
+          adminApi.listServiceCategoryLookup(),
+        ])
+      : tab === "products"
+        ? [await adminApi.listProductsCatalogPage(page, 20), undefined]
+        : [null, undefined];
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Dịch vụ & Sản phẩm"
-        description="Giám sát toàn bộ dịch vụ và sản phẩm (bao gồm các mục đang tạm ngưng)."
+        description="Giám sát toàn bộ dịch vụ, sản phẩm và cấu hình danh mục dịch vụ."
       />
 
       <div className="flex items-center gap-2">
@@ -72,9 +83,22 @@ export default async function AdminCatalogPage({
         >
           Sản phẩm
         </Link>
+        <Link
+          href="/admin/catalog?tab=categories"
+          className={cn(
+            "rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
+            tab === "categories"
+              ? "border-primary/30 bg-accent text-accent-foreground"
+              : "border-border bg-card text-muted-foreground hover:text-foreground"
+          )}
+        >
+          Danh mục dịch vụ
+        </Link>
       </div>
 
-      {pageData.items.length === 0 ? (
+      {tab === "categories" || !pageData ? (
+        <AdminCategoriesPanel />
+      ) : pageData.items.length === 0 ? (
         <EmptyState
           icon={FolderTree}
           title="Chưa có dữ liệu danh mục"
@@ -145,7 +169,7 @@ export default async function AdminCatalogPage({
                     <TableCell className="text-muted-foreground">
                       <p>
                         {item.type === "SERVICE"
-                          ? formatServiceCategory(item.category)
+                          ? formatServiceCategory(item.category, categoryLookup)
                           : item.category}
                       </p>
                       {item.productType ? (

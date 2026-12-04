@@ -2,77 +2,219 @@
 
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ShieldCheck } from "lucide-react";
+import { CalendarClock, Layers, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
-import {
-  orgOpsHttpApi,
-  type CategoryQualificationItem,
-} from "../api/org-ops.http";
+import { orgOpsHttpApi } from "../api/org-ops.http";
 import {
   parseUploadedMediaRefs,
   serializeUploadedMediaRefs,
 } from "@/shared/api/media-upload";
+import {
+  CREDENTIAL_STATUS_META,
+  getCredentialExpiryNotice,
+  resolveServiceCategoryName,
+  serializeCredentialDocuments,
+  toDateInputValue,
+  type CredentialItem,
+  type EffectiveRequirementStatus,
+} from "@/shared/api/service-categories";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
+import { CredentialHistoryList } from "@/shared/ui/credential-history-list";
 import { EvidenceDocumentsList } from "@/shared/ui/evidence-documents-list";
-import { Skeleton } from "@/shared/ui/skeleton";
 import { FileUploader } from "@/shared/ui/file-uploader";
+import { Input } from "@/shared/ui/input";
+import { Skeleton } from "@/shared/ui/skeleton";
 
-export type { CategoryQualificationItem };
+interface CredentialRequirementCard {
+  credentialTypeId: string;
+  credentialTypeCode: string;
+  credentialTypeName: string;
+  requiresExpiry: boolean;
+  categories: Array<{ code: string; name: string; active: boolean }>;
+  existing?: CredentialItem;
+}
 
-const HIGH_RISK_CATEGORIES = [
-  { code: "AC_REPAIR_INSTALL", label: "Sửa chữa & Lắp đặt máy lạnh" },
-  { code: "ELECTRICAL_REPAIR", label: "Sửa chữa điện dân dụng" },
-  { code: "WATER_HEATER_GAS", label: "Máy nước nóng & Thiết bị gas" },
-] as const;
-
-const STATUS_LABELS: Record<CategoryQualificationItem["status"], string> = {
-  UNVERIFIED: "Chờ duyệt",
-  VERIFIED: "Đã xác minh",
-  REJECTED: "Từ chối",
-  REVOKED: "Đã thu hồi",
-};
+function toExpiryIso(dateStr?: string): string | null {
+  const trimmed = dateStr?.trim();
+  if (!trimmed) return null;
+  return `${trimmed}T23:59:59Z`;
+}
 
 export function OrgQualificationsPanel({
   organizationId,
+  technicianId,
+  embedded = false,
+  onPendingStateChange,
 }: {
   organizationId: string;
+  technicianId?: string;
+  embedded?: boolean;
+  onPendingStateChange?: (state: { hasUnsavedDrafts: boolean; isUploading: boolean }) => void;
 }) {
   const queryClient = useQueryClient();
-  const [drafts, setDrafts] = React.useState<Record<string, string>>({});
+  const [docDrafts, setDocDrafts] = React.useState<Record<string, string>>({});
+  const [expiryDrafts, setExpiryDrafts] = React.useState<Record<string, string>>({});
   const [removingKey, setRemovingKey] = React.useState<string | null>(null);
-  const [uploadingByCategory, setUploadingByCategory] = React.useState<
-    Record<string, boolean>
-  >({});
+  const [uploadingByType, setUploadingByType] = React.useState<Record<string, boolean>>({});
+  const targetScope = technicianId ? "TECHNICIAN" : "ORGANIZATION";
 
-  const queryKey = ["org", organizationId, "qualifications"] as const;
+  const credQueryKey = technicianId
+    ? (["org", organizationId, "technician-credentials", technicianId] as const)
+    : (["org", organizationId, "credentials"] as const);
+  const eligQueryKey = technicianId
+    ? (["org", organizationId, "technician-eligibility", technicianId] as const)
+    : (["org", organizationId, "eligibility"] as const);
 
-  const qualificationsQuery = useQuery({
-    queryKey,
-    queryFn: () => orgOpsHttpApi.listCurrentQualifications(organizationId),
+  const credentialsQuery = useQuery({
+    queryKey: credQueryKey,
+    queryFn: () =>
+      technicianId
+        ? orgOpsHttpApi.listOrgTechnicianCredentials(organizationId, technicianId)
+        : orgOpsHttpApi.listCurrentCredentials(organizationId),
   });
 
-  const upsertMutation = useMutation({
-    mutationFn: (vars: { category: string; evidenceRefs: string }) =>
-      orgOpsHttpApi.upsertCurrentQualification(
-        organizationId,
-        vars.category,
-        vars.evidenceRefs
-      ),
-    onSuccess: (updated, vars) => {
-      queryClient.setQueryData<CategoryQualificationItem[]>(queryKey, (prev = []) => {
-        const exists = prev.some((it) => it.category === vars.category);
+  const eligibilityQuery = useQuery({
+    queryKey: eligQueryKey,
+    queryFn: () =>
+      technicianId
+        ? orgOpsHttpApi.listOrgTechnicianEligibility(organizationId, technicianId)
+        : orgOpsHttpApi.listCurrentEligibility(organizationId),
+  });
+
+  const cards = React.useMemo<CredentialRequirementCard[]>(() => {
+    const byType = new Map<string, CredentialRequirementCard>();
+    const credsByType = new Map<string, CredentialItem>();
+    for (const c of credentialsQuery.data ?? []) {
+      credsByType.set(c.credentialTypeId, c);
+    }
+
+    for (const cat of eligibilityQuery.data ?? []) {
+      for (const req of cat.requirements) {
+        if (req.targetScope !== targetScope) continue;
+        const existingCard = byType.get(req.credentialTypeId);
+        if (existingCard) {
+          if (!existingCard.categories.some((c) => c.code === cat.categoryCode)) {
+            existingCard.categories.push({
+              code: cat.categoryCode,
+              name: cat.categoryName,
+              active: cat.active,
+            });
+          }
+          existingCard.requiresExpiry = existingCard.requiresExpiry || req.requiresExpiry;
+        } else {
+          byType.set(req.credentialTypeId, {
+            credentialTypeId: req.credentialTypeId,
+            credentialTypeCode: req.credentialTypeCode,
+            credentialTypeName: req.credentialTypeName,
+            requiresExpiry: req.requiresExpiry,
+            categories: [
+              { code: cat.categoryCode, name: cat.categoryName, active: cat.active },
+            ],
+            existing: credsByType.get(req.credentialTypeId),
+          });
+        }
+      }
+    }
+
+    for (const cred of credentialsQuery.data ?? []) {
+      if (!byType.has(cred.credentialTypeId)) {
+        byType.set(cred.credentialTypeId, {
+          credentialTypeId: cred.credentialTypeId,
+          credentialTypeCode: cred.credentialTypeCode,
+          credentialTypeName: cred.credentialTypeName,
+          requiresExpiry: Boolean(cred.expiresAt),
+          categories: (cred.requiredByCategoryCodes ?? []).map((code) => ({
+            code,
+            name: resolveServiceCategoryName(code),
+            active: false,
+          })),
+          existing: cred,
+        });
+      }
+    }
+
+    return Array.from(byType.values());
+  }, [credentialsQuery.data, eligibilityQuery.data, targetScope]);
+
+  const isAnyUploading = React.useMemo(
+    () => Object.values(uploadingByType).some(Boolean),
+    [uploadingByType]
+  );
+
+  const hasUnsavedDrafts = React.useMemo(
+    () =>
+      cards.some((card) => {
+        const cred = card.existing;
+        const savedSerialized = cred
+          ? serializeCredentialDocuments(
+              cred.documents,
+              card.credentialTypeCode,
+              card.credentialTypeName
+            )
+          : "";
+        const savedExpiry = toDateInputValue(cred?.expiresAt);
+        const curDoc = docDrafts[card.credentialTypeId];
+        const curExpiry = expiryDrafts[card.credentialTypeId];
+        const docDirty = curDoc !== undefined && curDoc !== savedSerialized;
+        const expDirty = curExpiry !== undefined && curExpiry !== savedExpiry;
+        return docDirty || expDirty;
+      }),
+    [cards, docDrafts, expiryDrafts]
+  );
+
+  React.useEffect(() => {
+    onPendingStateChange?.({ hasUnsavedDrafts, isUploading: isAnyUploading });
+  }, [hasUnsavedDrafts, isAnyUploading, onPendingStateChange]);
+
+  const submitMutation = useMutation({
+    mutationFn: (vars: {
+      credentialTypeId: string;
+      expiresAt?: string | null;
+      evidenceRefs: string;
+    }) =>
+      technicianId
+        ? orgOpsHttpApi.submitOrgTechnicianCredential(
+            organizationId,
+            technicianId,
+            vars.credentialTypeId,
+            {
+              expiresAt: vars.expiresAt ?? null,
+              evidenceRefs: vars.evidenceRefs,
+            }
+          )
+        : orgOpsHttpApi.submitCurrentCredential(
+            organizationId,
+            vars.credentialTypeId,
+            {
+              expiresAt: vars.expiresAt ?? null,
+              evidenceRefs: vars.evidenceRefs,
+            }
+          ),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<CredentialItem[]>(credQueryKey, (prev = []) => {
+        const exists = prev.some((it) => it.id === updated.id);
         return exists
-          ? prev.map((it) => (it.category === vars.category ? updated : it))
+          ? prev.map((it) => (it.id === updated.id ? updated : it))
           : [...prev, updated];
       });
-      setDrafts((prev) => ({
-        ...prev,
-        [vars.category]: updated.evidenceRefs ?? vars.evidenceRefs,
-      }));
-      toast.success("Đã lưu và gửi chứng chỉ chuyên môn để Admin xét duyệt.");
+      void queryClient.invalidateQueries({ queryKey: eligQueryKey });
+      if (technicianId) {
+        void queryClient.invalidateQueries({ queryKey: ["org", organizationId, "eligibility"] });
+      }
+      setDocDrafts((prev) => {
+        const next = { ...prev };
+        delete next[updated.credentialTypeId];
+        return next;
+      });
+      setExpiryDrafts((prev) => {
+        const next = { ...prev };
+        delete next[updated.credentialTypeId];
+        return next;
+      });
+      toast.success("Đã gửi chứng chỉ để Admin xét duyệt.");
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Không thể gửi chứng chỉ.");
@@ -81,189 +223,319 @@ export function OrgQualificationsPanel({
 
   const removeMutation = useMutation({
     mutationFn: async (vars: {
-      category: string;
+      card: CredentialRequirementCard;
       objectKey: string;
-      remaining: ReturnType<typeof parseUploadedMediaRefs>;
-      nextSerialized: string;
+      removedMediaId?: string;
     }) => {
-      if (vars.remaining.length > 0) {
-        const updated = await orgOpsHttpApi.upsertCurrentQualification(
-          organizationId,
-          vars.category,
-          vars.nextSerialized
-        );
-        return { kind: "updated" as const, updated, vars };
+      const cred = vars.card.existing;
+      if (cred) {
+        if (technicianId) {
+          await orgOpsHttpApi.deleteOrgTechnicianCredential(organizationId, technicianId, cred.id);
+        } else {
+          await orgOpsHttpApi.deleteCurrentCredential(organizationId, cred.id);
+        }
       }
-      await orgOpsHttpApi.deleteCurrentQualification(organizationId, vars.category);
-      return { kind: "deleted" as const, vars };
+      if (!vars.removedMediaId) {
+        await orgOpsHttpApi.deleteOrganizationEvidence(organizationId, vars.objectKey);
+      }
+      return vars;
     },
-    onSuccess: (result) => {
-      const { vars } = result;
-      if (result.kind === "updated") {
-        queryClient.setQueryData<CategoryQualificationItem[]>(queryKey, (prev = []) =>
-          prev.map((it) => (it.category === vars.category ? result.updated : it))
-        );
-        setDrafts((prev) => ({
-          ...prev,
-          [vars.category]: result.updated.evidenceRefs ?? vars.nextSerialized,
-        }));
-        toast.success("Đã lưu và gửi chứng chỉ chuyên môn để Admin xét duyệt.");
-      } else {
-        queryClient.setQueryData<CategoryQualificationItem[]>(queryKey, (prev = []) =>
-          prev.filter((it) => it.category !== vars.category)
-        );
-        setDrafts((prev) => ({ ...prev, [vars.category]: "" }));
-        toast.success("Đã xóa chứng chỉ khỏi danh mục.");
-      }
-
-      if (!/^https?:\/\//i.test(vars.objectKey)) {
-        void orgOpsHttpApi
-          .deleteOrganizationEvidence(organizationId, vars.objectKey)
-          .catch(() => {});
+    onSuccess: (vars) => {
+      const typeId = vars.card.credentialTypeId;
+      queryClient.setQueryData<CredentialItem[]>(credQueryKey, (prev = []) =>
+        prev.filter((it) => it.credentialTypeId !== typeId)
+      );
+      setDocDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[typeId];
+        return copy;
+      });
+      toast.success("Đã rút hồ sơ đang chờ duyệt.");
+      void queryClient.invalidateQueries({ queryKey: eligQueryKey });
+      if (technicianId) {
+        void queryClient.invalidateQueries({ queryKey: ["org", organizationId, "eligibility"] });
       }
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Không thể xóa tệp chứng chỉ."
-      );
+      toast.error(err instanceof Error ? err.message : "Không thể gỡ tệp chứng chỉ.");
     },
-    onSettled: () => {
-      setRemovingKey(null);
-    },
+    onSettled: () => setRemovingKey(null),
   });
 
-  function persistQualification(category: string, evidenceRefs: string) {
-    const trimmed = evidenceRefs.trim();
-    if (!trimmed) {
-      toast.error("Vui lòng tải lên ít nhất 1 chứng chỉ chuyên môn.");
+  function persistCredential(card: CredentialRequirementCard, refs: string) {
+    const trimmedRefs = refs.trim();
+    if (!trimmedRefs) {
+      toast.error("Vui lòng tải lên ít nhất 1 tệp chứng chỉ.");
       return;
     }
-    upsertMutation.mutate({ category, evidenceRefs: trimmed });
+    const expDate =
+      expiryDrafts[card.credentialTypeId] ??
+      toDateInputValue(card.existing?.expiresAt);
+    if (card.requiresExpiry && !expDate) {
+      toast.error(`Vui lòng chọn ngày hết hạn cho "${card.credentialTypeName}".`);
+      return;
+    }
+    submitMutation.mutate({
+      credentialTypeId: card.credentialTypeId,
+      expiresAt: toExpiryIso(expDate),
+      evidenceRefs: trimmedRefs,
+    });
   }
 
-  function handleRemoveFile(category: string, objectKey: string, currentDraft: string) {
-    const currentRefs = parseUploadedMediaRefs(currentDraft);
+  function handleRemoveFile(
+    card: CredentialRequirementCard,
+    objectKey: string,
+    currentSerialized: string
+  ) {
+    const currentRefs = parseUploadedMediaRefs(currentSerialized);
+    const removed = currentRefs.find((item) => item.objectKey === objectKey);
     const remaining = currentRefs.filter((item) => item.objectKey !== objectKey);
     const nextSerialized = serializeUploadedMediaRefs(remaining);
-    setRemovingKey(objectKey);
-    removeMutation.mutate({ category, objectKey, remaining, nextSerialized });
+    const cred = card.existing;
+    // Rely strictly on backend-authoritative deletable flag so resubmitted PENDING records with prior review history stay protected.
+    const canDeleteDraft = Boolean(
+      cred && cred.deletable === true && remaining.length === 0
+    );
+    if (canDeleteDraft) {
+      setRemovingKey(objectKey);
+      removeMutation.mutate({
+        card,
+        objectKey,
+        removedMediaId: removed?.mediaId,
+      });
+      return;
+    }
+    setDocDrafts((prev) => ({
+      ...prev,
+      [card.credentialTypeId]: nextSerialized,
+    }));
+    if (remaining.length === 0 && cred) {
+      toast.info(
+        "Hồ sơ đã có lịch sử xét duyệt nên không thể xóa hoàn toàn. Vui lòng tải tệp mới và nhấn Cập nhật & gửi duyệt lại."
+      );
+    }
   }
 
-  const items = qualificationsQuery.data ?? [];
   const loadError =
-    qualificationsQuery.error instanceof Error
-      ? qualificationsQuery.error.message
-      : qualificationsQuery.isError
-        ? "Không thể tải danh sách chứng chỉ chuyên môn."
-        : null;
+    credentialsQuery.error instanceof Error
+      ? credentialsQuery.error.message
+      : credentialsQuery.isError
+        ? "Không thể tải danh sách chứng chỉ."
+        : eligibilityQuery.error instanceof Error
+          ? eligibilityQuery.error.message
+          : eligibilityQuery.isError
+            ? "Không thể tải yêu cầu năng lực theo danh mục."
+            : null;
 
-  return (
-    <Card id="qualifications" className="p-5 space-y-4 scroll-mt-20">
-      <div className="flex items-center gap-2">
-        <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
-        <h2 className="text-sm font-semibold text-foreground">
-          Chứng chỉ chuyên môn theo danh mục
-        </h2>
+  const content = (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
+          <h2 className="text-sm font-semibold text-foreground">
+            {technicianId
+              ? "Chứng chỉ hành nghề Kỹ thuật viên"
+              : "Hồ sơ chứng chỉ doanh nghiệp (Tái sử dụng theo danh mục)"}
+          </h2>
+        </div>
+        {!embedded ? (
+          <span className="text-xs text-muted-foreground">
+            Một chứng chỉ hợp lệ tự động áp dụng cho tất cả danh mục có cùng yêu cầu.
+          </span>
+        ) : null}
       </div>
 
       {loadError ? (
         <Alert variant="destructive">
-          <AlertDescription>{loadError}</AlertDescription>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <span>{loadError}</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                if (credentialsQuery.isError) void credentialsQuery.refetch();
+                if (eligibilityQuery.isError) void eligibilityQuery.refetch();
+              }}
+            >
+              Thử lại
+            </Button>
+          </AlertDescription>
         </Alert>
       ) : null}
 
-      {qualificationsQuery.isPending ? (
+      {credentialsQuery.isPending || eligibilityQuery.isPending ? (
         <div
-          className="grid gap-4 lg:grid-cols-3"
+          className={embedded ? "grid gap-4" : "grid gap-4 lg:grid-cols-2"}
           role="status"
           aria-busy="true"
           aria-label="Đang tải chứng chỉ"
         >
-          {HIGH_RISK_CATEGORIES.map((category) => (
-            <div key={category.code} className="flex flex-col gap-3 rounded-lg border border-border p-4">
+          {[0, 1].map((idx) => (
+            <div
+              key={idx}
+              className="flex flex-col gap-3 rounded-lg border border-border p-4"
+            >
               <Skeleton className="h-4 w-2/3" />
               <Skeleton className="h-3 w-full" />
               <Skeleton className="h-9 w-full" />
             </div>
           ))}
         </div>
+      ) : eligibilityQuery.isError ? null : cards.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          {technicianId
+            ? "Chuyên môn hiện tại của kỹ thuật viên chưa yêu cầu chứng chỉ cá nhân bắt buộc."
+            : "Hiện chưa có danh mục nào yêu cầu chứng chỉ năng lực từ doanh nghiệp."}
+        </p>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-3">
-          {HIGH_RISK_CATEGORIES.map((cat) => {
-            const current = items.find((it) => it.category === cat.code);
-            const status = current?.status;
-            const draft = drafts[cat.code] ?? current?.evidenceRefs ?? "";
-            const isUploading = Boolean(uploadingByCategory[cat.code]);
+        <div className={embedded ? "grid gap-4" : "grid gap-4 lg:grid-cols-2"}>
+          {cards.map((card) => {
+            const cred = card.existing;
+            const status: EffectiveRequirementStatus = cred?.effectiveStatus ?? "MISSING";
+            const statusMeta = CREDENTIAL_STATUS_META[status];
+            const expiryNotice = getCredentialExpiryNotice(cred?.expiresAt, status);
+            const savedSerialized = cred
+              ? serializeCredentialDocuments(
+                  cred.documents,
+                  card.credentialTypeCode,
+                  card.credentialTypeName
+                )
+              : "";
+            const draft = docDrafts[card.credentialTypeId] ?? savedSerialized;
+            const expiryValue =
+              expiryDrafts[card.credentialTypeId] ??
+              toDateInputValue(cred?.expiresAt);
+            const isUploading = Boolean(uploadingByType[card.credentialTypeId]);
             const isSaving =
-              (upsertMutation.isPending && upsertMutation.variables?.category === cat.code) ||
-              (removeMutation.isPending && removeMutation.variables?.category === cat.code);
+              (submitMutation.isPending &&
+                submitMutation.variables?.credentialTypeId === card.credentialTypeId) ||
+              (removeMutation.isPending &&
+                removeMutation.variables?.card.credentialTypeId ===
+                  card.credentialTypeId);
 
             return (
               <div
-                key={cat.code}
+                key={card.credentialTypeId}
                 className="flex flex-col justify-between gap-3 rounded-lg border border-border bg-surface-secondary/40 p-4"
               >
-                <div className="space-y-2">
+                <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
-                    <p className="text-xs font-semibold text-foreground">
-                      {cat.label}
-                    </p>
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-foreground">
+                        {card.credentialTypeName}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                        <code className="rounded bg-muted px-1.5 py-0.5 font-mono">
+                          {card.credentialTypeCode}
+                        </code>
+                        {card.categories.length > 1 ? (
+                          <span className="inline-flex items-center gap-1 rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
+                            <Layers className="h-3 w-3" aria-hidden="true" />
+                            Áp dụng {card.categories.length} danh mục
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
                     <Badge
-                      variant={
-                        status === "VERIFIED"
-                          ? "success"
-                          : status === "REJECTED" || status === "REVOKED"
-                            ? "destructive"
-                            : "outline"
-                      }
-                      className="shrink-0 text-[11px]"
+                      variant={statusMeta.badgeVariant}
+                      className="shrink-0 text-xs"
                     >
-                      {status ? STATUS_LABELS[status] : "Chưa nộp"}
+                      {statusMeta.label}
                     </Badge>
                   </div>
 
-                  {current?.reason ? (
+                  {card.categories.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {card.categories.map((cat) => (
+                        <Badge
+                          key={cat.code}
+                          variant="secondary"
+                          className="text-xs font-normal"
+                        >
+                          {cat.name}
+                        </Badge>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {cred?.rejectionReason ? (
                     <p className="text-xs text-destructive">
-                      Ghi chú: {current.reason}
+                      Lý do: {cred.rejectionReason}
                     </p>
                   ) : null}
+
+                  {expiryNotice ? (
+                    <p
+                      className={
+                        expiryNotice.severity === "destructive"
+                          ? "text-xs font-medium text-destructive"
+                          : "text-xs font-medium text-amber-700 dark:text-amber-400"
+                      }
+                    >
+                      {expiryNotice.message}
+                    </p>
+                  ) : null}
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor={`expiry-${card.credentialTypeId}`}
+                      className="flex items-center gap-1.5 text-xs font-medium text-foreground"
+                    >
+                      <CalendarClock className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                      <span>
+                        Ngày hết hạn {card.requiresExpiry ? "(bắt buộc)" : "(tùy chọn)"}
+                      </span>
+                    </label>
+                    <Input
+                      id={`expiry-${card.credentialTypeId}`}
+                      type="date"
+                      value={expiryValue}
+                      disabled={isSaving}
+                      onChange={(e) =>
+                        setExpiryDrafts((prev) => ({
+                          ...prev,
+                          [card.credentialTypeId]: e.target.value,
+                        }))
+                      }
+                      className="h-8 text-xs"
+                    />
+                  </div>
 
                   <FileUploader
                     value={draft}
                     showFileList={false}
                     onChange={(next) => {
-                      setDrafts((prev) => ({ ...prev, [cat.code]: next }));
-                      if (next.trim()) {
-                        persistQualification(cat.code, next);
-                      }
+                      setDocDrafts((prev) => ({
+                        ...prev,
+                        [card.credentialTypeId]: next,
+                      }));
                     }}
                     purpose="PRIVATE_DOCUMENT"
                     organizationId={organizationId}
                     scope="org"
-                    documentType={cat.code}
-                    inputLabel={`Chọn chứng chỉ ${cat.label}`}
-                    buttonLabel="Tải chứng chỉ"
+                    documentType={card.credentialTypeCode}
+                    inputLabel={`Chọn tệp ${card.credentialTypeName}`}
+                    buttonLabel="Tải tệp chứng chỉ"
                     onUploadingChange={(uploading) =>
-                      setUploadingByCategory((prev) => ({
+                      setUploadingByType((prev) => ({
                         ...prev,
-                        [cat.code]: uploading,
+                        [card.credentialTypeId]: uploading,
                       }))
                     }
                     disabled={isSaving}
                   />
 
-                  <div className="pt-1">
-                    <EvidenceDocumentsList
-                      organizationId={organizationId}
-                      value={draft}
-                      emptyText="Chưa có tệp chứng chỉ nào."
-                      onRemove={(objectKey) =>
-                        handleRemoveFile(cat.code, objectKey, draft)
-                      }
-                      removingKey={removingKey}
-                      disabled={isSaving || isUploading}
-                    />
-                  </div>
+                  <EvidenceDocumentsList
+                    organizationId={organizationId}
+                    value={draft}
+                    emptyText="Chưa có tệp chứng chỉ nào."
+                    onRemove={(objectKey) =>
+                      handleRemoveFile(card, objectKey, draft)
+                    }
+                    removingKey={removingKey}
+                    disabled={isSaving || isUploading}
+                  />
                 </div>
 
                 <Button
@@ -271,19 +543,50 @@ export function OrgQualificationsPanel({
                   size="sm"
                   variant="outline"
                   disabled={!draft.trim() || isSaving || isUploading}
-                  onClick={() => persistQualification(cat.code, draft)}
+                  onClick={() => persistCredential(card, draft)}
                 >
                   {isSaving
                     ? "Đang gửi..."
                     : isUploading
                       ? "Đang tải tệp..."
-                      : "Gửi duyệt chứng chỉ"}
+                      : cred
+                        ? "Cập nhật & gửi duyệt lại"
+                        : "Gửi duyệt chứng chỉ"}
                 </Button>
+
+                {cred ? (
+                  <CredentialHistoryList
+                    queryKey={
+                      technicianId
+                        ? ["org", organizationId, "technician-credential-history", technicianId, cred.id]
+                        : ["org", organizationId, "credential-history", cred.id]
+                    }
+                    fetchHistory={() =>
+                      technicianId
+                        ? orgOpsHttpApi.listOrgTechnicianCredentialHistory(
+                            organizationId,
+                            technicianId,
+                            cred.id
+                          )
+                        : orgOpsHttpApi.listCurrentCredentialHistory(organizationId, cred.id)
+                    }
+                  />
+                ) : null}
               </div>
             );
           })}
         </div>
       )}
+    </>
+  );
+
+  if (embedded) {
+    return <div className="space-y-3">{content}</div>;
+  }
+
+  return (
+    <Card id="qualifications" className="space-y-4 p-5 scroll-mt-20">
+      {content}
     </Card>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import type { PaginationMeta } from "@/shared/api/api-envelope";
 import { formatDate, formatDateTime, formatShortId, formatVnd } from "@/shared/lib/utils";
 import { Badge } from "@/shared/ui/badge";
@@ -21,6 +22,10 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { OperationCase } from "../lib/operation-cases";
 import { formatBookingServiceName, getServiceCategoryLabel } from "../lib/service-labels";
+import {
+  buildCategoryLookup,
+  useActiveServiceCategories,
+} from "@/shared/api/service-categories";
 
 export const BOOKING_STATUS_OPTIONS = {
   REQUESTED: "Chờ điều phối",
@@ -89,6 +94,11 @@ export function OrgOperationsWorkspace({
   const router = useRouter();
   const params = useSearchParams();
   const retained = Object.fromEntries(new URLSearchParams(params?.toString()).entries());
+  const categoriesQuery = useActiveServiceCategories();
+  const categoryLookup = React.useMemo(
+    () => buildCategoryLookup(categoriesQuery.data),
+    [categoriesQuery.data]
+  );
   const requestStatuses = Object.fromEntries(
     items.filter((item) => item.request).map((item) => [item.status, item.status])
   );
@@ -172,8 +182,8 @@ export function OrgOperationsWorkspace({
                   const customerName = req?.requesterName ?? primaryBooking?.customerName ?? "Khách hàng";
                   const address = req?.address ?? primaryBooking?.address ?? "Chưa có địa chỉ";
                   const serviceTitle = req
-                    ? getServiceCategoryLabel(req.serviceCategory)
-                    : formatBookingServiceName(primaryBooking?.serviceName ?? "Dịch vụ");
+                    ? getServiceCategoryLabel(req.serviceCategory, categoryLookup)
+                    : formatBookingServiceName(primaryBooking?.serviceName ?? "Dịch vụ", categoryLookup);
                   const scheduleRaw = primaryBooking?.scheduledAt ?? req?.preferredStart ?? null;
                   const techName = primaryBooking?.technicianName;
                   const isRequestOnly = Boolean(req && !c.bookings.length);

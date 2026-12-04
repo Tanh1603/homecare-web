@@ -5,17 +5,20 @@ import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { OrgTechnicianItem } from "../api/org-ops.adapter";
 import { orgOpsHttpApi } from "../api/org-ops.http";
-import { getServiceCategoryLabel, V01_SERVICE_CATEGORIES } from "../lib/service-labels";
+import { getServiceCategoryLabel } from "../lib/service-labels";
+import {
+  buildCategoryLookup,
+  useActiveServiceCategories,
+} from "@/shared/api/service-categories";
 import {
   AccountProvisioningStep,
   type ProvisionedAccountInfo,
 } from "@/features/organizations/components/account-provisioning-step";
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@/shared/ui/combobox";
 import { FormDrawer, FormField, FormSection } from "@/shared/ui/form-drawer";
+import { OrgQualificationsPanel } from "./org-qualifications-panel";
 import { Input } from "@/shared/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
-
-const specialtyOptions: readonly { code: string; label: string }[] = V01_SERVICE_CATEGORIES;
 
 export function TechnicianFormDrawer(props: {
   organizationId: string;
@@ -63,6 +66,24 @@ function TechnicianFormDrawerInner({
   );
   const [experienceYears, setExperienceYears] = React.useState(initialExp);
   const [status, setStatus] = React.useState<"ACTIVE" | "INACTIVE">(initialStatus);
+  const [techCredPending, setTechCredPending] = React.useState({
+    hasUnsavedDrafts: false,
+    isUploading: false,
+  });
+
+  const categoriesQuery = useActiveServiceCategories();
+  const categoryLookup = React.useMemo(
+    () => buildCategoryLookup(categoriesQuery.data),
+    [categoriesQuery.data]
+  );
+  const specialtyOptions = React.useMemo(
+    () =>
+      (categoriesQuery.data ?? []).map((cat) => ({
+        code: cat.code,
+        label: cat.name,
+      })),
+    [categoriesQuery.data]
+  );
 
   const currentSnapshot = JSON.stringify({
     provisionedId: provisioned?.userId ?? null,
@@ -71,7 +92,11 @@ function TechnicianFormDrawerInner({
     experienceYears,
     status,
   });
-  const isDirty = open && currentSnapshot !== initialSnapshot;
+  const isDirty =
+    open &&
+    (currentSnapshot !== initialSnapshot ||
+      techCredPending.hasUnsavedDrafts ||
+      techCredPending.isUploading);
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -93,8 +118,14 @@ function TechnicianFormDrawerInner({
       });
     },
     onSuccess: (saved) => {
-      toast.success(editTarget ? "Đã cập nhật hồ sơ kỹ thuật viên." : "Đã thêm kỹ thuật viên mới.");
       onSaved(saved);
+      if (techCredPending.hasUnsavedDrafts) {
+        toast.info(
+          'Đã lưu hồ sơ kỹ thuật viên. Vui lòng nhấn "Gửi duyệt chứng chỉ" hoặc "Cập nhật & gửi duyệt lại" để hoàn tất tải tài liệu.'
+        );
+        return;
+      }
+      toast.success(editTarget ? "Đã cập nhật hồ sơ kỹ thuật viên." : "Đã thêm kỹ thuật viên mới.");
       onClose();
     },
     onError: (err) => {
@@ -132,7 +163,7 @@ function TechnicianFormDrawerInner({
       isDirty={isDirty}
       saving={saveMutation.isPending}
       submitLabel={editTarget ? "Lưu cập nhật" : "Tạo kỹ thuật viên"}
-      submitDisabled={!editTarget && !provisioned}
+      submitDisabled={(!editTarget && !provisioned) || techCredPending.isUploading}
       formId="tech-step2-form"
       size="lg"
     >
@@ -187,19 +218,27 @@ function TechnicianFormDrawerInner({
                 </ComboboxContent>
               </Combobox>
               <div className="mt-2 flex flex-wrap gap-2">
-                {selectedSpecialties.map((code) => (
-                  <button
-                    key={code}
-                    type="button"
-                    className="rounded-md border px-2 py-1 text-sm hover:bg-muted"
-                    aria-label={`Bỏ ${getServiceCategoryLabel(code)}`}
-                    onClick={() =>
-                      setSelectedSpecialties((current) => current.filter((item) => item !== code))
-                    }
-                  >
-                    {getServiceCategoryLabel(code)} ×
-                  </button>
-                ))}
+                {selectedSpecialties.map((code) => {
+                  const label = getServiceCategoryLabel(code, categoryLookup);
+                  const isInactiveOrUnknown =
+                    !categoriesQuery.isPending &&
+                    code.trim().toUpperCase() !== "ALL" &&
+                    !categoryLookup.has(code.trim().toUpperCase());
+                  return (
+                    <button
+                      key={code}
+                      type="button"
+                      className="rounded-md border px-2 py-1 text-sm hover:bg-muted"
+                      aria-label={`Bỏ ${label}`}
+                      onClick={() =>
+                        setSelectedSpecialties((current) => current.filter((item) => item !== code))
+                      }
+                    >
+                      {label}
+                      {isInactiveOrUnknown ? " (tạm ngưng)" : ""} ×
+                    </button>
+                  );
+                })}
               </div>
             </FormField>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -227,6 +266,16 @@ function TechnicianFormDrawerInner({
           </FormSection>
         </form>
       )}
+      {editTarget ? (
+        <div className="mt-4 border-t border-border pt-4">
+          <OrgQualificationsPanel
+            organizationId={organizationId}
+            technicianId={editTarget.id}
+            embedded
+            onPendingStateChange={setTechCredPending}
+          />
+        </div>
+      ) : null}
     </FormDrawer>
   );
 }

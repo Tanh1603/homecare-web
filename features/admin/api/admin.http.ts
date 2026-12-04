@@ -1,6 +1,53 @@
 import { gatewayHeaders, requestGateway } from "@/shared/api/http-client";
-import type { CategoryQualificationItem } from "@/features/org-ops/api/org-ops.http";
+import type { PageResponse } from "@/shared/api/api-envelope";
+import type {
+  AdminServiceCategoryItem,
+  AdminTechnicianCredentialsGroup,
+  CategoryEligibilityItem,
+  CategoryRiskLevel,
+  CredentialHistoryItem,
+  CredentialItem,
+  CredentialStatus,
+  CredentialTargetScope,
+  CredentialTypeItem,
+} from "@/shared/api/service-category-lookup";
 import type { AdminUserItem } from "./admin.adapter";
+
+export interface CategoryRequirementPayload {
+  credentialTypeId: string;
+  targetScope: CredentialTargetScope;
+  required: boolean;
+  requiresExpiry: boolean;
+  displayOrder?: number;
+}
+
+export interface SaveCredentialTypePayload {
+  code?: string;
+  name: string;
+  description?: string | null;
+  defaultTargetScope?: CredentialTargetScope;
+  defaultRequiresExpiry?: boolean;
+  active?: boolean;
+}
+
+export interface SaveServiceCategoryPayload {
+  code?: string;
+  name: string;
+  description?: string | null;
+  thumbnailMediaId?: string | null;
+  thumbnailUrl?: string | null;
+  clearThumbnail?: boolean;
+  iconName?: string | null;
+  displayOrder: number;
+  active?: boolean;
+  requiresQualification?: boolean;
+  riskLevel?: CategoryRiskLevel;
+  requirements?: CategoryRequirementPayload[];
+  minWorkmanshipDays: number;
+  maxWorkmanshipDays: number;
+  defaultWorkmanshipDays: number;
+  version?: number;
+}
 
 export interface UserStatusResult {
   id: string;
@@ -32,31 +79,152 @@ export const adminHttpApi = {
     });
   },
 
-  async adminListProviderQualifications(
+  async adminListProviderCredentials(
     organizationId: string
-  ): Promise<CategoryQualificationItem[]> {
-    return requestGateway<CategoryQualificationItem[]>({
-      url: `/admin/providers/${encodeURIComponent(organizationId)}/qualifications`,
+  ): Promise<CredentialItem[]> {
+    return requestGateway<CredentialItem[]>({
+      url: `/admin/providers/${encodeURIComponent(organizationId)}/credentials`,
       method: "GET",
       headers: gatewayHeaders({ personal: true }),
     });
   },
 
-  async adminVerifyProviderQualification(
+  async adminListProviderTechnicianCredentials(
+    organizationId: string
+  ): Promise<AdminTechnicianCredentialsGroup[]> {
+    return requestGateway<AdminTechnicianCredentialsGroup[]>({
+      url: `/admin/providers/${encodeURIComponent(organizationId)}/technician-credentials`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    });
+  },
+
+  async adminListProviderEligibility(
     organizationId: string,
-    category: string,
+    category?: string
+  ): Promise<CategoryEligibilityItem[]> {
+    const query = category?.trim()
+      ? `?category=${encodeURIComponent(category.trim())}`
+      : "";
+    return requestGateway<CategoryEligibilityItem[]>({
+      url: `/admin/providers/${encodeURIComponent(organizationId)}/eligibility${query}`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    });
+  },
+
+  async adminVerifyCredential(
+    credentialId: string,
     payload: {
-      decision: "VERIFIED" | "REJECTED" | "REVOKED";
+      decision: Exclude<CredentialStatus, "PENDING">;
       reason?: string;
     }
-  ): Promise<CategoryQualificationItem> {
-    return requestGateway<CategoryQualificationItem>({
-      url: `/admin/providers/${encodeURIComponent(organizationId)}/qualifications/${encodeURIComponent(category)}/verify`,
+  ): Promise<CredentialItem> {
+    return requestGateway<CredentialItem>({
+      url: `/admin/credentials/${encodeURIComponent(credentialId)}/verify`,
       method: "POST",
       headers: gatewayHeaders({ personal: true }),
       data: {
         decision: payload.decision,
         reason: payload.reason?.trim() || undefined,
+      },
+    });
+  },
+
+  async adminListCredentialHistory(
+    credentialId: string
+  ): Promise<CredentialHistoryItem[]> {
+    return requestGateway<CredentialHistoryItem[]>({
+      url: `/admin/credentials/${encodeURIComponent(credentialId)}/history`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    });
+  },
+
+  async listCredentialTypes(params?: {
+    q?: string;
+    active?: boolean;
+  }): Promise<CredentialTypeItem[]> {
+    const query = new URLSearchParams();
+    if (params?.q?.trim()) query.set("q", params.q.trim());
+    if (typeof params?.active === "boolean") {
+      query.set("active", String(params.active));
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return requestGateway<CredentialTypeItem[]>({
+      url: `/admin/credential-types${suffix}`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    });
+  },
+
+  async createCredentialType(
+    payload: SaveCredentialTypePayload & { code: string }
+  ): Promise<CredentialTypeItem> {
+    return requestGateway<CredentialTypeItem>({
+      url: "/admin/credential-types",
+      method: "POST",
+      headers: gatewayHeaders({ personal: true }),
+      data: payload,
+    });
+  },
+
+  async listServiceCategories(params?: {
+    q?: string;
+    active?: boolean;
+    page?: number;
+    size?: number;
+  }): Promise<PageResponse<AdminServiceCategoryItem>> {
+    const query = new URLSearchParams({
+      page: String(params?.page ?? 1),
+      size: String(params?.size ?? 20),
+    });
+    if (params?.q?.trim()) query.set("q", params.q.trim());
+    if (typeof params?.active === "boolean") {
+      query.set("active", String(params.active));
+    }
+    return requestGateway<PageResponse<AdminServiceCategoryItem>>({
+      url: `/admin/service-categories?${query.toString()}`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    });
+  },
+
+  async createServiceCategory(
+    payload: SaveServiceCategoryPayload & { code: string }
+  ): Promise<AdminServiceCategoryItem> {
+    return requestGateway<AdminServiceCategoryItem>({
+      url: "/admin/service-categories",
+      method: "POST",
+      headers: gatewayHeaders({ personal: true }),
+      data: payload,
+    });
+  },
+
+  async updateServiceCategory(
+    id: string,
+    payload: Omit<SaveServiceCategoryPayload, "code" | "active">
+  ): Promise<AdminServiceCategoryItem> {
+    return requestGateway<AdminServiceCategoryItem>({
+      url: `/admin/service-categories/${encodeURIComponent(id)}`,
+      method: "PATCH",
+      headers: gatewayHeaders({ personal: true }),
+      data: payload,
+    });
+  },
+
+  async updateServiceCategoryStatus(
+    id: string,
+    active: boolean,
+    version?: number
+  ): Promise<AdminServiceCategoryItem> {
+    return requestGateway<AdminServiceCategoryItem>({
+      url: `/admin/service-categories/${encodeURIComponent(id)}/status`,
+      method: "PATCH",
+      headers: gatewayHeaders({ personal: true }),
+      data: {
+        active,
+        ...(typeof version === "number" ? { version } : {}),
       },
     });
   },

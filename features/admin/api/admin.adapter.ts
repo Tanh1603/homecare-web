@@ -4,6 +4,11 @@ import {
   type PageResponse,
 } from "@/shared/api/api-envelope";
 import { gatewayFetch } from "@/shared/api/gateway-client";
+import {
+  buildCategoryLookup,
+  type AdminServiceCategoryItem,
+  type ServiceCategoryItem,
+} from "@/shared/api/service-category-lookup";
 
 export interface AdminUserItem {
   id: string;
@@ -337,6 +342,20 @@ export const adminApi = {
       })),
       pagination: extractPaginationMeta(data, page, size),
     };
+  },
+
+  async listServiceCategoryLookup(): Promise<ReadonlyMap<string, ServiceCategoryItem>> {
+    try {
+      const data = await gatewayFetch<
+        PageResponse<AdminServiceCategoryItem> | AdminServiceCategoryItem[]
+      >("/admin/service-categories?page=1&size=100", {
+        organizationId: null,
+        scope: "personal",
+      });
+      return buildCategoryLookup(extractPageItems(data));
+    } catch {
+      return buildCategoryLookup([]);
+    }
   },
 
   async listCatalog(): Promise<CatalogItem[]> {

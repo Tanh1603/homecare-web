@@ -22,9 +22,13 @@ import { Skeleton } from "@/shared/ui/skeleton";
 import { cn } from "@/shared/lib/utils";
 import {
   formatBookingServiceName,
-  getServiceCategoryMeta,
+  getServiceCategoryLabel,
   PURPOSE_LABELS,
 } from "../lib/service-labels";
+import {
+  buildCategoryLookup,
+  useActiveServiceCategories,
+} from "@/shared/api/service-categories";
 
 export { formatBookingServiceName, PURPOSE_LABELS };
 
@@ -62,6 +66,7 @@ export function assignmentUnavailableLabel(reason?: string | null): string | nul
   const labels: Readonly<Record<string, string>> = {
     TECHNICIAN_OFFLINE: "Đang ngoại tuyến",
     SPECIALTY_MISMATCH: "Chưa đúng chuyên môn",
+    TECHNICIAN_QUALIFICATION_REQUIRED: "Thiếu chứng chỉ KTV bắt buộc",
     TECHNICIAN_SCHEDULE_CONFLICT: "Trùng lịch hẹn khác",
     NO_AVAILABLE_SCHEDULE: "Không có ca làm việc phù hợp",
     PROVIDER_NOT_ACTIVE: "Tổ chức chưa hoạt động",
@@ -147,6 +152,12 @@ export function OrgBookingAssignDialog({
   const [assignReason, setAssignReason] = React.useState("");
   const [techSearch, setTechSearch] = React.useState("");
 
+  const categoriesQuery = useActiveServiceCategories();
+  const categoryLookup = React.useMemo(
+    () => buildCategoryLookup(categoriesQuery.data),
+    [categoriesQuery.data]
+  );
+
   const assignmentQuery = useQuery({
     queryKey: ["org-booking-assignment", organizationId, assignTarget?.id],
     enabled: Boolean(assignTarget),
@@ -175,11 +186,11 @@ export function OrgBookingAssignDialog({
       if (!normalizedQuery) return true;
       if (c.fullName.toLowerCase().includes(normalizedQuery)) return true;
       return c.specialties.some((s) => {
-        const label = getServiceCategoryMeta(s)?.label ?? s;
+        const label = getServiceCategoryLabel(s, categoryLookup);
         return label.toLowerCase().includes(normalizedQuery) || s.toLowerCase().includes(normalizedQuery);
       });
     },
-    [normalizedQuery]
+    [categoryLookup, normalizedQuery]
   );
 
   const eligibleCandidates = candidates.filter((c) => !c.unavailableReason);
@@ -291,8 +302,9 @@ export function OrgBookingAssignDialog({
                     <dt className="text-muted-foreground">Loại lịch &amp; chuyên môn</dt>
                     <dd className="mt-0.5 font-medium text-foreground">
                       {PURPOSE_LABELS[assignmentBooking.purpose ?? ""] ?? "Dịch vụ"} ·{" "}
-                      {getServiceCategoryMeta(assignmentBooking.deviceType ?? "")?.label ??
-                        (assignmentBooking.deviceType || "Theo dịch vụ")}
+                      {assignmentBooking.deviceType
+                        ? getServiceCategoryLabel(assignmentBooking.deviceType, categoryLookup)
+                        : "Theo dịch vụ"}
                     </dd>
                   </div>
                 </div>
@@ -420,7 +432,7 @@ export function OrgBookingAssignDialog({
                                     {c.specialties.length > 0 ? (
                                       c.specialties.map((s) => (
                                         <Badge key={s} variant="secondary" className="text-[10px] font-normal">
-                                          {getServiceCategoryMeta(s)?.label ?? s}
+                                          {getServiceCategoryLabel(s, categoryLookup)}
                                         </Badge>
                                       ))
                                     ) : (

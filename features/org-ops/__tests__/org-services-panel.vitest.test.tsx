@@ -26,7 +26,7 @@ vi.mock("../api/org-ops.http", () => ({
     updateService: vi.fn(),
     replaceServiceCoverage: vi.fn(),
     deleteService: vi.fn(),
-    listCurrentQualifications: vi.fn(),
+    listCurrentEligibility: vi.fn(),
   },
 }));
 
@@ -34,6 +34,64 @@ vi.mock("@/shared/api/http-client", () => ({
   gatewayHeaders: () => ({ "x-homecare-scope": "personal" }),
   requestGateway: vi.fn(async ({ url }: { url: string }) => {
     switch (url) {
+      case "/service-categories":
+        return [
+          {
+            id: "cat-1",
+            code: "AC_CLEANING_MAINTENANCE",
+            name: "Vệ sinh & Bảo dưỡng máy lạnh",
+            displayOrder: 1,
+            active: true,
+            requiresQualification: false,
+            minWorkmanshipDays: 0,
+            maxWorkmanshipDays: 30,
+            defaultWorkmanshipDays: 14,
+          },
+          {
+            id: "cat-2",
+            code: "AC_REPAIR_INSTALL",
+            name: "Sửa chữa & Lắp đặt máy lạnh",
+            displayOrder: 2,
+            active: true,
+            requiresQualification: true,
+            minWorkmanshipDays: 7,
+            maxWorkmanshipDays: 90,
+            defaultWorkmanshipDays: 30,
+          },
+          {
+            id: "cat-3",
+            code: "ELECTRICAL_REPAIR",
+            name: "Sửa chữa điện dân dụng",
+            displayOrder: 3,
+            active: true,
+            requiresQualification: true,
+            minWorkmanshipDays: 7,
+            maxWorkmanshipDays: 90,
+            defaultWorkmanshipDays: 30,
+          },
+          {
+            id: "cat-4",
+            code: "PLUMBING",
+            name: "Sửa chữa ống nước & Thiết bị vệ sinh",
+            displayOrder: 4,
+            active: true,
+            requiresQualification: false,
+            minWorkmanshipDays: 7,
+            maxWorkmanshipDays: 90,
+            defaultWorkmanshipDays: 30,
+          },
+          {
+            id: "cat-5",
+            code: "SOLAR_PANEL_CARE",
+            name: "Bảo trì điện mặt trời",
+            displayOrder: 5,
+            active: true,
+            requiresQualification: true,
+            minWorkmanshipDays: 14,
+            maxWorkmanshipDays: 180,
+            defaultWorkmanshipDays: 30,
+          },
+        ];
       case "/locations/provinces":
         return [
           { officialCode: "01", name: "Thành phố Hà Nội" },
@@ -72,13 +130,55 @@ describe("OrgServicesPanel", () => {
     vi.clearAllMocks();
   });
 
-  it("renders Vietnamese category label in table and syncs NativeSelect, warranty range, and qualification alert in drawer", async () => {
-    vi.mocked(orgOpsHttpApi.listCurrentQualifications).mockResolvedValue([
+  it("renders Vietnamese category label in table and syncs NativeSelect, warranty range, and live eligibility checklist in drawer", async () => {
+    vi.mocked(orgOpsHttpApi.listCurrentEligibility).mockResolvedValue([
       {
-        id: "qualification-1",
-        providerId: "org-1",
-        category: "AC_REPAIR_INSTALL",
-        status: "UNVERIFIED",
+        categoryId: "cat-2",
+        categoryCode: "AC_REPAIR_INSTALL",
+        categoryName: "Sửa chữa & Lắp đặt máy lạnh",
+        riskLevel: "HIGH",
+        active: true,
+        requiresQualification: true,
+        eligible: false,
+        requirements: [
+          {
+            requirementId: "req-ac",
+            credentialTypeId: "ctype-ac",
+            credentialTypeCode: "REFRIGERATION_LICENSE",
+            credentialTypeName: "Chứng chỉ hành nghề điện lạnh",
+            targetScope: "ORGANIZATION",
+            required: true,
+            requiresExpiry: true,
+            effectiveStatus: "PENDING",
+            satisfied: false,
+            statusReason: "Đang chờ Admin xét duyệt",
+            documents: [],
+          },
+        ],
+      },
+      {
+        categoryId: "cat-3",
+        categoryCode: "ELECTRICAL_REPAIR",
+        categoryName: "Sửa chữa điện dân dụng",
+        riskLevel: "HIGH",
+        active: true,
+        requiresQualification: true,
+        eligible: false,
+        requirements: [
+          {
+            requirementId: "req-el",
+            credentialTypeId: "ctype-el",
+            credentialTypeCode: "ELECTRICAL_SAFETY_CERT",
+            credentialTypeName: "Chứng chỉ an toàn điện",
+            targetScope: "ORGANIZATION",
+            required: true,
+            requiresExpiry: true,
+            effectiveStatus: "MISSING",
+            satisfied: false,
+            statusReason: "Chưa nộp hồ sơ",
+            documents: [],
+          },
+        ],
       },
     ]);
     renderWithQuery(
@@ -89,9 +189,9 @@ describe("OrgServicesPanel", () => {
     );
 
     expect(
-      screen.getAllByText("Sửa chữa & Lắp đặt máy lạnh").length
-    ).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("Cần chứng chỉ")).toBeInTheDocument();
+      await screen.findByText("Sửa chữa & Lắp đặt máy lạnh")
+    ).toBeInTheDocument();
+    expect(await screen.findByText("Cần chứng chỉ")).toBeInTheDocument();
     expect((await screen.findAllByText("Chờ duyệt")).length).toBeGreaterThanOrEqual(1);
 
     fireEvent.click(screen.getByRole("button", { name: /Thêm dịch vụ/i }));
@@ -114,12 +214,27 @@ describe("OrgServicesPanel", () => {
     expect(warrantyInput.max).toBe("90");
     expect(warrantyInput.value).toBe("7");
     expect(
-      screen.getByText(/thuộc nhóm rủi ro cao/i)
+      screen.getByText("Chứng chỉ an toàn điện")
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Chứng chỉ chuyên môn/i })).toHaveAttribute(
       "href",
       "/org/services?tab=qualifications#qualifications"
     );
+
+    // Attempting to activate ineligible high-risk service is blocked on client
+    fireEvent.change(screen.getByLabelText(/Tên dịch vụ/i), {
+      target: { value: "Sửa điện test" },
+    });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Giá niêm yết (VNĐ)" }), {
+      target: { value: "200000" },
+    });
+    fireEvent.change(screen.getByLabelText(/Trạng thái hiển thị/i), {
+      target: { value: "ACTIVE" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Tạo dịch vụ/i }));
+    expect(
+      await screen.findByText(/Chưa đáp ứng đủ hồ sơ chứng chỉ hợp lệ để kích hoạt/i)
+    ).toBeInTheDocument();
   });
 
   it("saves official ward and province codes, with coverage in place before activation", async () => {
@@ -147,6 +262,7 @@ describe("OrgServicesPanel", () => {
 
     renderWithQuery(<OrgServicesPanel organizationId="org-1" initialServices={[]} />);
     fireEvent.click(screen.getByRole("button", { name: /Thêm dịch vụ/i }));
+    await screen.findByRole("option", { name: /Vệ sinh & Bảo dưỡng máy lạnh/i });
 
     fireEvent.change(screen.getByLabelText(/Tên dịch vụ/i), {
       target: { value: "Sửa ống nước gia đình" },
@@ -226,6 +342,7 @@ describe("OrgServicesPanel", () => {
     createMock.mockResolvedValue(sampleService);
     renderWithQuery(<OrgServicesPanel organizationId="org-1" initialServices={[]} />);
     fireEvent.click(screen.getByRole("button", { name: "Thêm dịch vụ" }));
+    await screen.findByRole("option", { name: /Vệ sinh & Bảo dưỡng máy lạnh/i });
     fireEvent.change(screen.getByLabelText(/Tên dịch vụ/i), {
       target: { value: sampleService.name },
     });
