@@ -299,6 +299,7 @@ export interface BookingDetailDto {
   address: string;
   addressSnapshot?: AddressSnapshotDto | null;
   notes?: string | null;
+  issueMediaIds?: string[];
   status: string;
   allocationStatus: string;
   quotedPrice: number;
@@ -1277,6 +1278,30 @@ export const orgOpsHttpApi = {
       url: `/organizations/${encodeURIComponent(organizationId)}/evidence?objectKey=${encodeURIComponent(objectKey)}`,
       method: "DELETE",
       headers: gatewayHeaders({ personal: true }),
+    });
+  },
+
+  async resolveBookingIssueMediaUrl(
+    organizationId: string,
+    bookingId: string,
+    mediaId: string
+  ): Promise<{ mediaId: string; url: string }> {
+    return requestGateway<{ mediaId: string; url: string }>({
+      url: `/bookings/${encodeURIComponent(bookingId)}/issue-media/${encodeURIComponent(mediaId)}/url`,
+      method: "GET",
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+
+  async resolveServiceRequestIssueMediaUrl(
+    organizationId: string,
+    requestId: string,
+    mediaId: string
+  ): Promise<{ mediaId: string; url: string }> {
+    return requestGateway<{ mediaId: string; url: string }>({
+      url: `/service-requests/${encodeURIComponent(requestId)}/issue-media/${encodeURIComponent(mediaId)}/url`,
+      method: "GET",
+      headers: gatewayHeaders({ organizationId }),
     });
   },
 };
