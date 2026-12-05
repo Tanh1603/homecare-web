@@ -28,6 +28,7 @@ export interface OrgBookingItem {
   allocationStatus?: string;
   purpose?: "REPAIR" | "INSTALLATION" | string;
   productReady?: boolean;
+  issueMediaIds?: string[];
   rescheduleCount?: number;
   pendingRescheduleStart?: string | null;
   pendingRescheduleEnd?: string | null;
@@ -188,6 +189,7 @@ export interface OrgServiceRequestItem {
   repairBookingId?: string | null;
   acceptedQuotationId?: string | null;
   issueDescription?: string | null;
+  issueMediaIds?: string[];
   preferredStart: string;
   address: string;
   formattedAddress?: string | null;

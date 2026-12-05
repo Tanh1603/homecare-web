@@ -656,11 +656,51 @@ export function OrgOperationCaseDetail({
 
       {/* Financial & Issue Summary */}
       <section className="grid gap-4 rounded-xl border border-border bg-card p-4 sm:grid-cols-2">
-        <div className="space-y-1 text-sm">
+        <div className="space-y-2 text-sm">
           <p className="text-xs text-muted-foreground">Mô tả sự cố / Yêu cầu</p>
           <p className="text-foreground">
-            {request?.issueDescription?.trim() || "Không có ghi chú thêm từ khách hàng."}
+            {request?.issueDescription?.trim() || activeBooking?.notes?.trim() || "Không có ghi chú thêm từ khách hàng."}
           </p>
+          {(() => {
+            const requestMedia = request?.issueMediaIds ?? [];
+            const bookingMedia = activeBooking?.issueMediaIds ?? [];
+            const source = requestMedia.length > 0 && request?.id
+              ? { kind: "request" as const, id: request.id, mediaIds: requestMedia }
+              : bookingMedia.length > 0 && activeBooking?.id
+                ? { kind: "booking" as const, id: activeBooking.id, mediaIds: bookingMedia }
+                : null;
+            if (!source) return null;
+            return (
+              <div className="space-y-1.5 pt-1">
+                <p className="text-xs text-muted-foreground">
+                  Ảnh sự cố khách hàng ({source.mediaIds.length})
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {source.mediaIds.map((mediaId, index) => (
+                    <button
+                      key={mediaId}
+                      type="button"
+                      className="rounded-md border border-border bg-muted/40 px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                      onClick={async () => {
+                        try {
+                          const res = source.kind === "request"
+                            ? await orgOpsHttpApi.resolveServiceRequestIssueMediaUrl(organizationId, source.id, mediaId)
+                            : await orgOpsHttpApi.resolveBookingIssueMediaUrl(organizationId, source.id, mediaId);
+                          if (res?.url) {
+                            window.open(res.url, "_blank", "noopener,noreferrer");
+                          }
+                        } catch {
+                          toast.error("Không thể mở ảnh sự cố lúc này.");
+                        }
+                      }}
+                    >
+                      Xem ảnh #{index + 1}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
         </div>
         <div className="space-y-1 text-sm">
           <p className="text-xs text-muted-foreground">Tài chính & Thanh toán</p>
