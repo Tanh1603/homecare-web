@@ -167,6 +167,12 @@ export function OrgOperationCaseDetail({
     enabled: Boolean(activeBookingId),
   });
 
+  const partsUsageQuery = useQuery({
+    queryKey: ["org", organizationId, "booking-parts-usage", activeBookingId],
+    queryFn: () => orgOpsHttpApi.listBookingPartsUsage(organizationId, activeBookingId!),
+    enabled: Boolean(activeBookingId),
+  });
+
   const diagQuery = useQuery({
     queryKey: ["org", organizationId, "booking-detail", request?.diagnosticBookingId],
     queryFn: () => orgOpsHttpApi.getBooking(organizationId, request!.diagnosticBookingId!),
@@ -649,6 +655,55 @@ export function OrgOperationCaseDetail({
                   </ul>
                 </div>
               ) : null}
+
+              {activeBooking.completionSummary?.trim() ? (
+                <div className="rounded-lg border border-border bg-muted/30 p-3">
+                  <p className="text-xs font-medium text-muted-foreground">Tóm tắt hoàn thành</p>
+                  <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">
+                    {activeBooking.completionSummary}
+                  </p>
+                </div>
+              ) : null}
+
+              <div className="space-y-2 border-t border-border pt-3">
+                <p className="text-xs font-medium text-muted-foreground">Vật tư đã sử dụng thực tế</p>
+                {partsUsageQuery.isLoading ? (
+                  <div className="space-y-2" aria-label="Đang tải vật tư thực tế">
+                    <Skeleton className="h-4 w-2/3" />
+                    <Skeleton className="h-4 w-1/2" />
+                  </div>
+                ) : partsUsageQuery.isError ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2" role="alert">
+                    <p className="text-xs text-destructive">Không tải được vật tư đã sử dụng.</p>
+                    <Button type="button" size="sm" variant="outline" onClick={() => void partsUsageQuery.refetch()}>
+                      Thử lại
+                    </Button>
+                  </div>
+                ) : partsUsageQuery.data?.length ? (
+                  <ul className="grid gap-2 sm:grid-cols-2">
+                    {partsUsageQuery.data.map((part) => (
+                      <li key={part.id} className="rounded-lg border border-border bg-card p-3 text-sm">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-medium text-foreground">{part.partName}</span>
+                          <Badge variant="outline">SL {part.quantity}</Badge>
+                        </div>
+                        {part.partCode ? <p className="mt-1 text-xs text-muted-foreground">Mã: {part.partCode}</p> : null}
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Đơn giá ghi nhận: {formatVnd(part.unitPrice)}
+                        </p>
+                        {part.partsWarrantyStatus ? (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Bảo hành linh kiện: {part.partsWarrantyStatus}
+                            {part.warrantyIssuer ? ` · ${part.warrantyIssuer}` : ""}
+                          </p>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-muted-foreground">Chưa có vật tư thực tế được ghi nhận cho Booking này.</p>
+                )}
+              </div>
             </div>
           ) : null}
         </section>

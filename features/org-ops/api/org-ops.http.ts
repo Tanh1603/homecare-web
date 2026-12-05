@@ -313,6 +313,20 @@ export interface BookingDetailDto {
   createdAt?: string;
   version?: number;
   workUpdates?: BookingWorkUpdateDto[];
+  completionSummary?: string | null;
+}
+
+export interface BookingPartsUsageDto {
+  id: string;
+  bookingId: string;
+  partName: string;
+  partCode?: string | null;
+  quantity: number;
+  partSource?: string | null;
+  unitPrice: number;
+  partsWarrantyStatus?: string | null;
+  warrantyIssuer?: string | null;
+  createdAt: string;
 }
 
 export interface BookingPaymentSummary {
@@ -387,6 +401,17 @@ export const orgOpsHttpApi = {
   ): Promise<BookingDetailDto> {
     return requestGateway<BookingDetailDto>({
       url: `/bookings/${encodeURIComponent(bookingId)}`,
+      method: "GET",
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+
+  async listBookingPartsUsage(
+    organizationId: string,
+    bookingId: string
+  ): Promise<BookingPartsUsageDto[]> {
+    return requestGateway<BookingPartsUsageDto[]>({
+      url: `/bookings/${encodeURIComponent(bookingId)}/parts-usage`,
       method: "GET",
       headers: gatewayHeaders({ organizationId }),
     });
