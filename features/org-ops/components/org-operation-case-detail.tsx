@@ -688,6 +688,11 @@ export function OrgOperationCaseDetail({
                           <Badge variant="outline">SL {part.quantity}</Badge>
                         </div>
                         {part.partCode ? <p className="mt-1 text-xs text-muted-foreground">Mã: {part.partCode}</p> : null}
+                        {part.orderLineId ? (
+                          <p className="mt-1 font-mono text-xs text-muted-foreground">
+                            Đơn linh kiện: #{formatShortId(part.orderLineId)}
+                          </p>
+                        ) : null}
                         <p className="mt-1 text-xs text-muted-foreground">
                           Đơn giá ghi nhận: {formatVnd(part.unitPrice)}
                         </p>

@@ -105,6 +105,20 @@ export const organizationsHttpAdapter = {
     return normalizeOrganization(data);
   },
 
+  async upgradeOrganizationType(
+    organizationId: string,
+    targetType: "SERVICE" | "COMMERCE" | "BOTH",
+    version?: number
+  ): Promise<Organization> {
+    const data = await requestGateway<Record<string, unknown>>({
+      url: `/organizations/${encodeURIComponent(organizationId)}/upgrade-type`,
+      method: "POST",
+      headers: gatewayHeaders({ version, personal: true }),
+      data: { targetType },
+    });
+    return normalizeOrganization(data);
+  },
+
   async presignEvidenceUpload(input: {
     fileName: string;
     contentType: string;
@@ -179,6 +193,15 @@ export const organizationsHttpAdapter = {
   async approveUpgrade(organizationId: string): Promise<Organization> {
     const data = await requestGateway<Record<string, unknown>>({
       url: `/admin/organizations/${encodeURIComponent(organizationId)}/approve-upgrade`,
+      method: "POST",
+      headers: gatewayHeaders({ personal: true }),
+    });
+    return normalizeOrganization(data);
+  },
+
+  async approveTypeUpgrade(organizationId: string): Promise<Organization> {
+    const data = await requestGateway<Record<string, unknown>>({
+      url: `/admin/organizations/${encodeURIComponent(organizationId)}/approve-type-upgrade`,
       method: "POST",
       headers: gatewayHeaders({ personal: true }),
     });
