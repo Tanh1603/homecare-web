@@ -7,7 +7,7 @@ test.describe("MVP-0 /register/org Browser E2E", () => {
     page,
   }) => {
     await page.goto("/register/org");
-    await expect(page.getByRole("heading", { name: /Đăng ký đối tác Organization/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Thông tin pháp lý & Liên hệ/i })).toBeVisible();
 
     const typeSelect = page.locator("#type");
     const legalSelect = page.locator("#legalEntityType");
