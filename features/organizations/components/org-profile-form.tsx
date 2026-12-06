@@ -20,6 +20,7 @@ import {
   type UpdateOrganizationInput,
 } from "../contracts/organization";
 import { organizationsApi } from "../api";
+import { organizationsHttpAdapter } from "../api/organizations.http";
 import { OrgEvidenceUploader } from "./org-evidence-uploader";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Badge } from "@/shared/ui/badge";
@@ -141,6 +142,27 @@ export function OrgProfileForm({
     },
   });
 
+  const upgradeTypeMutation = useMutation({
+    mutationFn: () =>
+      organizationsHttpAdapter.upgradeOrganizationType(
+        organizationId,
+        "BOTH",
+        orgSnapshot?.version
+      ),
+    onSuccess: (updated) => {
+      setOrgSnapshot(updated);
+      toast.success("Đã gửi yêu cầu mở rộng sang Dịch vụ & Bán hàng. Chờ Admin duyệt.");
+      router.refresh();
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Không thể gửi yêu cầu mở rộng lĩnh vực"
+      );
+    },
+  });
+
   const isDirty = form.formState.isDirty;
   const saving = updateMutation.isPending;
   const upgrading = upgradeMutation.isPending;
@@ -211,12 +233,31 @@ export function OrgProfileForm({
           </div>
           <div>
             <p className="text-xs text-muted-foreground">Lĩnh vực hoạt động</p>
-            <p className="mt-0.5 font-medium">
-              {initialOrganization
-                ? ORGANIZATION_TYPE_LABELS[initialOrganization.type] ??
-                  initialOrganization.type
-                : "—"}
-            </p>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2">
+              <p className="font-medium">
+                {orgSnapshot
+                  ? ORGANIZATION_TYPE_LABELS[orgSnapshot.type] ??
+                    orgSnapshot.type
+                  : "—"}
+              </p>
+              {isOwner &&
+              orgSnapshot &&
+              orgSnapshot.status === "APPROVED" &&
+              orgSnapshot.type !== "BOTH" &&
+              !orgSnapshot.pendingTypeUpgrade ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={upgradeTypeMutation.isPending}
+                  onClick={() => upgradeTypeMutation.mutate()}
+                >
+                  {upgradeTypeMutation.isPending
+                    ? "Đang gửi..."
+                    : "Mở rộng Bán hàng & Dịch vụ"}
+                </Button>
+              ) : null}
+            </div>
           </div>
           <div>
             <p className="text-xs text-muted-foreground">Loại hình pháp lý</p>
@@ -388,6 +429,19 @@ export function OrgProfileForm({
                   ] ?? orgSnapshot.pendingLegalEntityUpgrade}
                 </strong>{" "}
                 chờ quản trị viên phê duyệt.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
+          {orgSnapshot?.pendingTypeUpgrade ? (
+            <Alert variant="warning">
+              <AlertDescription className="text-xs">
+                Đang có yêu cầu mở rộng lĩnh vực sang{" "}
+                <strong>
+                  {ORGANIZATION_TYPE_LABELS[orgSnapshot.pendingTypeUpgrade] ??
+                    orgSnapshot.pendingTypeUpgrade}
+                </strong>{" "}
+                chờ quản trị viên phê duyệt. Quyền thương mại chỉ kích hoạt sau khi duyệt.
               </AlertDescription>
             </Alert>
           ) : null}

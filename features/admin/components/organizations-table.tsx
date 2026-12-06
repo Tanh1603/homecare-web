@@ -205,6 +205,11 @@ export function OrganizationsTable({
               Chờ duyệt nâng cấp pháp nhân
             </p>
           ) : null}
+          {row.original.pendingTypeUpgrade ? (
+            <p className="text-[11px] font-medium text-warning">
+              Chờ duyệt mở rộng lĩnh vực
+            </p>
+          ) : null}
           {row.original.rejectReason ? (
             <p
               className="max-w-50 truncate text-[11px] text-destructive"
@@ -270,6 +275,15 @@ export function OrganizationsTable({
                         org.status !== "APPROVED",
                       onSelect: () =>
                         setDialog({ kind: "APPROVE_UPGRADE", org }),
+                    },
+                    {
+                      id: "approve-type-upgrade",
+                      label: "Duyệt nâng cấp lĩnh vực",
+                      icon: ShieldCheck,
+                      hidden:
+                        !org.pendingTypeUpgrade || org.status !== "APPROVED",
+                      onSelect: () =>
+                        setDialog({ kind: "APPROVE_TYPE_UPGRADE", org }),
                     },
                     {
                       id: "reactivate",

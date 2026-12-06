@@ -300,6 +300,14 @@ export function OrganizationWorkspaceShell({
                         setDialog({ kind: "APPROVE_UPGRADE", org }),
                     },
                     {
+                      id: "approve-type-upgrade",
+                      label: "Duyệt nâng cấp lĩnh vực",
+                      icon: ShieldCheck,
+                      hidden: !org.pendingTypeUpgrade,
+                      onSelect: () =>
+                        setDialog({ kind: "APPROVE_TYPE_UPGRADE", org }),
+                    },
+                    {
                       id: "reactivate",
                       label: "Kích hoạt lại",
                       icon: CheckCircle2,

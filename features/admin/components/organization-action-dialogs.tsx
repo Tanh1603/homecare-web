@@ -5,6 +5,7 @@ import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   LEGAL_ENTITY_TYPE_LABELS,
+  ORGANIZATION_TYPE_LABELS,
   type Organization,
 } from "@/features/organizations/contracts/organization";
 import { organizationsApi } from "@/features/organizations/api";
@@ -26,6 +27,7 @@ export type OrganizationDialogState =
   | { kind: "BAN"; org: Organization }
   | { kind: "APPEAL"; org: Organization }
   | { kind: "APPROVE_UPGRADE"; org: Organization }
+  | { kind: "APPROVE_TYPE_UPGRADE"; org: Organization }
   | null;
 
 export function OrganizationActionDialogs({
@@ -52,7 +54,7 @@ export function OrganizationActionDialogs({
   const actionMutation = useMutation({
     mutationFn: async (
       params:
-        | { kind: "REJECT" | "SUSPEND" | "BAN" | "APPROVE_UPGRADE"; org: Organization }
+        | { kind: "REJECT" | "SUSPEND" | "BAN" | "APPROVE_UPGRADE" | "APPROVE_TYPE_UPGRADE"; org: Organization }
         | { kind: "APPEAL"; org: Organization; approved: boolean }
     ) => {
       switch (params.kind) {
@@ -106,6 +108,11 @@ export function OrganizationActionDialogs({
             org: await organizationsHttpAdapter.approveUpgrade(params.org.id),
             message: `Đã phê duyệt nâng cấp loại hình pháp lý cho "${params.org.name}"`,
           };
+        case "APPROVE_TYPE_UPGRADE":
+          return {
+            org: await organizationsHttpAdapter.approveTypeUpgrade(params.org.id),
+            message: `Đã phê duyệt mở rộng năng lực thương mại cho "${params.org.name}"`,
+          };
       }
     },
     onSuccess: (result) => {
@@ -145,6 +152,11 @@ export function OrganizationActionDialogs({
   function handleApproveUpgrade() {
     if (!dialog || dialog.kind !== "APPROVE_UPGRADE") return;
     actionMutation.mutate({ kind: "APPROVE_UPGRADE", org: dialog.org });
+  }
+
+  function handleApproveTypeUpgrade() {
+    if (!dialog || dialog.kind !== "APPROVE_TYPE_UPGRADE") return;
+    actionMutation.mutate({ kind: "APPROVE_TYPE_UPGRADE", org: dialog.org });
   }
 
   return (
@@ -356,6 +368,42 @@ export function OrganizationActionDialogs({
               </Button>
               <Button disabled={busy} onClick={handleApproveUpgrade}>
                 {busy ? "Đang xử lý..." : "Phê duyệt nâng cấp"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={dialog?.kind === "APPROVE_TYPE_UPGRADE"}
+        onOpenChange={(open) => {
+          if (!open) handleClose();
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Phê duyệt nâng cấp lĩnh vực: {dialog?.org.name}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="mt-4 space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Xác nhận kích hoạt năng lực{" "}
+              <strong className="text-foreground">
+                {dialog?.org.pendingTypeUpgrade
+                  ? (ORGANIZATION_TYPE_LABELS[dialog.org.pendingTypeUpgrade] ??
+                    dialog.org.pendingTypeUpgrade)
+                  : "Thương mại"}
+              </strong>{" "}
+              cho tổ chức{" "}
+              <strong className="text-foreground">{dialog?.org.name}</strong>?
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={handleClose} disabled={busy}>
+                Hủy
+              </Button>
+              <Button disabled={busy} onClick={handleApproveTypeUpgrade}>
+                {busy ? "Đang xử lý..." : "Phê duyệt"}
               </Button>
             </div>
           </div>
