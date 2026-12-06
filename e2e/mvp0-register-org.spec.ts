@@ -17,9 +17,9 @@ test.describe("MVP-0 /register/org Browser E2E", () => {
     await expect(typeSelect.locator('option[value="SERVICE"]')).toHaveCount(1);
     await expect(typeSelect.locator('option[value="SERVICE"]')).not.toBeDisabled();
     await expect(typeSelect.locator('option[value="COMMERCE"]')).toHaveCount(1);
-    await expect(typeSelect.locator('option[value="COMMERCE"]')).toBeDisabled();
+    await expect(typeSelect.locator('option[value="COMMERCE"]')).not.toBeDisabled();
     await expect(typeSelect.locator('option[value="BOTH"]')).toHaveCount(1);
-    await expect(typeSelect.locator('option[value="BOTH"]')).toBeDisabled();
+    await expect(typeSelect.locator('option[value="BOTH"]')).not.toBeDisabled();
 
     await expect(legalSelect.locator('option[value="COMPANY"]')).toHaveCount(1);
     await expect(legalSelect.locator('option[value="HOUSEHOLD_BUSINESS"]')).toHaveCount(1);
