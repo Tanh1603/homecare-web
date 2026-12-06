@@ -319,6 +319,7 @@ export interface BookingDetailDto {
 export interface BookingPartsUsageDto {
   id: string;
   bookingId: string;
+  orderLineId?: string | null;
   partName: string;
   partCode?: string | null;
   quantity: number;
@@ -516,12 +517,14 @@ export const orgOpsHttpApi = {
   async fulfillOrderLine(
     organizationId: string,
     orderId: string,
-    lineId: string
+    lineId: string,
+    quantity?: number
   ): Promise<OrgOrderItem> {
     return requestGateway<OrgOrderItem>({
       url: `/orders/${encodeURIComponent(orderId)}/lines/${encodeURIComponent(lineId)}/fulfillment`,
       method: "POST",
       headers: gatewayHeaders({ organizationId }),
+      data: quantity != null ? { quantity } : undefined,
     });
   },
 

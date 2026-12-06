@@ -34,14 +34,22 @@ export function OrgOrdersTable({
   const [selectedOrder, setSelectedOrder] =
     React.useState<OrgOrderItem | null>(null);
   const [busyLineId, setBusyLineId] = React.useState<string | null>(null);
+  const [partialQtyByLine, setPartialQtyByLine] = React.useState<
+    Record<string, string>
+  >({});
 
-  async function handleFulfill(orderId: string, lineId: string) {
+  async function handleFulfill(
+    orderId: string,
+    lineId: string,
+    quantity?: number
+  ) {
     setBusyLineId(lineId);
     try {
       const updated = await orgOpsHttpApi.fulfillOrderLine(
         organizationId,
         orderId,
-        lineId
+        lineId,
+        quantity
       );
       setOrders((prev) =>
         prev.map((o) => (o.id === orderId ? { ...o, ...updated } : o))
@@ -192,34 +200,73 @@ export function OrgOrdersTable({
                 </TableHeader>
                 <TableBody>
                   {selectedOrder.lines.map((line) => {
+                    const remaining = Math.max(
+                      0,
+                      line.quantity - (line.deliveredQuantity ?? 0)
+                    );
                     const canFulfill =
                       selectedOrder.paymentStatus === "PAID" &&
+                      remaining > 0 &&
                       line.fulfillmentStatus !== "DELIVERED" &&
                       line.fulfillmentStatus !== "RETURNED";
+                    const selectedQty = Number(
+                      partialQtyByLine[line.id] ?? String(remaining)
+                    );
                     return (
                       <TableRow key={line.id}>
                         <TableCell className="font-medium">
                           {line.productName}
                         </TableCell>
-                        <TableCell>{line.quantity}</TableCell>
+                        <TableCell>
+                          {line.deliveredQuantity ?? 0}/{line.quantity}
+                        </TableCell>
                         <TableCell>{formatVnd(line.unitPrice)}</TableCell>
                         <TableCell>
                           <StatusBadge status={line.fulfillmentStatus} />
                         </TableCell>
                         <TableCell className="text-right">
                           {canFulfill ? (
-                            <Button
-                              size="sm"
-                              disabled={busyLineId === line.id}
-                              onClick={() =>
-                                handleFulfill(selectedOrder.id, line.id)
-                              }
-                            >
-                              <Truck className="h-3.5 w-3.5" />
-                              {busyLineId === line.id
-                                ? "Đang xử lý..."
-                                : "Xác nhận đã giao"}
-                            </Button>
+                            <div className="inline-flex items-center gap-1.5">
+                              {remaining > 1 ? (
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={remaining}
+                                  aria-label={`Số lượng giao cho ${line.productName}`}
+                                  value={partialQtyByLine[line.id] ?? String(remaining)}
+                                  onChange={(e) =>
+                                    setPartialQtyByLine((prev) => ({
+                                      ...prev,
+                                      [line.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="h-8 w-14 rounded-md border border-input bg-background px-2 text-center text-xs"
+                                />
+                              ) : null}
+                              <Button
+                                size="sm"
+                                disabled={busyLineId === line.id}
+                                onClick={() =>
+                                  handleFulfill(
+                                    selectedOrder.id,
+                                    line.id,
+                                    remaining > 1 &&
+                                      Number.isFinite(selectedQty) &&
+                                      selectedQty >= 1 &&
+                                      selectedQty <= remaining
+                                      ? selectedQty
+                                      : undefined
+                                  )
+                                }
+                              >
+                                <Truck className="h-3.5 w-3.5" />
+                                {busyLineId === line.id
+                                  ? "Đang xử lý..."
+                                  : remaining > 1
+                                    ? "Giao đợt này"
+                                    : "Xác nhận đã giao"}
+                              </Button>
+                            </div>
                           ) : (
                             <span className="text-xs text-muted-foreground">
                               —

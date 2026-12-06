@@ -5,10 +5,9 @@ import { OrgEvidenceUploader } from "@/features/organizations/components/org-evi
 import {
   LEGAL_ENTITY_TYPES,
   LEGAL_ENTITY_TYPE_LABELS,
-  ORGANIZATION_TYPES,
   ORGANIZATION_TYPE_LABELS,
   TAX_CODE_FIELD_CONFIG,
-  V01_REGISTERABLE_ORGANIZATION_TYPES,
+  V02_REGISTERABLE_ORGANIZATION_TYPES,
   registerOrganizationSchema,
   type RegisterOrganizationInput,
 } from "@/features/organizations/contracts/organization";
@@ -228,7 +227,7 @@ export default function RegisterOrganizationPage() {
                 label="Lĩnh vực hoạt động"
                 htmlFor="type"
                 required
-                hint="Hiện hỗ trợ đăng ký đối tác cung cấp dịch vụ."
+                hint="Hỗ trợ đối tác dịch vụ (SERVICE), bán hàng (COMMERCE) hoặc kết hợp (BOTH)."
                 error={form.formState.errors.type?.message}
               >
                 <NativeSelect
@@ -238,21 +237,11 @@ export default function RegisterOrganizationPage() {
                   }
                   {...form.register("type")}
                 >
-                  {ORGANIZATION_TYPES.map((orgType) => {
-                    const enabled = (
-                      V01_REGISTERABLE_ORGANIZATION_TYPES as readonly string[]
-                    ).includes(orgType);
-                    return (
-                      <NativeSelectOption
-                        key={orgType}
-                        value={orgType}
-                        disabled={!enabled}
-                      >
-                        {ORGANIZATION_TYPE_LABELS[orgType]}
-                        {!enabled ? " (Sắp ra mắt)" : ""}
-                      </NativeSelectOption>
-                    );
-                  })}
+                  {V02_REGISTERABLE_ORGANIZATION_TYPES.map((orgType) => (
+                    <NativeSelectOption key={orgType} value={orgType}>
+                      {ORGANIZATION_TYPE_LABELS[orgType]}
+                    </NativeSelectOption>
+                  ))}
                 </NativeSelect>
               </FormField>
 

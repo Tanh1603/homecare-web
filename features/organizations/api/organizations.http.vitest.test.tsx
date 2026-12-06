@@ -73,4 +73,26 @@ describe("organizationsHttpAdapter If-Match ETag format", () => {
       })
     );
   });
+
+  it("sends quoted v-prefixed If-Match on upgradeOrganizationType", async () => {
+    const requestSpy = vi
+      .spyOn(browserHttpClient, "request")
+      .mockResolvedValue({
+        status: 200,
+        data: { success: true, data: { ...MOCK_ORG, pendingTypeUpgrade: "BOTH" } },
+      });
+
+    const updated = await organizationsHttpAdapter.upgradeOrganizationType("org-1", "BOTH", 4);
+
+    expect(updated.pendingTypeUpgrade).toBe("BOTH");
+    expect(requestSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "/organizations/org-1/upgrade-type",
+        method: "POST",
+        headers: expect.objectContaining({
+          "If-Match": '"v4"',
+        }),
+      })
+    );
+  });
 });

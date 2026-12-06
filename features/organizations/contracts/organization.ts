@@ -12,7 +12,8 @@ export const ORGANIZATION_STATUSES = [
 export type OrganizationStatus = (typeof ORGANIZATION_STATUSES)[number];
 
 export const ORGANIZATION_TYPES = ["SERVICE", "COMMERCE", "BOTH"] as const;
-export const V01_REGISTERABLE_ORGANIZATION_TYPES = ["SERVICE"] as const;
+export const V02_REGISTERABLE_ORGANIZATION_TYPES = ORGANIZATION_TYPES;
+export const V01_REGISTERABLE_ORGANIZATION_TYPES = ORGANIZATION_TYPES;
 
 export type OrganizationType = (typeof ORGANIZATION_TYPES)[number];
 
@@ -69,6 +70,7 @@ export interface Organization {
   identityVerified?: boolean;
   identityEvidenceRefs?: string | null;
   pendingLegalEntityUpgrade?: LegalEntityType | null;
+  pendingTypeUpgrade?: OrganizationType | null;
   taxCode?: string | null;
   phone: string;
   city: string;
@@ -144,6 +146,9 @@ export function normalizeOrganization(
     identityEvidenceRefs:
       (raw.identityEvidenceRefs as string | null | undefined) ?? null,
     pendingLegalEntityUpgrade: toLegalEntityType(raw.pendingLegalEntityUpgrade),
+    pendingTypeUpgrade: raw.pendingTypeUpgrade
+      ? toOrganizationType(raw.pendingTypeUpgrade)
+      : null,
     taxCode: (raw.taxCode as string | null | undefined) ?? null,
     phone: String(raw.phone ?? ""),
     city: String(raw.city ?? ""),

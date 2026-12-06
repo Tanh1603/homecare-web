@@ -42,6 +42,8 @@ export interface OrgOrderLineItem {
   productId: string;
   productName: string;
   quantity: number;
+  deliveredQuantity: number;
+  deliveredUnitKeys?: string[];
   unitPrice: number;
   lineTotal: number;
   fulfillmentStatus: string;
@@ -264,6 +266,8 @@ interface BackendOrderLine {
   productId?: string;
   productName: string;
   quantity: number;
+  deliveredQuantity?: number;
+  deliveredUnitKeys?: string[];
   unitPrice?: number;
   lineTotal?: number;
   fulfillmentStatus: string;
@@ -396,7 +400,12 @@ export function mapOrder(o: BackendOrder): OrgOrderItem {
   const quantity = rawLines.reduce((sum, l) => sum + (l.quantity || 0), 0);
   const warrantyActivated =
     o.status === "DELIVERED" ||
-    rawLines.some((l) => l.fulfillmentStatus === "DELIVERED");
+    o.status === "PARTIALLY_DELIVERED" ||
+    rawLines.some(
+      (l) =>
+        l.fulfillmentStatus === "DELIVERED" ||
+        l.fulfillmentStatus === "PARTIALLY_DELIVERED"
+    );
   return {
     id: o.id,
     buyerName: o.buyerName?.trim() || o.buyerProfileId,
@@ -414,6 +423,13 @@ export function mapOrder(o: BackendOrder): OrgOrderItem {
       productId: l.productId ?? "",
       productName: l.productName,
       quantity: l.quantity,
+      deliveredQuantity:
+        typeof l.deliveredQuantity === "number"
+          ? l.deliveredQuantity
+          : l.fulfillmentStatus === "DELIVERED"
+            ? l.quantity
+            : 0,
+      deliveredUnitKeys: l.deliveredUnitKeys ?? [],
       unitPrice: l.unitPrice ?? 0,
       lineTotal: l.lineTotal ?? 0,
       fulfillmentStatus: l.fulfillmentStatus,
