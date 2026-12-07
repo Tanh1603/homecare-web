@@ -108,6 +108,9 @@ describe("OrgProductsPanel (GAP-01 lifecycle configuration)", () => {
     fireEvent.change(screen.getByLabelText(/Bảo hành \(tháng\)/i), {
       target: { value: "24" },
     });
+    expect(
+      screen.queryByRole("option", { name: /CUSTOMER_ACTIVATION/i })
+    ).toBeNull();
     fireEvent.change(screen.getByLabelText(/Thời điểm bắt đầu bảo hành/i), {
       target: { value: "INSTALLATION_COMPLETED" },
     });
@@ -185,6 +188,10 @@ describe("OrgProductsPanel (GAP-01 lifecycle configuration)", () => {
       screen.getByLabelText(/Danh mục dịch vụ lắp đặt mặc định/i)
     ).toHaveValue("WATER_HEATER_INSTALL");
 
+    expect(
+      screen.queryByRole("option", { name: /CUSTOMER_ACTIVATION/i })
+    ).not.toBeNull();
+
     fireEvent.change(screen.getByLabelText(/Đơn giá/i), {
       target: { value: "3400000" },
     });
@@ -199,7 +206,7 @@ describe("OrgProductsPanel (GAP-01 lifecycle configuration)", () => {
     });
   });
 
-  it("handles legacy products without lifecycle fields safely", async () => {
+  it("hides CUSTOMER_ACTIVATION when editing products without legacy CUSTOMER_ACTIVATION", async () => {
     const legacyProduct: OrgProductItem = {
       id: "prd-legacy-1",
       merchantId: "org-1",
@@ -238,6 +245,9 @@ describe("OrgProductsPanel (GAP-01 lifecycle configuration)", () => {
     expect(screen.getByLabelText(/Thời điểm bắt đầu bảo hành/i)).toHaveValue(
       "DELIVERY_DATE"
     );
+    expect(
+      screen.queryByRole("option", { name: /CUSTOMER_ACTIVATION/i })
+    ).toBeNull();
     expect(
       screen.getByLabelText(/Sản phẩm hỗ trợ dịch vụ lắp đặt kèm theo/i)
     ).not.toBeChecked();
