@@ -16,6 +16,7 @@ import type {
   CredentialItem,
 } from "@/shared/api/service-category-lookup";
 import type {
+  DeviceEligibility,
   OfferingPublishReadiness,
   OrgBookingItem,
   OrgOrderItem,
@@ -26,6 +27,7 @@ import type {
   OrgServiceRequestItem,
   OrgTechnicianItem,
   OrgWarrantyItem,
+  WarrantyStartTrigger,
 } from "./org-ops.adapter";
 
 export interface ScheduleWindowItem {
@@ -828,6 +830,11 @@ export const orgOpsHttpApi = {
       imageUrl?: string;
       imageMediaId?: string;
       status: "ACTIVE" | "INACTIVE";
+      model?: string;
+      deviceEligibility?: DeviceEligibility;
+      warrantyStartTrigger?: WarrantyStartTrigger;
+      installable?: boolean;
+      defaultInstallCategory?: string;
     }
   ): Promise<OrgProductItem> {
     return requestGateway<OrgProductItem>({
@@ -854,6 +861,11 @@ export const orgOpsHttpApi = {
       imageUrl: string;
       imageMediaId: string;
       status: "ACTIVE" | "INACTIVE";
+      model: string;
+      deviceEligibility: DeviceEligibility;
+      warrantyStartTrigger: WarrantyStartTrigger;
+      installable: boolean;
+      defaultInstallCategory: string;
     }>
   ): Promise<OrgProductItem> {
     return requestGateway<OrgProductItem>({

@@ -199,6 +199,12 @@ export interface OrgServiceRequestItem {
   createdAt: string;
 }
 
+export type DeviceEligibility = "NONE" | "OPTIONAL" | "REQUIRED";
+export type WarrantyStartTrigger =
+  | "DELIVERY_DATE"
+  | "INSTALLATION_COMPLETED"
+  | "CUSTOMER_ACTIVATION";
+
 export interface OrgProductItem {
   id: string;
   merchantId: string;
@@ -217,6 +223,11 @@ export interface OrgProductItem {
   availableQty: number;
   reservedQty: number;
   status: string;
+  model?: string | null;
+  deviceEligibility?: DeviceEligibility | string;
+  warrantyStartTrigger?: WarrantyStartTrigger | string;
+  installable?: boolean;
+  defaultInstallCategory?: string | null;
 }
 
 export interface OrgReturnItem {
@@ -346,6 +357,11 @@ interface BackendProduct {
   availableQty: number;
   reservedQty?: number;
   status: string;
+  model?: string | null;
+  deviceEligibility?: DeviceEligibility | string;
+  warrantyStartTrigger?: WarrantyStartTrigger | string;
+  installable?: boolean;
+  defaultInstallCategory?: string | null;
 }
 
 interface BackendOrderReturn {
@@ -633,6 +649,11 @@ export const orgOpsApi = {
       items: extractPageItems(data).map((p) => ({
         ...p,
         reservedQty: p.reservedQty ?? 0,
+        model: p.model ?? null,
+        deviceEligibility: p.deviceEligibility ?? "NONE",
+        warrantyStartTrigger: p.warrantyStartTrigger ?? "DELIVERY_DATE",
+        installable: Boolean(p.installable),
+        defaultInstallCategory: p.defaultInstallCategory ?? null,
       })),
       pagination: extractPaginationMeta(data, page, size),
     };
