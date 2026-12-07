@@ -15,7 +15,11 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { OrgProductItem } from "../api/org-ops.adapter";
+import type {
+  DeviceEligibility,
+  OrgProductItem,
+  WarrantyStartTrigger,
+} from "../api/org-ops.adapter";
 import { orgOpsHttpApi } from "../api/org-ops.http";
 import {
   cancelMediaUpload,
@@ -52,12 +56,29 @@ const PRODUCT_TYPE_LABELS: Record<string, string> = {
   LARGE_APPLIANCE: "Thiết bị lớn (LARGE_APPLIANCE)",
 };
 
+const DEVICE_ELIGIBILITY_LABELS: Record<DeviceEligibility, string> = {
+  NONE: "Không tạo Device (linh kiện / vật tư)",
+  OPTIONAL: "Tự tạo Device khi giao hàng (OPTIONAL)",
+  REQUIRED: "Bắt buộc tạo Device khi giao hàng (REQUIRED)",
+};
+
+const WARRANTY_TRIGGER_LABELS: Record<WarrantyStartTrigger, string> = {
+  DELIVERY_DATE: "Từ ngày giao hàng (DELIVERY_DATE)",
+  INSTALLATION_COMPLETED: "Sau khi hoàn tất lắp đặt (INSTALLATION_COMPLETED)",
+  CUSTOMER_ACTIVATION: "Chờ kích hoạt (CUSTOMER_ACTIVATION)",
+};
+
 interface ProductFormValues {
   sku: string;
   name: string;
   category: string;
   brand: string;
+  model: string;
   productType: string;
+  deviceEligibility: DeviceEligibility;
+  warrantyStartTrigger: WarrantyStartTrigger;
+  installable: boolean;
+  defaultInstallCategory: string;
   unitPrice: string;
   warrantyMonths: string;
   returnWindowDays: string;
@@ -72,7 +93,12 @@ const DEFAULT_FORM: ProductFormValues = {
   name: "",
   category: "Linh kiện",
   brand: "",
+  model: "",
   productType: "SMALL_PART",
+  deviceEligibility: "NONE",
+  warrantyStartTrigger: "DELIVERY_DATE",
+  installable: false,
+  defaultInstallCategory: "",
   unitPrice: "100000",
   warrantyMonths: "6",
   returnWindowDays: "7",
@@ -82,13 +108,30 @@ const DEFAULT_FORM: ProductFormValues = {
   status: "ACTIVE",
 };
 
+function normalizeDeviceEligibility(val?: string | null): DeviceEligibility {
+  if (val === "OPTIONAL" || val === "REQUIRED") return val;
+  return "NONE";
+}
+
+function normalizeWarrantyTrigger(val?: string | null): WarrantyStartTrigger {
+  if (val === "INSTALLATION_COMPLETED" || val === "CUSTOMER_ACTIVATION") {
+    return val;
+  }
+  return "DELIVERY_DATE";
+}
+
 function toFormValues(p: OrgProductItem): ProductFormValues {
   return {
     sku: p.sku,
     name: p.name,
     category: p.category,
     brand: p.brand ?? "",
+    model: p.model ?? "",
     productType: p.productType || "SMALL_PART",
+    deviceEligibility: normalizeDeviceEligibility(p.deviceEligibility),
+    warrantyStartTrigger: normalizeWarrantyTrigger(p.warrantyStartTrigger),
+    installable: Boolean(p.installable),
+    defaultInstallCategory: p.defaultInstallCategory ?? "",
     unitPrice: String(p.unitPrice),
     warrantyMonths: String(p.warrantyMonths ?? 0),
     returnWindowDays: String(p.returnWindowDays ?? 7),
@@ -97,6 +140,71 @@ function toFormValues(p: OrgProductItem): ProductFormValues {
     description: p.description ?? "",
     status: p.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
   };
+}
+
+export function buildProductPatchPayload(
+  form: ProductFormValues,
+  initial: ProductFormValues
+) {
+  const patch: Parameters<typeof orgOpsHttpApi.updateProduct>[2] = {};
+  if (form.sku.trim() !== initial.sku.trim()) patch.sku = form.sku.trim();
+  if (form.name.trim() !== initial.name.trim()) patch.name = form.name.trim();
+  if (form.category.trim() !== initial.category.trim()) {
+    patch.category = form.category.trim();
+  }
+  if (form.brand.trim() !== initial.brand.trim() && form.brand.trim()) {
+    patch.brand = form.brand.trim();
+  }
+  if (form.productType !== initial.productType) {
+    patch.productType = form.productType;
+  }
+  if (form.unitPrice !== initial.unitPrice) {
+    patch.unitPrice = Number(form.unitPrice) || 1000;
+  }
+  if (form.warrantyMonths !== initial.warrantyMonths) {
+    patch.warrantyMonths = Math.max(0, Number(form.warrantyMonths) || 0);
+  }
+  if (form.returnWindowDays !== initial.returnWindowDays) {
+    patch.returnWindowDays = Math.max(0, Number(form.returnWindowDays) || 0);
+  }
+  if (form.imageUrl.trim() !== initial.imageUrl.trim()) {
+    patch.imageUrl = form.imageUrl.trim();
+  }
+  if (
+    form.imageMediaId.trim() !== initial.imageMediaId.trim() &&
+    form.imageMediaId.trim()
+  ) {
+    patch.imageMediaId = form.imageMediaId.trim();
+  }
+  if (form.description.trim() !== initial.description.trim()) {
+    patch.description = form.description.trim();
+  }
+  if (form.status !== initial.status) {
+    patch.status = form.status;
+  }
+  if (form.model.trim() !== initial.model.trim()) {
+    patch.model = form.model.trim();
+  }
+  if (form.deviceEligibility !== initial.deviceEligibility) {
+    patch.deviceEligibility = form.deviceEligibility;
+  }
+  if (form.warrantyStartTrigger !== initial.warrantyStartTrigger) {
+    patch.warrantyStartTrigger = form.warrantyStartTrigger;
+  }
+  if (form.installable !== initial.installable) {
+    patch.installable = form.installable;
+  }
+  if (form.installable) {
+    if (
+      form.defaultInstallCategory.trim() !==
+      initial.defaultInstallCategory.trim()
+    ) {
+      patch.defaultInstallCategory = form.defaultInstallCategory.trim();
+    }
+  } else if (initial.defaultInstallCategory.trim() !== "") {
+    patch.defaultInstallCategory = "";
+  }
+  return patch;
 }
 
 export function OrgProductsPanel({
@@ -212,35 +320,47 @@ export function OrgProductsPanel({
     if (!validateForm()) return;
     setSaving(true);
     try {
-      const payload = {
-        sku: form.sku.trim(),
-        name: form.name.trim(),
-        category: form.category.trim(),
-        brand: form.brand.trim() || undefined,
-        productType: form.productType,
-        unitPrice: Number(form.unitPrice) || 1000,
-        warrantyMonths: Math.max(0, Number(form.warrantyMonths) || 0),
-        returnWindowDays: Math.max(0, Number(form.returnWindowDays) || 0),
-        imageUrl: form.imageUrl.trim() || undefined,
-        imageMediaId: form.imageMediaId.trim() || undefined,
-        description: form.description.trim() || undefined,
-        status: form.status,
-      };
       if (editTarget) {
+        const patch = buildProductPatchPayload(form, initialForm);
+        if (Object.keys(patch).length === 0) {
+          sessionImageMediaIds.current.clear();
+          setConfirmDiscard(false);
+          setEditorOpen(false);
+          toast.info("Không có thay đổi mới");
+          return;
+        }
         const updated = await orgOpsHttpApi.updateProduct(
           organizationId,
           editTarget.id,
-          payload
+          patch
         );
         setProducts((prev) =>
           prev.map((p) => (p.id === editTarget.id ? updated : p))
         );
         toast.success("Đã cập nhật sản phẩm");
       } else {
-        const created = await orgOpsHttpApi.createProduct(
-          organizationId,
-          payload
-        );
+        const created = await orgOpsHttpApi.createProduct(organizationId, {
+          sku: form.sku.trim(),
+          name: form.name.trim(),
+          category: form.category.trim(),
+          brand: form.brand.trim() || undefined,
+          productType: form.productType,
+          unitPrice: Number(form.unitPrice) || 1000,
+          warrantyMonths: Math.max(0, Number(form.warrantyMonths) || 0),
+          returnWindowDays: Math.max(0, Number(form.returnWindowDays) || 0),
+          imageUrl: form.imageUrl.trim() || undefined,
+          imageMediaId: form.imageMediaId.trim() || undefined,
+          description: form.description.trim() || undefined,
+          status: form.status,
+          model: form.model.trim() || undefined,
+          deviceEligibility: form.deviceEligibility,
+          warrantyStartTrigger: form.warrantyStartTrigger,
+          installable: form.installable,
+          defaultInstallCategory:
+            form.installable && form.defaultInstallCategory.trim()
+              ? form.defaultInstallCategory.trim()
+              : undefined,
+        });
         setProducts((prev) => [created, ...prev]);
         toast.success("Đã thêm sản phẩm mới");
       }
@@ -441,6 +561,15 @@ export function OrgProductsPanel({
                       placeholder="VD: Daikin, Panasonic..."
                     />
                   </FormField>
+                  <FormField label="Model / Đời máy" htmlFor="prod-model">
+                    <Input
+                      id="prod-model"
+                      value={form.model}
+                      maxLength={255}
+                      onChange={(e) => updateField("model", e.target.value)}
+                      placeholder="VD: FTKY25WMVMV"
+                    />
+                  </FormField>
                   <FormField label="Loại sản phẩm" htmlFor="prod-type">
                     <NativeSelect
                       id="prod-type"
@@ -477,10 +606,80 @@ export function OrgProductsPanel({
               </FormSection>
 
               <FormSection
-                title="Định giá & Chính sách hậu mãi"
-                description="Giá bán niêm yết cùng thời hạn bảo hành và đổi trả áp dụng cho đơn hàng."
+                title="Quản lý vòng đời thiết bị & Lắp đặt"
+                description="Cấu hình độc lập giữa loại sản phẩm thương mại và quy tắc tự tạo Device hoặc dịch vụ lắp đặt sau giao hàng."
               >
-                <div className="grid gap-3.5 sm:grid-cols-3">
+                <div className="grid gap-3.5 sm:grid-cols-2">
+                  <FormField
+                    label="Quản lý dưới dạng Device"
+                    htmlFor="prod-device-eligibility"
+                    hint="Chọn NONE cho vật tư/linh kiện; OPTIONAL/REQUIRED tự tạo Device cho từng đơn vị giao thành công."
+                  >
+                    <NativeSelect
+                      id="prod-device-eligibility"
+                      value={form.deviceEligibility}
+                      onChange={(e) =>
+                        updateField(
+                          "deviceEligibility",
+                          normalizeDeviceEligibility(e.target.value)
+                        )
+                      }
+                    >
+                      {Object.entries(DEVICE_ELIGIBILITY_LABELS).map(
+                        ([val, label]) => (
+                          <NativeSelectOption key={val} value={val}>
+                            {label}
+                          </NativeSelectOption>
+                        )
+                      )}
+                    </NativeSelect>
+                  </FormField>
+                  <FormField
+                    label="Danh mục dịch vụ lắp đặt mặc định"
+                    htmlFor="prod-install-category"
+                    hint="Chỉ áp dụng khi sản phẩm hỗ trợ đặt kèm dịch vụ lắp đặt."
+                  >
+                    <Input
+                      id="prod-install-category"
+                      value={form.defaultInstallCategory}
+                      maxLength={255}
+                      disabled={!form.installable}
+                      onChange={(e) =>
+                        updateField("defaultInstallCategory", e.target.value)
+                      }
+                      placeholder="VD: AC_INSTALLATION"
+                    />
+                  </FormField>
+                </div>
+                <label
+                  htmlFor="prod-installable"
+                  className="mt-3 flex min-h-10 cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-card px-3 py-2.5 text-sm"
+                >
+                  <input
+                    id="prod-installable"
+                    type="checkbox"
+                    checked={form.installable}
+                    onChange={(e) =>
+                      updateField("installable", e.target.checked)
+                    }
+                    className="mt-0.5 h-4 w-4 rounded border-border accent-primary"
+                  />
+                  <span className="leading-snug">
+                    <span className="font-medium text-foreground">
+                      Sản phẩm hỗ trợ dịch vụ lắp đặt kèm theo
+                    </span>
+                    <span className="block text-xs text-muted-foreground">
+                      Cho phép khách hàng chọn gói lắp đặt đủ điều kiện khi thanh toán.
+                    </span>
+                  </span>
+                </label>
+              </FormSection>
+
+              <FormSection
+                title="Định giá & Chính sách hậu mãi"
+                description="Giá bán niêm yết cùng thời hạn bảo hành, thời điểm kích hoạt và đổi trả áp dụng cho đơn hàng."
+              >
+                <div className="grid gap-3.5 sm:grid-cols-2">
                   <FormField
                     label="Đơn giá (VNĐ)"
                     htmlFor="prod-price"
@@ -509,6 +708,29 @@ export function OrgProductsPanel({
                         updateField("warrantyMonths", e.target.value)
                       }
                     />
+                  </FormField>
+                  <FormField
+                    label="Thời điểm bắt đầu bảo hành"
+                    htmlFor="prod-warranty-trigger"
+                  >
+                    <NativeSelect
+                      id="prod-warranty-trigger"
+                      value={form.warrantyStartTrigger}
+                      onChange={(e) =>
+                        updateField(
+                          "warrantyStartTrigger",
+                          normalizeWarrantyTrigger(e.target.value)
+                        )
+                      }
+                    >
+                      {Object.entries(WARRANTY_TRIGGER_LABELS).map(
+                        ([val, label]) => (
+                          <NativeSelectOption key={val} value={val}>
+                            {label}
+                          </NativeSelectOption>
+                        )
+                      )}
+                    </NativeSelect>
                   </FormField>
                   <FormField
                     label="Đổi trả (ngày)"
@@ -708,6 +930,7 @@ export function OrgProductsPanel({
                         <p className="truncate font-medium">{p.name}</p>
                         <p className="truncate text-xs text-muted-foreground">
                           {p.brand ? `${p.brand} · ` : ""}
+                          {p.model ? `Model ${p.model} · ` : ""}
                           {p.description || "—"}
                         </p>
                       </div>
@@ -717,6 +940,14 @@ export function OrgProductsPanel({
                     <p>{p.category}</p>
                     {p.productType ? (
                       <p className="text-[11px]">{p.productType}</p>
+                    ) : null}
+                    {p.deviceEligibility && p.deviceEligibility !== "NONE" ? (
+                      <p className="text-[11px]">
+                        Device: {p.deviceEligibility}
+                        {p.installable ? " · Có lắp đặt" : ""}
+                      </p>
+                    ) : p.installable ? (
+                      <p className="text-[11px]">Có lắp đặt</p>
                     ) : null}
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
