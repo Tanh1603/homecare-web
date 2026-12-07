@@ -295,7 +295,9 @@ export function OrganizationWorkspaceShell({
                       id: "approve-upgrade",
                       label: "Duyệt nâng cấp pháp nhân",
                       icon: ShieldCheck,
-                      hidden: !org.pendingLegalEntityUpgrade,
+                      hidden:
+                        org.status !== "APPROVED" ||
+                        !org.pendingLegalEntityUpgrade,
                       onSelect: () =>
                         setDialog({ kind: "APPROVE_UPGRADE", org }),
                     },
@@ -303,7 +305,8 @@ export function OrganizationWorkspaceShell({
                       id: "approve-type-upgrade",
                       label: "Duyệt nâng cấp lĩnh vực",
                       icon: ShieldCheck,
-                      hidden: !org.pendingTypeUpgrade,
+                      hidden:
+                        org.status !== "APPROVED" || !org.pendingTypeUpgrade,
                       onSelect: () =>
                         setDialog({ kind: "APPROVE_TYPE_UPGRADE", org }),
                     },
