@@ -65,8 +65,13 @@ const DEVICE_ELIGIBILITY_LABELS: Record<DeviceEligibility, string> = {
 const WARRANTY_TRIGGER_LABELS: Record<WarrantyStartTrigger, string> = {
   DELIVERY_DATE: "Từ ngày giao hàng (DELIVERY_DATE)",
   INSTALLATION_COMPLETED: "Sau khi hoàn tất lắp đặt (INSTALLATION_COMPLETED)",
-  CUSTOMER_ACTIVATION: "Chờ kích hoạt (CUSTOMER_ACTIVATION)",
+  CUSTOMER_ACTIVATION: "Chờ kích hoạt (CUSTOMER_ACTIVATION — chỉ tương thích cũ)",
 };
+
+const SUPPORTED_WARRANTY_TRIGGERS: WarrantyStartTrigger[] = [
+  "DELIVERY_DATE",
+  "INSTALLATION_COMPLETED",
+];
 
 interface ProductFormValues {
   sku: string;
@@ -712,6 +717,11 @@ export function OrgProductsPanel({
                   <FormField
                     label="Thời điểm bắt đầu bảo hành"
                     htmlFor="prod-warranty-trigger"
+                    hint={
+                      initialForm.warrantyStartTrigger === "CUSTOMER_ACTIVATION"
+                        ? "Sản phẩm đang giữ cấu hình cũ; khuyến nghị chuyển sang Từ ngày giao hàng hoặc Sau khi hoàn tất lắp đặt."
+                        : "Chọn thời điểm tính bảo hành phù hợp với quy trình giao nhận hoặc lắp đặt."
+                    }
                   >
                     <NativeSelect
                       id="prod-warranty-trigger"
@@ -723,13 +733,14 @@ export function OrgProductsPanel({
                         )
                       }
                     >
-                      {Object.entries(WARRANTY_TRIGGER_LABELS).map(
-                        ([val, label]) => (
-                          <NativeSelectOption key={val} value={val}>
-                            {label}
-                          </NativeSelectOption>
-                        )
-                      )}
+                      {(initialForm.warrantyStartTrigger === "CUSTOMER_ACTIVATION"
+                        ? ([...SUPPORTED_WARRANTY_TRIGGERS, "CUSTOMER_ACTIVATION"] as WarrantyStartTrigger[])
+                        : SUPPORTED_WARRANTY_TRIGGERS
+                      ).map((val) => (
+                        <NativeSelectOption key={val} value={val}>
+                          {WARRANTY_TRIGGER_LABELS[val]}
+                        </NativeSelectOption>
+                      ))}
                     </NativeSelect>
                   </FormField>
                   <FormField
