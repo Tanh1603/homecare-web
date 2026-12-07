@@ -57,6 +57,12 @@ export function OrgOrdersTable({
       setSelectedOrder((prev) =>
         prev && prev.id === orderId ? { ...prev, ...updated } : prev
       );
+      setPartialQtyByLine((prev) => {
+        if (!(lineId in prev)) return prev;
+        const next = { ...prev };
+        delete next[lineId];
+        return next;
+      });
       toast.success("Đã cập nhật giao hàng cho dòng sản phẩm");
       router.refresh();
     } catch (err) {
@@ -212,6 +218,11 @@ export function OrgOrdersTable({
                     const selectedQty = Number(
                       partialQtyByLine[line.id] ?? String(remaining)
                     );
+                    const isValidPartialQty =
+                      remaining <= 1 ||
+                      (Number.isInteger(selectedQty) &&
+                        selectedQty >= 1 &&
+                        selectedQty <= remaining);
                     return (
                       <TableRow key={line.id}>
                         <TableCell className="font-medium">
@@ -245,17 +256,14 @@ export function OrgOrdersTable({
                               ) : null}
                               <Button
                                 size="sm"
-                                disabled={busyLineId === line.id}
+                                disabled={
+                                  busyLineId === line.id || !isValidPartialQty
+                                }
                                 onClick={() =>
                                   handleFulfill(
                                     selectedOrder.id,
                                     line.id,
-                                    remaining > 1 &&
-                                      Number.isFinite(selectedQty) &&
-                                      selectedQty >= 1 &&
-                                      selectedQty <= remaining
-                                      ? selectedQty
-                                      : undefined
+                                    remaining > 1 ? selectedQty : undefined
                                   )
                                 }
                               >
