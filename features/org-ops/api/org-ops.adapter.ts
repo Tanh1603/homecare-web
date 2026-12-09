@@ -1,6 +1,7 @@
 import {
   extractPageItems,
   extractPaginationMeta,
+  GatewayApiError,
   type PageResponse,
 } from "@/shared/api/api-envelope";
 import { gatewayFetch } from "@/shared/api/gateway-client";
@@ -9,7 +10,13 @@ import {
   type OfferingAttributeDetail,
   type ServiceCategoryItem,
 } from "@/shared/api/service-category-lookup";
-import { buildOperationCases, collectOperationPages, paginateOperationCases, type OperationCaseFilters } from "../lib/operation-cases";
+import {
+  buildOperationCases,
+  collectOperationPages,
+  paginateOperationCases,
+  type OperationCase,
+  type OperationCaseFilters,
+} from "../lib/operation-cases";
 import type { AddressSnapshotDto } from "@/features/org-ops/api/org-ops.http";
 
 export interface OrgBookingItem {
@@ -453,6 +460,11 @@ export function mapOrder(o: BackendOrder): OrgOrderItem {
   };
 }
 
+export type OperationCaseLookupResult =
+  | { status: "found"; serviceCase: OperationCase }
+  | { status: "not_found" }
+  | { status: "forbidden" };
+
 export const orgOpsApi = {
   async listOperationCases(organizationId: string, filters: OperationCaseFilters) {
     // ponytail: O(n) organization history per load; use a backend paged case query when measured volume warrants it.
@@ -462,6 +474,100 @@ export const orgOpsApi = {
     ]);
     const cases = buildOperationCases(requests,bookings);
     return { ...paginateOperationCases(cases,filters), cases };
+  },
+  async getBooking(organizationId: string, bookingId: string): Promise<OrgBookingItem> {
+    const data = await gatewayFetch<BackendBooking>(
+      `/bookings/${encodeURIComponent(bookingId)}`,
+      { organizationId }
+    );
+    return mapBooking(data);
+  },
+  async getOperationCase(
+    organizationId: string,
+    rawCaseKey: string
+  ): Promise<OperationCaseLookupResult> {
+    const trimmed = rawCaseKey.trim();
+    if (!trimmed) return { status: "not_found" };
+    const normalized =
+      trimmed.startsWith("request:") || trimmed.startsWith("booking:")
+        ? trimmed
+        : `request:${trimmed}`;
+
+    try {
+      if (normalized.startsWith("request:")) {
+        const requestId = normalized.slice(8);
+        const request = await this.getServiceRequest(organizationId, requestId);
+        const linkedIds = [
+          ...new Set(
+            [request.diagnosticBookingId, request.repairBookingId].filter(
+              (id): id is string => Boolean(id)
+            )
+          ),
+        ];
+        const bookings = (
+          await Promise.all(
+            linkedIds.map(async (id) => {
+              try {
+                return await this.getBooking(organizationId, id);
+              } catch (err) {
+                if (err instanceof GatewayApiError && err.status === 404) {
+                  return null;
+                }
+                throw err;
+              }
+            })
+          )
+        ).filter((item): item is OrgBookingItem => item !== null);
+        const serviceCase = buildOperationCases([request], bookings)[0];
+        return serviceCase ? { status: "found", serviceCase } : { status: "not_found" };
+      }
+
+      const bookingId = normalized.slice(8);
+      const booking = await this.getBooking(organizationId, bookingId);
+      let matchedRequest: OrgServiceRequestItem | null = null;
+      const firstPage = await this.listServiceRequestsPage(organizationId, 1, 100);
+      matchedRequest =
+        firstPage.items.find(
+          (r) => r.diagnosticBookingId === bookingId || r.repairBookingId === bookingId
+        ) ?? null;
+      for (
+        let page = 2;
+        !matchedRequest && page <= firstPage.pagination.totalPages;
+        page++
+      ) {
+        const nextPage = await this.listServiceRequestsPage(organizationId, page, 100);
+        matchedRequest =
+          nextPage.items.find(
+            (r) => r.diagnosticBookingId === bookingId || r.repairBookingId === bookingId
+          ) ?? null;
+      }
+
+      if (matchedRequest) {
+        const siblingId =
+          matchedRequest.diagnosticBookingId === bookingId
+            ? matchedRequest.repairBookingId
+            : matchedRequest.diagnosticBookingId;
+        const bookings = [booking];
+        if (siblingId) {
+          try {
+            bookings.push(await this.getBooking(organizationId, siblingId));
+          } catch (err) {
+            if (!(err instanceof GatewayApiError && err.status === 404)) throw err;
+          }
+        }
+        const serviceCase = buildOperationCases([matchedRequest], bookings)[0];
+        return serviceCase ? { status: "found", serviceCase } : { status: "not_found" };
+      }
+
+      const serviceCase = buildOperationCases([], [booking])[0];
+      return serviceCase ? { status: "found", serviceCase } : { status: "not_found" };
+    } catch (err) {
+      if (err instanceof GatewayApiError) {
+        if (err.status === 404) return { status: "not_found" };
+        if (err.status === 403) return { status: "forbidden" };
+      }
+      throw err;
+    }
   },
   async listServiceRequestsPage(
     organizationId: string,

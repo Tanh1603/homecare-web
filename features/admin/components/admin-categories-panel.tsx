@@ -326,6 +326,56 @@ export function AdminCategoriesPanel() {
               setPage(1);
             }}
             emptyMessage="Không tìm thấy danh mục dịch vụ phù hợp."
+            renderMobileCard={(item) => (
+              <div className="space-y-2.5 rounded-xl border border-border bg-card p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-muted-foreground">
+                      {renderCategoryGlyph(item.iconName)}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-foreground">
+                        {item.name}
+                      </p>
+                      <p className="font-mono text-xs text-muted-foreground">
+                        {item.code}
+                      </p>
+                    </div>
+                  </div>
+                  <StatusBadge status={item.active ? "ACTIVE" : "INACTIVE"} />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-xs">
+                  <Badge variant="outline">
+                    {RISK_LEVEL_LABELS[
+                      item.riskLevel ?? (item.requiresQualification ? "HIGH" : "LOW")
+                    ]}
+                  </Badge>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openEdit(item)}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Chỉnh sửa
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        statusMutation.mutate({
+                          id: item.id,
+                          active: !item.active,
+                          version: item.version,
+                        })
+                      }
+                    >
+                      {item.active ? "Tạm ngưng" : "Kích hoạt"}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
             toolbarSlot={
               <div className="flex flex-wrap items-center gap-2">
                 <NativeSelect

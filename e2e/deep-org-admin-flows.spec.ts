@@ -29,11 +29,11 @@ test.describe("Deep Web Portal E2E Flows (Live Backend + Supabase)", () => {
     await expect(page.getByText(serviceName)).toBeVisible({ timeout: 15_000 });
 
     // 2. Create Product (MAJOR_PART) & verify persistence after reload
-    await page.goto("/org/orders?tab=products");
+    await page.goto("/org/commerce?tab=products");
     await page.getByRole("button", { name: "Thêm sản phẩm" }).click();
     await page.locator("#prod-sku").fill(sku);
     await page.locator("#prod-name").fill(productName);
-    await page.locator("#prod-cat").fill("AC");
+    await page.locator("#prod-cat").selectOption("AC");
     await page.locator("#prod-brand").fill("Daikin");
     await page.locator("#prod-type").selectOption("MAJOR_PART");
     await page.locator("#prod-price").fill("210000");
@@ -43,14 +43,14 @@ test.describe("Deep Web Portal E2E Flows (Live Backend + Supabase)", () => {
     await page.reload();
     await expect(page.getByText(productName)).toBeVisible({ timeout: 15_000 });
 
-    // 3. Verify live Bookings, Orders, Returns, Warranties pages render cleanly
-    await page.goto("/org/bookings");
-    await expect(page.getByRole("heading", { name: "Đặt lịch dịch vụ" })).toBeVisible();
+    // 3. Verify live Operations, Commerce, Returns, Warranties pages render cleanly
+    await page.goto("/org/operations");
+    await expect(page.getByRole("heading", { name: "Vận hành dịch vụ" })).toBeVisible();
 
-    await page.goto("/org/orders");
-    await expect(page.getByRole("heading", { name: "Đơn hàng & Kho linh kiện" })).toBeVisible();
+    await page.goto("/org/commerce");
+    await expect(page.getByRole("heading", { name: "Thương mại & Linh kiện" })).toBeVisible();
 
-    await page.goto("/org/returns");
+    await page.goto("/org/commerce?tab=returns");
     await expect(page.locator("main")).toBeVisible();
 
     await page.goto("/org/warranties");

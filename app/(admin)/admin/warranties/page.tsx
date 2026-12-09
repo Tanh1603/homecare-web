@@ -30,8 +30,8 @@ export default async function AdminWarrantiesPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Xác minh Bảo hành & Claims (D-14)"
-        description="Kiểm duyệt bảo hành hãng, bằng chứng ủy quyền đối tác và theo dõi SLA 48h yêu cầu bảo hành."
+        title="Xác minh bảo hành & khiếu nại"
+        description="Kiểm duyệt bảo hành chính hãng, bằng chứng ủy quyền đối tác và theo dõi thời hạn xử lý 48 giờ."
       />
       <AdminWarrantiesPanel
         initialWarranties={warranties}

@@ -21,6 +21,7 @@ import {
   TableRow,
 } from "@/shared/ui/table";
 import { formatShortId, formatVnd } from "@/shared/lib/utils";
+import { useIsMobile } from "@/shared/hooks/use-mobile";
 
 export function OrgOrdersTable({
   organizationId,
@@ -30,6 +31,7 @@ export function OrgOrdersTable({
   initialOrders: OrgOrderItem[];
 }) {
   const router = useRouter();
+  const isMobile = useIsMobile();
   const [orders, setOrders] = React.useState<OrgOrderItem[]>(initialOrders);
   const [selectedOrder, setSelectedOrder] =
     React.useState<OrgOrderItem | null>(null);
@@ -76,7 +78,48 @@ export function OrgOrdersTable({
 
   return (
     <>
-      <Card className="overflow-hidden">
+      {isMobile ? (
+        <div className="space-y-3" data-testid="orders-mobile-cards">
+          {orders.map((o) => (
+            <Card key={o.id} className="space-y-2.5 p-4">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-mono text-xs text-muted-foreground tabular-nums">
+                    #{formatShortId(o.id)}
+                  </p>
+                  <p className="truncate font-semibold text-foreground">
+                    {o.buyerName}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    {o.productName} · SL <span className="tabular-nums">{o.quantity}</span>
+                  </p>
+                </div>
+                <StatusBadge status={o.status} />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-semibold tabular-nums text-foreground">
+                    {formatVnd(o.totalAmount)}
+                  </span>
+                  {o.paymentStatus ? <StatusBadge status={o.paymentStatus} /> : null}
+                  <Badge variant={o.warrantyActivated ? "success" : "secondary"}>
+                    {o.warrantyActivated ? "Đã kích hoạt BH" : "Chưa kích hoạt BH"}
+                  </Badge>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSelectedOrder(o)}
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  Chi tiết
+                </Button>
+              </div>
+            </Card>
+          ))}
+        </div>
+      ) : (
+        <Card className="overflow-hidden">
         <Table>
           <TableHeader>
             <TableRow>
@@ -141,6 +184,7 @@ export function OrgOrdersTable({
           </TableBody>
         </Table>
       </Card>
+      )}
 
       <ContextInspector
         open={Boolean(selectedOrder)}
@@ -178,7 +222,7 @@ export function OrgOrdersTable({
                       </span>
                       {selectedOrder.shippingAddressSnapshot.wardName ||
                       selectedOrder.shippingAddressSnapshot.provinceName ? (
-                        <span className="inline-flex items-center rounded-md border border-border/60 bg-background px-2 py-0.5 text-[11px]">
+                        <span className="inline-flex items-center rounded-md border border-border/60 bg-background px-2 py-0.5 text-xs">
                           {[
                             selectedOrder.shippingAddressSnapshot.wardName,
                             selectedOrder.shippingAddressSnapshot.provinceName,

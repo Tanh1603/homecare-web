@@ -44,23 +44,23 @@ test.describe("HomeCare Web Portal Live E2E Flows", () => {
     await expect(page).toHaveURL(/\/(unauthorized|org)/);
 
     // Org operational pages backed by live Docker microservices
-    await page.goto("/org/bookings");
-    await expect(page.getByRole("heading", { name: "Đặt lịch dịch vụ" })).toBeVisible();
+    await page.goto("/org/operations");
+    await expect(page.getByRole("heading", { name: "Vận hành dịch vụ" })).toBeVisible();
 
     await page.goto("/org/services");
     await expect(page).toHaveURL(/\/org\/services$/);
     await expect(page.locator("main")).toBeVisible();
 
-    await page.goto("/org/technicians");
-    await expect(page).toHaveURL(/\/org\/technicians$/);
+    await page.goto("/org/workforce");
+    await expect(page).toHaveURL(/\/org\/workforce$/);
     await expect(page.locator("main")).toBeVisible();
 
-    await page.goto("/org/orders");
-    await expect(page).toHaveURL(/\/org\/orders$/);
+    await page.goto("/org/commerce");
+    await expect(page).toHaveURL(/\/org\/commerce$/);
     await expect(page.locator("main")).toBeVisible();
 
-    await page.goto("/org/returns");
-    await expect(page).toHaveURL(/\/org\/returns$/);
+    await page.goto("/org/commerce?tab=returns");
+    await expect(page).toHaveURL(/\/org\/commerce\?tab=returns$/);
     await expect(page.locator("main")).toBeVisible();
 
     await page.goto("/org/warranties");

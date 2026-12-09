@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { resolveRequestPrimaryAction } from "@/features/org-ops/lib/operation-cases";
+import {
+  buildOperationCaseHref,
+  buildOperationsListHref,
+  resolveRequestPrimaryAction,
+  resolveSafeOperationsReturnHref,
+} from "@/features/org-ops/lib/operation-cases";
 import type { OrgServiceRequestItem } from "@/features/org-ops/api/org-ops.adapter";
 
 function makeReq(overrides: Partial<OrgServiceRequestItem>): OrgServiceRequestItem {
@@ -57,5 +62,31 @@ describe("OrgOperationsWorkspace primary action progression", () => {
       makeReq({ priceType: "QUOTE_REQUIRED", status: "QUOTATION_SENT" })
     );
     expect(quoteSent.kind).toBe("NONE");
+  });
+
+  it("preserves queue, page, search, status, and purpose when navigating to a case and returning", () => {
+    const listHref = buildOperationsListHref({
+      page: "3",
+      search: "Nguyen",
+      queue: "history",
+      status: "COMPLETED",
+      purpose: "REPAIR",
+      unrelated: "ignored",
+    });
+    expect(listHref).toBe("/org/operations?page=3&search=Nguyen&queue=history&status=COMPLETED&purpose=REPAIR");
+
+    const caseHref = buildOperationCaseHref("request:req-3", {
+      page: "3",
+      search: "Nguyen",
+      queue: "history",
+      status: "COMPLETED",
+      purpose: "REPAIR",
+    });
+    expect(caseHref).toContain("/org/operations/request%3Areq-3?returnTo=");
+
+    const url = new URL(caseHref, "http://localhost");
+    expect(resolveSafeOperationsReturnHref(url.searchParams.get("returnTo"))).toBe(listHref);
+    expect(resolveSafeOperationsReturnHref("https://evil.example/phish")).toBe("/org/operations");
+    expect(resolveSafeOperationsReturnHref("//evil.example")).toBe("/org/operations");
   });
 });

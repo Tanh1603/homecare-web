@@ -270,6 +270,19 @@ export function OrgQuotationDrawer({
     });
   }
 
+  const hasDirtyDraft =
+    lines.length > 1 ||
+    lines.some(
+      (l) =>
+        l.description.trim().length > 0 ||
+        l.quantity !== 1 ||
+        Number.isFinite(l.unitPrice)
+    ) ||
+    validHours !== DEFAULT_QUOTE_VALID_HOURS ||
+    quotationNotes.trim().length > 0 ||
+    supersedeReason.trim().length > 0 ||
+    revisionReason.trim().length > 0;
+
   return (
     <FormDrawer
       open={Boolean(quoteTarget || revisedBookingTarget)}
@@ -286,7 +299,7 @@ export function OrgQuotationDrawer({
             ? "Báo giá mới sẽ thay thế bản đã gửi."
             : undefined
       }
-      isDirty={lines.some((l) => l.description.trim().length > 0)}
+      isDirty={hasDirtyDraft}
       saving={sendQuotationMutation.isPending}
       submitLabel={
         revisedBookingTarget ? "Gửi báo giá phát sinh" : "Phát hành báo giá"

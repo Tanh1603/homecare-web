@@ -129,6 +129,7 @@ function PortalShellContent({
   userEmail,
   navItems,
   navGroups,
+  headerSlot,
   children,
 }: {
   portalTitle: string;
@@ -207,7 +208,7 @@ function PortalShellContent({
             <p className="truncate text-sm font-semibold tracking-tight">
               {portalTitle}
             </p>
-            <p className="truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            <p className="truncate text-xs font-medium uppercase tracking-wider text-muted-foreground">
               {portalBadge}
             </p>
           </div>
@@ -218,7 +219,7 @@ function PortalShellContent({
             {groups.map((group) => (
               <SidebarGroup key={group.id} className="gap-1 px-3 py-2">
                 {groups.length > 1 ? (
-                  <SidebarGroupLabel className="px-2 text-[11px] font-semibold uppercase tracking-wider">
+                  <SidebarGroupLabel className="px-2 text-xs font-semibold uppercase tracking-wider">
                     {group.label}
                   </SidebarGroupLabel>
                 ) : null}
@@ -264,7 +265,7 @@ function PortalShellContent({
             </Avatar>
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-medium">{userEmail}</p>
-              <p className="truncate text-[11px] text-muted-foreground">
+              <p className="truncate text-xs text-muted-foreground">
                 {portalBadge}
               </p>
             </div>
@@ -339,9 +340,16 @@ function PortalShellContent({
             </span>
           </div>
 
-          <ThemeToggle singleButton />
+          <div className="flex min-w-0 shrink-0 items-center gap-2">
+            {headerSlot ? <div className="min-w-0">{headerSlot}</div> : null}
+            <ThemeToggle singleButton />
+          </div>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto bg-background">
+        <div
+          id="main-content"
+          tabIndex={-1}
+          className="min-h-0 flex-1 overflow-y-auto bg-background"
+        >
           <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-5 sm:px-6 lg:px-8">
             {children}
           </div>

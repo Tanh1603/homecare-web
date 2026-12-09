@@ -4,8 +4,6 @@ import * as React from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
-  AlertTriangle,
-  ArrowLeft,
   Boxes,
   Check,
   Package,
@@ -27,8 +25,9 @@ import {
 } from "@/shared/api/media-upload";
 import { FileUploader } from "@/shared/ui/file-uploader";
 import { Button } from "@/shared/ui/button";
-import { Card } from "@/shared/ui/card";
+import { DataTable, type DataTableColumn } from "@/shared/ui/data-table";
 import {
+  FormDrawer,
   FormField,
   FormSection,
   focusFirstInvalidField,
@@ -38,22 +37,39 @@ import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
 import { RowActionsMenu } from "@/shared/ui/row-actions-menu";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { Textarea } from "@/shared/ui/textarea";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/shared/ui/table";
 import { formatVnd } from "@/shared/lib/utils";
 
+const PRODUCT_CATEGORY_OPTIONS: ReadonlyArray<{
+  value: string;
+  label: string;
+  shortLabel: string;
+}> = [
+  { value: "AC", label: "Điều hòa (AC)", shortLabel: "Điều hòa" },
+  { value: "WASHER", label: "Máy giặt (WASHER)", shortLabel: "Máy giặt" },
+  { value: "WATER_PURIFIER", label: "Máy lọc nước (WATER_PURIFIER)", shortLabel: "Máy lọc nước" },
+  { value: "FRIDGE", label: "Tủ lạnh (FRIDGE)", shortLabel: "Tủ lạnh" },
+  { value: "ELECTRICAL", label: "Điện gia dụng (ELECTRICAL)", shortLabel: "Điện gia dụng" },
+  { value: "OTHER", label: "Linh kiện / Khác (OTHER)", shortLabel: "Linh kiện / Khác" },
+];
+
+const PRODUCT_CATEGORY_SHORT_LABELS: Record<string, string> = Object.fromEntries(
+  PRODUCT_CATEGORY_OPTIONS.map((o) => [o.value, o.shortLabel])
+);
+
 const PRODUCT_TYPE_LABELS: Record<string, string> = {
-  SMALL_PART: "Linh kiện nhỏ (SMALL_PART)",
-  MAJOR_PART: "Linh kiện chính (MAJOR_PART)",
-  SUPPLY: "Vật tư tiêu hao (SUPPLY)",
-  TOOL: "Dụng cụ (TOOL)",
-  LARGE_APPLIANCE: "Thiết bị lớn (LARGE_APPLIANCE)",
+  SMALL_PART: "Linh kiện nhỏ",
+  MAJOR_PART: "Linh kiện chính",
+  SUPPLY: "Vật tư tiêu hao",
+  TOOL: "Dụng cụ",
+  LARGE_APPLIANCE: "Thiết bị lớn",
+};
+
+const PRODUCT_TYPE_SHORT_LABELS: Record<string, string> = {
+  SMALL_PART: "Linh kiện nhỏ",
+  MAJOR_PART: "Linh kiện chính",
+  SUPPLY: "Vật tư tiêu hao",
+  TOOL: "Dụng cụ",
+  LARGE_APPLIANCE: "Thiết bị lớn",
 };
 
 const DEVICE_ELIGIBILITY_LABELS: Record<DeviceEligibility, string> = {
@@ -61,6 +77,26 @@ const DEVICE_ELIGIBILITY_LABELS: Record<DeviceEligibility, string> = {
   OPTIONAL: "Tự tạo Device khi giao hàng (OPTIONAL)",
   REQUIRED: "Bắt buộc tạo Device khi giao hàng (REQUIRED)",
 };
+
+const DEVICE_ELIGIBILITY_SHORT_LABELS: Record<string, string> = {
+  NONE: "",
+  OPTIONAL: "Tự tạo thiết bị",
+  REQUIRED: "Bắt buộc tạo thiết bị",
+};
+
+function getProductClassificationMeta(p: OrgProductItem) {
+  const categoryLabel = PRODUCT_CATEGORY_SHORT_LABELS[p.category] ?? p.category;
+  const typeLabel = p.productType
+    ? (PRODUCT_TYPE_SHORT_LABELS[p.productType] ?? p.productType)
+    : "";
+  const deviceLabel = p.deviceEligibility
+    ? (DEVICE_ELIGIBILITY_SHORT_LABELS[p.deviceEligibility] ?? "")
+    : "";
+  const lifecycleNote = [deviceLabel, p.installable ? "Có lắp đặt" : ""]
+    .filter(Boolean)
+    .join(" · ");
+  return { categoryLabel, typeLabel, lifecycleNote };
+}
 
 const WARRANTY_TRIGGER_LABELS: Record<WarrantyStartTrigger, string> = {
   DELIVERY_DATE: "Từ ngày giao hàng (DELIVERY_DATE)",
@@ -96,7 +132,7 @@ interface ProductFormValues {
 const DEFAULT_FORM: ProductFormValues = {
   sku: "",
   name: "",
-  category: "Linh kiện",
+  category: "AC",
   brand: "",
   model: "",
   productType: "SMALL_PART",
@@ -230,12 +266,25 @@ export function OrgProductsPanel({
   const [initialForm, setInitialForm] =
     React.useState<ProductFormValues>(DEFAULT_FORM);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
-  const [confirmDiscard, setConfirmDiscard] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [uploadingImage, setUploadingImage] = React.useState(false);
   const [uploadedImageRef, setUploadedImageRef] = React.useState("");
+  const [showExternalImageUrl, setShowExternalImageUrl] = React.useState(false);
   const sessionImageMediaIds = React.useRef(new Set<string>());
-  const formRef = React.useRef<HTMLFormElement | null>(null);
+  const formRef = React.useRef<HTMLDivElement | null>(null);
+  const [isDesktopTable, setIsDesktopTable] = React.useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(min-width: 1024px)").matches
+      : true
+  );
+  React.useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const update = () => setIsDesktopTable(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
 
   // Quick inline stock edit state (Pattern C)
   const [stockEditId, setStockEditId] = React.useState<string | null>(null);
@@ -261,55 +310,62 @@ export function OrgProductsPanel({
     }
   }
 
-  function cancelSessionUploadedImages() {
+  const cancelSessionUploadedImages = React.useCallback(() => {
     for (const mediaId of sessionImageMediaIds.current) {
       void cancelMediaUpload(mediaId, { scope: "org", organizationId });
     }
     sessionImageMediaIds.current.clear();
-  }
+  }, [organizationId]);
 
-  function openCreate() {
+  const openCreate = React.useCallback(() => {
     setEditTarget(null);
     setForm(DEFAULT_FORM);
     setInitialForm(DEFAULT_FORM);
     setUploadedImageRef("");
+    setShowExternalImageUrl(false);
     sessionImageMediaIds.current.clear();
     setErrors({});
-    setConfirmDiscard(false);
     setEditorOpen(true);
-  }
+  }, []);
 
-  function openEdit(p: OrgProductItem) {
+  const openEdit = React.useCallback((p: OrgProductItem) => {
     const vals = toFormValues(p);
     setEditTarget(p);
     setForm(vals);
     setInitialForm(vals);
     setUploadedImageRef("");
+    setShowExternalImageUrl(Boolean(!vals.imageMediaId && vals.imageUrl));
     sessionImageMediaIds.current.clear();
     setErrors({});
-    setConfirmDiscard(false);
     setEditorOpen(true);
-  }
+  }, []);
 
-  function requestCloseEditor() {
+  const closeEditor = React.useCallback(() => {
     if (saving || uploadingImage) return;
-    if (isDirty) {
-      setConfirmDiscard(true);
-      return;
-    }
     cancelSessionUploadedImages();
-    setConfirmDiscard(false);
     setEditorOpen(false);
-  }
+  }, [cancelSessionUploadedImages, saving, uploadingImage]);
 
   function validateForm(): boolean {
     const nextErrors: Record<string, string> = {};
     if (!form.sku.trim()) nextErrors.sku = "Vui lòng nhập mã SKU";
     if (!form.name.trim()) nextErrors.name = "Vui lòng nhập tên sản phẩm";
     if (!form.category.trim()) nextErrors.category = "Vui lòng nhập danh mục";
+    if (!form.brand.trim()) nextErrors.brand = "Vui lòng nhập thương hiệu (hoặc OEM / Không rõ)";
     const price = Number(form.unitPrice);
     if (!Number.isFinite(price) || price < 1000) {
       nextErrors.unitPrice = "Đơn giá tối thiểu 1.000 VNĐ";
+    }
+    const rawImageUrl = form.imageUrl.trim();
+    if (rawImageUrl && !form.imageMediaId.trim()) {
+      if (!/^https:\/\//i.test(rawImageUrl)) {
+        nextErrors.imageUrl = "URL ảnh bên ngoài phải bắt đầu bằng https://";
+        setShowExternalImageUrl(true);
+      } else if (rawImageUrl.length > 255) {
+        nextErrors.imageUrl =
+          "URL ảnh bên ngoài tối đa 255 ký tự (khuyên dùng Tải ảnh lên)";
+        setShowExternalImageUrl(true);
+      }
     }
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
@@ -329,7 +385,6 @@ export function OrgProductsPanel({
         const patch = buildProductPatchPayload(form, initialForm);
         if (Object.keys(patch).length === 0) {
           sessionImageMediaIds.current.clear();
-          setConfirmDiscard(false);
           setEditorOpen(false);
           toast.info("Không có thay đổi mới");
           return;
@@ -370,7 +425,6 @@ export function OrgProductsPanel({
         toast.success("Đã thêm sản phẩm mới");
       }
       sessionImageMediaIds.current.clear();
-      setConfirmDiscard(false);
       setEditorOpen(false);
       router.refresh();
     } catch (err) {
@@ -382,136 +436,388 @@ export function OrgProductsPanel({
     }
   }
 
-  async function handleInlineStockSave(product: OrgProductItem) {
-    setSavingStockId(product.id);
-    try {
-      const updated = await orgOpsHttpApi.updateInventory(
-        organizationId,
-        product.id,
-        Math.max(0, Number(stockQty) || 0)
-      );
-      setProducts((prev) =>
-        prev.map((p) => (p.id === product.id ? updated : p))
-      );
-      toast.success(`Đã cập nhật tồn kho ${product.sku}`);
-      setStockEditId(null);
-      router.refresh();
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Không thể cập nhật tồn kho"
-      );
-    } finally {
-      setSavingStockId(null);
-    }
-  }
+  const handleInlineStockSave = React.useCallback(
+    async (product: OrgProductItem) => {
+      setSavingStockId(product.id);
+      try {
+        const updated = await orgOpsHttpApi.updateInventory(
+          organizationId,
+          product.id,
+          Math.max(0, Number(stockQty) || 0)
+        );
+        setProducts((prev) =>
+          prev.map((p) => (p.id === product.id ? updated : p))
+        );
+        toast.success(`Đã cập nhật tồn kho ${product.sku}`);
+        setStockEditId(null);
+        router.refresh();
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Không thể cập nhật tồn kho"
+        );
+      } finally {
+        setSavingStockId(null);
+      }
+    },
+    [organizationId, router, stockQty]
+  );
 
-  async function handleDelete(p: OrgProductItem) {
-    try {
-      await orgOpsHttpApi.deleteProduct(organizationId, p.id);
-      setProducts((prev) => prev.filter((item) => item.id !== p.id));
-      toast.success("Đã xóa sản phẩm");
-      router.refresh();
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Không thể xóa sản phẩm"
-      );
-    }
-  }
+  const handleDelete = React.useCallback(
+    async (p: OrgProductItem) => {
+      try {
+        await orgOpsHttpApi.deleteProduct(organizationId, p.id);
+        setProducts((prev) => prev.filter((item) => item.id !== p.id));
+        toast.success("Đã xóa sản phẩm");
+        router.refresh();
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Không thể xóa sản phẩm"
+        );
+      }
+    },
+    [organizationId, router]
+  );
 
-  if (editorOpen) {
-    return (
-      <Card className="hc-animate-section-in overflow-hidden">
-        <form
-          ref={formRef}
-          onSubmit={handleSaveProduct}
-          className="divide-y divide-border"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-secondary px-5 py-4">
-            <div className="flex items-center gap-3">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={requestCloseEditor}
-              >
-                <ArrowLeft className="h-4 w-4" />
-                Danh sách
-              </Button>
-              <div>
-                <p className="text-xs text-muted-foreground">
-                  Kho sản phẩm & linh kiện /{" "}
-                  {editTarget ? editTarget.sku : "Tạo mới"}
-                </p>
-                <h2 className="text-base font-semibold text-foreground">
-                  {editTarget
-                    ? `Chỉnh sửa sản phẩm: ${editTarget.name}`
-                    : "Thêm sản phẩm & linh kiện mới"}
-                </h2>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={saving || uploadingImage}
-                onClick={requestCloseEditor}
-              >
-                Hủy
-              </Button>
-              <Button
-                type="submit"
-                size="sm"
-                loading={saving}
-                disabled={saving || uploadingImage}
-              >
-                {saving
-                  ? "Đang lưu..."
-                  : uploadingImage
-                    ? "Đang tải ảnh..."
-                    : editTarget
-                      ? "Lưu cập nhật"
-                      : "Tạo sản phẩm"}
-              </Button>
-            </div>
-          </div>
-
-          {confirmDiscard ? (
-            <div
-              role="alert"
-              className="flex flex-wrap items-center justify-between gap-2 bg-warning/10 px-5 py-2.5 text-xs text-foreground"
+  const renderStockControl = React.useCallback(
+    (p: OrgProductItem) => {
+      const isEditingStock = stockEditId === p.id;
+      const isSavingStock = savingStockId === p.id;
+      if (isEditingStock) {
+        return (
+          <div className="inline-flex items-center gap-1">
+            <Input
+              type="number"
+              min={0}
+              aria-label={`Số lượng tồn kho ${p.name}`}
+              value={stockQty}
+              onChange={(e) => setStockQty(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void handleInlineStockSave(p);
+                } else if (e.key === "Escape") {
+                  setStockEditId(null);
+                }
+              }}
+              className="h-8 w-20 px-2 text-xs tabular-nums"
+              autoFocus
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isSavingStock}
+              onClick={() => void handleInlineStockSave(p)}
+              aria-label="Lưu tồn kho"
+              className="h-8 px-2"
             >
-              <span className="inline-flex items-center gap-1.5 font-medium">
-                <AlertTriangle className="h-3.5 w-3.5 text-warning" />
-                Bạn có thay đổi chưa lưu. Bạn có chắc muốn quay lại danh sách?
-              </span>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setConfirmDiscard(false)}
-                >
-                  Tiếp tục chỉnh sửa
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="destructive"
-                  onClick={() => {
-                    cancelSessionUploadedImages();
-                    setConfirmDiscard(false);
-                    setEditorOpen(false);
-                  }}
-                >
-                  Bỏ thay đổi
-                </Button>
+              <Check className="h-3.5 w-3.5 text-success" />
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={isSavingStock}
+              onClick={() => setStockEditId(null)}
+              aria-label="Hủy sửa tồn kho"
+              className="h-8 px-2"
+            >
+              <X className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        );
+      }
+      return (
+        <div className="inline-flex items-center gap-2">
+          <span className="tabular-nums font-medium">{p.availableQty}</span>
+          {p.reservedQty > 0 ? (
+            <span className="text-xs text-muted-foreground">
+              (giữ: {p.reservedQty})
+            </span>
+          ) : null}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setStockEditId(p.id);
+              setStockQty(String(p.availableQty));
+            }}
+            className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+          >
+            <Boxes className="h-3.5 w-3.5" />
+            Kho
+          </Button>
+        </div>
+      );
+    },
+    [handleInlineStockSave, savingStockId, stockEditId, stockQty]
+  );
+
+  const renderActionsMenu = React.useCallback(
+    (p: OrgProductItem) => (
+      <RowActionsMenu
+        ariaLabel={`Thao tác cho sản phẩm ${p.name}`}
+        groups={[
+          {
+            id: "edit",
+            items: [
+              {
+                id: "edit-product",
+                label: "Chỉnh sửa sản phẩm",
+                icon: Pencil,
+                onSelect: () => openEdit(p),
+              },
+              {
+                id: "edit-stock",
+                label: "Cập nhật tồn kho",
+                icon: Boxes,
+                onSelect: () => {
+                  setStockEditId(p.id);
+                  setStockQty(String(p.availableQty));
+                },
+              },
+            ],
+          },
+          {
+            id: "danger",
+            items: [
+              {
+                id: "delete-product",
+                label: "Xóa sản phẩm",
+                icon: Trash2,
+                destructive: true,
+                onSelect: () => void handleDelete(p),
+              },
+            ],
+          },
+        ]}
+      />
+    ),
+    [handleDelete, openEdit]
+  );
+
+  const columns = React.useMemo<DataTableColumn<OrgProductItem>[]>(
+    () => [
+      {
+        accessorKey: "sku",
+        header: "SKU",
+        cell: ({ row }) => (
+          <span className="font-mono text-xs">{row.original.sku}</span>
+        ),
+      },
+      {
+        accessorKey: "name",
+        header: "Sản phẩm",
+        cell: ({ row }) => {
+          const p = row.original;
+          return (
+            <div className="flex max-w-xs items-start gap-2.5">
+              {p.imageUrl ? (
+                <Image
+                  src={p.imageUrl}
+                  alt={p.name}
+                  width={36}
+                  height={36}
+                  unoptimized
+                  className="h-9 w-9 shrink-0 rounded-md border border-border object-cover"
+                />
+              ) : (
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground">
+                  <Package className="h-4 w-4" />
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className="truncate font-medium text-foreground">{p.name}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {p.brand ? `${p.brand} · ` : ""}
+                  {p.model ? `Model ${p.model} · ` : ""}
+                  {p.description || "—"}
+                </p>
               </div>
             </div>
-          ) : null}
+          );
+        },
+      },
+      {
+        id: "category",
+        header: "Nhóm / Loại",
+        cell: ({ row }) => {
+          const p = row.original;
+          const { categoryLabel, typeLabel, lifecycleNote } = getProductClassificationMeta(p);
+          return (
+            <div className="space-y-0.5 text-muted-foreground">
+              <p className="text-foreground">{categoryLabel}</p>
+              {typeLabel ? <p className="text-xs">{typeLabel}</p> : null}
+              {lifecycleNote ? <p className="text-xs">{lifecycleNote}</p> : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: "warranty",
+        header: "Bảo hành / Đổi trả",
+        cell: ({ row }) => {
+          const p = row.original;
+          return (
+            <span className="whitespace-nowrap text-xs text-muted-foreground">
+              BH {p.warrantyMonths ?? 0} tháng · Đổi {p.returnWindowDays ?? 0} ngày
+            </span>
+          );
+        },
+      },
+      {
+        accessorKey: "unitPrice",
+        header: "Đơn giá",
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap font-medium tabular-nums">
+            {formatVnd(row.original.unitPrice)}
+          </span>
+        ),
+      },
+      {
+        id: "stock",
+        header: "Tồn kho (Sửa nhanh)",
+        cell: ({ row }) => renderStockControl(row.original),
+      },
+      {
+        accessorKey: "status",
+        header: "Trạng thái",
+        cell: ({ row }) => <StatusBadge status={row.original.status} />,
+      },
+      {
+        id: "actions",
+        header: () => <div className="text-right">Thao tác</div>,
+        cell: ({ row }) => (
+          <div className="flex justify-end whitespace-nowrap">
+            {renderActionsMenu(row.original)}
+          </div>
+        ),
+      },
+    ],
+    [renderActionsMenu, renderStockControl]
+  );
 
-          <div className="grid gap-5 p-5 lg:grid-cols-[1.6fr_1fr] lg:items-start">
-            <div className="space-y-5">
+  return (
+    <div className="min-w-0 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold">Kho sản phẩm & linh kiện</h2>
+          <p className="text-xs text-muted-foreground">
+            Quản lý danh mục sản phẩm và chỉnh sửa nhanh số lượng tồn kho trực
+            tiếp trên dòng.
+          </p>
+        </div>
+        <Button size="sm" onClick={openCreate}>
+          <Plus className="h-4 w-4" />
+          Thêm sản phẩm
+        </Button>
+      </div>
+
+      {isDesktopTable ? (
+        <DataTable
+          hideSearch
+          serverSide
+          data={products}
+          columns={columns}
+          emptyMessage="Chưa có sản phẩm nào."
+        />
+      ) : products.length === 0 ? (
+        <p className="rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
+          Chưa có sản phẩm nào.
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {products.map((p) => {
+            const { categoryLabel, typeLabel, lifecycleNote } = getProductClassificationMeta(p);
+            const metaLine = [categoryLabel, typeLabel, lifecycleNote]
+              .filter(Boolean)
+              .join(" · ");
+
+            return (
+              <div
+                key={p.id}
+                className="space-y-3 rounded-xl border border-border bg-card p-4"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    {p.imageUrl ? (
+                      <Image
+                        src={p.imageUrl}
+                        alt={p.name}
+                        width={40}
+                        height={40}
+                        unoptimized
+                        className="h-10 w-10 shrink-0 rounded-md border border-border object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground">
+                        <Package className="h-4 w-4" />
+                      </div>
+                    )}
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="font-mono text-xs text-muted-foreground">
+                        {p.sku}
+                      </p>
+                      <p className="truncate font-medium text-foreground">
+                        {p.name}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {metaLine}
+                      </p>
+                    </div>
+                  </div>
+                  <StatusBadge status={p.status} />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-xs">
+                  <div>
+                    <p className="font-medium tabular-nums text-foreground">
+                      {formatVnd(p.unitPrice)}
+                    </p>
+                    <p className="text-muted-foreground">
+                      BH {p.warrantyMonths ?? 0} tháng · Đổi{" "}
+                      {p.returnWindowDays ?? 0} ngày
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {renderStockControl(p)}
+                    {renderActionsMenu(p)}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <FormDrawer
+        open={editorOpen}
+        onClose={closeEditor}
+        title={
+          editTarget
+            ? `Chỉnh sửa sản phẩm: ${editTarget.name}`
+            : "Thêm sản phẩm & linh kiện mới"
+        }
+        description={
+          editTarget
+            ? `SKU: ${editTarget.sku}`
+            : "Điền thông tin danh mục, vòng đời thiết bị và chính sách hậu mãi."
+        }
+        isDirty={isDirty || uploadedImageRef !== ""}
+        saving={saving}
+        submitDisabled={uploadingImage}
+        submitLabel={
+          uploadingImage
+            ? "Đang tải ảnh..."
+            : editTarget
+              ? "Lưu cập nhật"
+              : "Tạo sản phẩm"
+        }
+        onSubmit={handleSaveProduct}
+        size="xl"
+      >
+        <div ref={formRef} className="space-y-5">
               <FormSection
                 title="Thông tin cơ bản & Phân loại"
                 description="Định danh SKU, nhóm danh mục và phân loại vật tư thương mại."
@@ -551,19 +857,39 @@ export function OrgProductsPanel({
                     required
                     error={errors.category}
                   >
-                    <Input
+                    <NativeSelect
                       id="prod-cat"
                       value={form.category}
                       onChange={(e) => updateField("category", e.target.value)}
                       required
-                    />
+                    >
+                      {form.category &&
+                      !PRODUCT_CATEGORY_OPTIONS.some(
+                        (opt) => opt.value === form.category
+                      ) ? (
+                        <NativeSelectOption value={form.category}>
+                          {form.category}
+                        </NativeSelectOption>
+                      ) : null}
+                      {PRODUCT_CATEGORY_OPTIONS.map((opt) => (
+                        <NativeSelectOption key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
                   </FormField>
-                  <FormField label="Thương hiệu" htmlFor="prod-brand">
+                  <FormField
+                    label="Thương hiệu"
+                    htmlFor="prod-brand"
+                    required
+                    error={errors.brand}
+                  >
                     <Input
                       id="prod-brand"
                       value={form.brand}
                       onChange={(e) => updateField("brand", e.target.value)}
-                      placeholder="VD: Daikin, Panasonic..."
+                      placeholder="VD: Daikin, Panasonic, OEM..."
+                      required
                     />
                   </FormField>
                   <FormField label="Model / Đời máy" htmlFor="prod-model">
@@ -776,12 +1102,10 @@ export function OrgProductsPanel({
                   />
                 </FormField>
               </FormSection>
-            </div>
 
-            <div className="space-y-5">
               <FormSection
                 title="Hình ảnh sản phẩm"
-                description="Tải ảnh sản phẩm trực tiếp hoặc nhập đường dẫn HTTPS hiển thị trên danh mục."
+                description="Tải ảnh sản phẩm trực tiếp qua thư viện HomeCare để bảo đảm đường dẫn ổn định và kiểm duyệt định dạng."
               >
                 <FileUploader
                   value={uploadedImageRef}
@@ -810,6 +1134,12 @@ export function OrgProductsPanel({
                     const uploaded = refs[0];
                     if (uploaded?.mediaId) {
                       sessionImageMediaIds.current.add(uploaded.mediaId);
+                      setShowExternalImageUrl(false);
+                      setErrors((prev) => {
+                        const rest = { ...prev };
+                        delete rest.imageUrl;
+                        return rest;
+                      });
                       setForm((prev) => ({
                         ...prev,
                         imageMediaId: uploaded.mediaId ?? "",
@@ -820,24 +1150,74 @@ export function OrgProductsPanel({
                     }
                   }}
                 />
-                <FormField
-                  label="URL hình ảnh"
-                  htmlFor="prod-image-url"
-                  hint="Tự động điền sau khi tải ảnh lên, hoặc nhập URL HTTPS thủ công."
-                >
-                  <Input
-                    id="prod-image-url"
-                    type="url"
-                    placeholder="https://..."
-                    value={form.imageUrl}
-                    onChange={(e) => updateField("imageUrl", e.target.value)}
-                  />
-                </FormField>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="h-auto px-0 text-xs"
+                    aria-expanded={showExternalImageUrl}
+                    onClick={() => setShowExternalImageUrl((v) => !v)}
+                  >
+                    {showExternalImageUrl
+                      ? "Ẩn nhập URL ảnh thủ công"
+                      : "Hoặc dùng URL ảnh HTTPS bên ngoài (tối đa 255 ký tự)"}
+                  </Button>
+                  {form.imageUrl.trim() ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-auto px-2 py-1 text-xs text-muted-foreground"
+                      onClick={() => {
+                        setUploadedImageRef("");
+                        setForm((prev) => ({
+                          ...prev,
+                          imageMediaId: "",
+                          imageUrl: "",
+                        }));
+                      }}
+                    >
+                      Xóa ảnh hiện tại
+                    </Button>
+                  ) : null}
+                </div>
+                {showExternalImageUrl ? (
+                  <FormField
+                    label="URL hình ảnh bên ngoài"
+                    htmlFor="prod-image-url"
+                    error={errors.imageUrl}
+                    hint="Chỉ dùng cho link HTTPS công khai (≤ 255 ký tự). Nên ưu tiên tải ảnh trực tiếp để tránh gãy link bên thứ ba."
+                  >
+                    <Input
+                      id="prod-image-url"
+                      type="url"
+                      maxLength={255}
+                      placeholder="https://..."
+                      value={form.imageUrl}
+                      onChange={(e) => {
+                        const nextUrl = e.target.value;
+                        setForm((prev) => ({
+                          ...prev,
+                          imageUrl: nextUrl,
+                          imageMediaId: nextUrl !== prev.imageUrl ? "" : prev.imageMediaId,
+                        }));
+                        if (errors.imageUrl) {
+                          setErrors((prev) => {
+                            const next = { ...prev };
+                            delete next.imageUrl;
+                            return next;
+                          });
+                        }
+                      }}
+                    />
+                  </FormField>
+                ) : null}
                 <div className="flex h-44 w-full items-center justify-center overflow-hidden rounded-lg border border-border bg-card">
                   {form.imageUrl.trim() ? (
                     <Image
                       src={form.imageUrl}
-                      alt={form.name || "Preview"}
+                      alt={form.name || "Xem trước ảnh sản phẩm"}
                       width={176}
                       height={176}
                       unoptimized
@@ -877,213 +1257,8 @@ export function OrgProductsPanel({
                   </div>
                 </FormSection>
               ) : null}
-            </div>
-          </div>
-        </form>
-      </Card>
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-base font-semibold">Kho sản phẩm & linh kiện</h2>
-          <p className="text-xs text-muted-foreground">
-            Quản lý danh mục sản phẩm và chỉnh sửa nhanh số lượng tồn kho trực
-            tiếp trên dòng.
-          </p>
         </div>
-        <Button size="sm" onClick={openCreate}>
-          <Plus className="h-4 w-4" />
-          Thêm sản phẩm
-        </Button>
-      </div>
-
-      <Card className="overflow-hidden">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>SKU</TableHead>
-              <TableHead>Sản phẩm</TableHead>
-              <TableHead>Nhóm / Loại</TableHead>
-              <TableHead>Bảo hành / Đổi trả</TableHead>
-              <TableHead>Đơn giá</TableHead>
-              <TableHead>Tồn kho (Sửa nhanh)</TableHead>
-              <TableHead>Trạng thái</TableHead>
-              <TableHead className="text-right">Thao tác</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {products.map((p) => {
-              const isEditingStock = stockEditId === p.id;
-              const isSavingStock = savingStockId === p.id;
-              return (
-                <TableRow key={p.id}>
-                  <TableCell className="font-mono text-xs">{p.sku}</TableCell>
-                  <TableCell className="max-w-xs">
-                    <div className="flex items-start gap-2.5">
-                      {p.imageUrl ? (
-                        <Image
-                          src={p.imageUrl}
-                          alt={p.name}
-                          width={36}
-                          height={36}
-                          unoptimized
-                          className="h-9 w-9 shrink-0 rounded-md border border-border object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground">
-                          <Package className="h-4 w-4" />
-                        </div>
-                      )}
-                      <div className="min-w-0">
-                        <p className="truncate font-medium">{p.name}</p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {p.brand ? `${p.brand} · ` : ""}
-                          {p.model ? `Model ${p.model} · ` : ""}
-                          {p.description || "—"}
-                        </p>
-                      </div>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    <p>{p.category}</p>
-                    {p.productType ? (
-                      <p className="text-[11px]">{p.productType}</p>
-                    ) : null}
-                    {p.deviceEligibility && p.deviceEligibility !== "NONE" ? (
-                      <p className="text-[11px]">
-                        Device: {p.deviceEligibility}
-                        {p.installable ? " · Có lắp đặt" : ""}
-                      </p>
-                    ) : p.installable ? (
-                      <p className="text-[11px]">Có lắp đặt</p>
-                    ) : null}
-                  </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
-                    <span>BH {p.warrantyMonths ?? 0} th</span>
-                    {" · "}
-                    <span>Đổi {p.returnWindowDays ?? 0} ng</span>
-                  </TableCell>
-                  <TableCell>{formatVnd(p.unitPrice)}</TableCell>
-                  <TableCell>
-                    {isEditingStock ? (
-                      <div className="inline-flex items-center gap-1">
-                        <Input
-                          type="number"
-                          min={0}
-                          aria-label={`Số lượng tồn kho ${p.name}`}
-                          value={stockQty}
-                          onChange={(e) => setStockQty(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              handleInlineStockSave(p);
-                            } else if (e.key === "Escape") {
-                              setStockEditId(null);
-                            }
-                          }}
-                          className="h-8 w-20 px-2 text-xs tabular-nums"
-                          autoFocus
-                        />
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={isSavingStock}
-                          onClick={() => handleInlineStockSave(p)}
-                          aria-label="Lưu tồn kho"
-                          className="h-8 px-2"
-                        >
-                          <Check className="h-3.5 w-3.5 text-success" />
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          disabled={isSavingStock}
-                          onClick={() => setStockEditId(null)}
-                          aria-label="Hủy sửa tồn kho"
-                          className="h-8 px-2"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    ) : (
-                      <div className="inline-flex items-center gap-2">
-                        <span className="tabular-nums font-medium">
-                          {p.availableQty}
-                        </span>
-                        {p.reservedQty > 0 ? (
-                          <span className="text-xs text-muted-foreground">
-                            (giữ: {p.reservedQty})
-                          </span>
-                        ) : null}
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            setStockEditId(p.id);
-                            setStockQty(String(p.availableQty));
-                          }}
-                          className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
-                        >
-                          <Boxes className="h-3.5 w-3.5" />
-                          Kho
-                        </Button>
-                      </div>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge status={p.status} />
-                  </TableCell>
-                  <TableCell className="w-[1%] whitespace-nowrap text-right">
-                    <RowActionsMenu
-                      ariaLabel={`Thao tác cho sản phẩm ${p.name}`}
-                      groups={[
-                        {
-                          id: "edit",
-                          items: [
-                            {
-                              id: "edit-product",
-                              label: "Chỉnh sửa sản phẩm",
-                              icon: Pencil,
-                              onSelect: () => openEdit(p),
-                            },
-                            {
-                              id: "edit-stock",
-                              label: "Cập nhật tồn kho",
-                              icon: Boxes,
-                              onSelect: () => {
-                                setStockEditId(p.id);
-                                setStockQty(String(p.availableQty));
-                              },
-                            },
-                          ],
-                        },
-                        {
-                          id: "danger",
-                          items: [
-                            {
-                              id: "delete-product",
-                              label: "Xóa sản phẩm",
-                              icon: Trash2,
-                              destructive: true,
-                              onSelect: () => handleDelete(p),
-                            },
-                          ],
-                        },
-                      ]}
-                    />
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </Card>
+      </FormDrawer>
     </div>
   );
 }

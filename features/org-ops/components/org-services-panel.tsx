@@ -164,6 +164,14 @@ function createServiceFormSchema(
             "Cần ít nhất 1 khu vực phục vụ (Tỉnh/Thành hoặc Phường/Xã) trước khi bật Đang hoạt động.",
         });
       }
+      if (data.active && !data.shortDescription.trim() && !data.description.trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["shortDescription"],
+          message:
+            "Cần nhập mô tả ngắn hoặc mô tả chi tiết trước khi bật Đang hoạt động.",
+        });
+      }
       const elig = eligibilityByCategory.get(data.category.trim().toUpperCase());
       if (data.active && elig && !elig.eligible) {
         ctx.addIssue({
@@ -498,18 +506,43 @@ export function OrgServicesPanel({
         active: false,
       });
       let savedAreas: OrgServiceCoverageArea[] = [];
-      if (areasPayload.length > 0) {
-        savedAreas = await orgOpsHttpApi.replaceServiceCoverage(
-          organizationId,
-          saved.id,
-          areasPayload
+      try {
+        if (areasPayload.length > 0) {
+          savedAreas = await orgOpsHttpApi.replaceServiceCoverage(
+            organizationId,
+            saved.id,
+            areasPayload
+          );
+        }
+        if (values.active) {
+          saved = await orgOpsHttpApi.updateService(organizationId, saved.id, {
+            ...basePayload,
+            active: true,
+          });
+        }
+      } catch (err) {
+        // Persist the created draft in local state so retries PATCH this offering instead of re-POSTing claimed media (409).
+        const draftItem: OrgServiceItem = {
+          ...saved,
+          coverageAreas: savedAreas,
+          status: saved.active ? "ACTIVE" : "INACTIVE",
+        };
+        setServices((prev) =>
+          prev.some((s) => s.id === draftItem.id)
+            ? prev.map((s) => (s.id === draftItem.id ? draftItem : s))
+            : [draftItem, ...prev]
         );
-      }
-      if (values.active) {
-        saved = await orgOpsHttpApi.updateService(organizationId, saved.id, {
-          ...basePayload,
-          active: true,
-        });
+        setEditTarget(draftItem);
+        const mappedSavedAreas: CoverageDraftItem[] = savedAreas
+          .filter((c) => c.active !== false && c.locationCode?.trim())
+          .map((c) => ({
+            locationCode: c.locationCode.trim(),
+            level: c.level === "WARD" ? "WARD" : "PROVINCE",
+          }));
+        setInitialCoverageAreas(mappedSavedAreas);
+        setThumbnailValue(serializeOfferingThumbnail(draftItem));
+        setGalleryValue(serializeOfferingGallery(draftItem));
+        throw err;
       }
       return {
         mode: "create" as const,
@@ -926,7 +959,7 @@ export function OrgServicesPanel({
                       {covCount > 0 ? `${covCount} khu vực` : "Chưa cấu hình"}
                     </p>
                   </div>
-                  <StatusBadge status={s.active ? "ACTIVE" : "INACTIVE"} />
+                  <StatusBadge status={toServicePublicationLabel(s).status} />
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-medium text-foreground">
@@ -969,9 +1002,9 @@ export function OrgServicesPanel({
         onClose={() => setCapabilitiesOpen(false)}
         title="Chứng chỉ năng lực theo danh mục"
         description="Tải lên chứng chỉ để mở khóa kích hoạt các dịch vụ thuộc nhóm rủi ro cao."
-        size="lg"
+        size="xl"
       >
-        <OrgQualificationsPanel organizationId={organizationId} />
+        <OrgQualificationsPanel organizationId={organizationId} embedded />
       </FormDrawer>
 
       <FormDrawer
@@ -1064,7 +1097,15 @@ export function OrgServicesPanel({
                 </div>
               ) : null}
             </FormField>
-            <FormField label="Trạng thái hiển thị" htmlFor="svc-active">
+            <FormField
+              label="Trạng thái hiển thị"
+              htmlFor="svc-active"
+              hint={
+                currentActive
+                  ? undefined
+                  : 'Chọn "Đang hoạt động" để mở bán dịch vụ sau khi lưu.'
+              }
+            >
               <NativeSelect
                 id="svc-active"
                 value={currentActive ? "ACTIVE" : "INACTIVE"}
@@ -1076,7 +1117,11 @@ export function OrgServicesPanel({
                 }
               >
                 <NativeSelectOption value="ACTIVE">Đang hoạt động</NativeSelectOption>
-                <NativeSelectOption value="INACTIVE">Tạm ngưng</NativeSelectOption>
+                <NativeSelectOption value="INACTIVE">
+                  {!editTarget || editTarget.publicationStatus === "DRAFT"
+                    ? "Bản nháp (chưa mở bán)"
+                    : "Tạm ngưng"}
+                </NativeSelectOption>
               </NativeSelect>
             </FormField>
           </div>

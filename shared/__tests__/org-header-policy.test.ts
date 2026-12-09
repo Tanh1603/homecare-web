@@ -36,4 +36,11 @@ test("attaches X-Organization-Id on org-scoped routes unless explicitScope=perso
     shouldAttachOrganizationHeader("GET", "/services?includeInactive=true", "organization"),
     true
   );
+  assert.equal(shouldAttachOrganizationHeader("GET", "/providers/current/eligibility"), true);
+  assert.equal(shouldAttachOrganizationHeader("GET", "/providers/current/credentials"), true);
+  assert.equal(shouldAttachOrganizationHeader("GET", "/providers/current/public-profile"), true);
+  assert.equal(shouldAttachOrganizationHeader("GET", "/providers/p1/manage-profile"), true);
+  assert.equal(shouldAttachOrganizationHeader("GET", "/services/s1/publish-readiness"), true);
+  assert.equal(shouldAttachOrganizationHeader("GET", "/providers/p1"), false);
+  assert.equal(shouldAttachOrganizationHeader("GET", "/providers/current/eligibility", "personal"), false);
 });

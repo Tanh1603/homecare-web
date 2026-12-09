@@ -25,6 +25,7 @@
   --accent: #e8f7ee;
   --accent-foreground: #0f7a3a;
   --destructive: #dc2626;
+  --destructive-text: #dc2626;
   --destructive-foreground: #ffffff;
   --success: #15803d;
   --success-bg: #dcfce7;
@@ -62,7 +63,7 @@
   --card-foreground: #f1f5f3;
   --popover: #161c19;
   --popover-foreground: #f1f5f3;
-  --primary: #16a34a;
+  --primary: #15803d;
   --primary-foreground: #ffffff;
   --secondary: #1b221f;
   --secondary-foreground: #f1f5f3;
@@ -70,7 +71,8 @@
   --muted-foreground: #94a39b;
   --accent: #12291c;
   --accent-foreground: #4ade80;
-  --destructive: #ef4444;
+  --destructive: #b91c1c;
+  --destructive-text: #f87171;
   --destructive-foreground: #ffffff;
   --success: #4ade80;
   --success-bg: #13311f;
@@ -114,6 +116,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-text: var(--destructive-text);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-success: var(--success);
   --color-success-bg: var(--success-bg);

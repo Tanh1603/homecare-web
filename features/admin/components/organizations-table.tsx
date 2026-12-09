@@ -167,7 +167,7 @@ export function OrganizationsTable({
                 </span>
                 <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
               </Link>
-              <Badge variant="secondary" className="text-[11px] font-normal">
+              <Badge variant="secondary" className="text-xs font-normal">
                 {formatOrgClassification(typeLabel, legalLabel)}
               </Badge>
             </div>
@@ -201,18 +201,18 @@ export function OrganizationsTable({
         <div className="space-y-1">
           <StatusBadge status={row.original.status} />
           {row.original.pendingLegalEntityUpgrade ? (
-            <p className="text-[11px] font-medium text-warning">
+            <p className="text-xs font-medium text-warning">
               Chờ duyệt nâng cấp pháp nhân
             </p>
           ) : null}
           {row.original.pendingTypeUpgrade ? (
-            <p className="text-[11px] font-medium text-warning">
+            <p className="text-xs font-medium text-warning">
               Chờ duyệt mở rộng lĩnh vực
             </p>
           ) : null}
           {row.original.rejectReason ? (
             <p
-              className="max-w-50 truncate text-[11px] text-destructive"
+              className="max-w-50 truncate text-xs text-destructive-text"
               title={row.original.rejectReason}
             >
               {row.original.rejectReason}
@@ -232,6 +232,16 @@ export function OrganizationsTable({
             <RowActionsMenu
               ariaLabel={`Mở menu thao tác cho ${org.name}`}
               disabled={disabled}
+              primaryAction={
+                org.status === "PENDING"
+                  ? {
+                      label: "Phê duyệt",
+                      icon: CheckCircle2,
+                      variant: "default",
+                      onClick: () => handleQuickApprove(org),
+                    }
+                  : null
+              }
               groups={[
                 {
                   id: "navigation",
@@ -349,6 +359,7 @@ export function OrganizationsTable({
             <button
               key={tab.value}
               type="button"
+              aria-pressed={active}
               onClick={() => navigateWithParams({ status: tab.value })}
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
@@ -371,6 +382,60 @@ export function OrganizationsTable({
         onSearchChange={setQuery}
         searchPlaceholder="Tìm tên tổ chức, MST, SĐT, thành phố..."
         emptyMessage="Không có hồ sơ tổ chức nào khớp bộ lọc."
+        renderMobileCard={(org) => {
+          const disabled = busyId === org.id;
+          return (
+            <div className="space-y-2.5 rounded-xl border border-border bg-card p-4">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <Link
+                    href={`/admin/organizations/${org.id}`}
+                    className="font-semibold text-foreground hover:text-primary hover:underline"
+                  >
+                    {org.name}
+                  </Link>
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {org.phone}
+                    {org.city ? ` · ${org.city}` : ""}
+                  </p>
+                </div>
+                <StatusBadge status={org.status} />
+              </div>
+              {org.rejectReason ? (
+                <p className="text-xs text-destructive-text line-clamp-2">
+                  {org.rejectReason}
+                </p>
+              ) : null}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
+                {org.status === "PENDING" ? (
+                  <Button
+                    size="sm"
+                    disabled={disabled}
+                    onClick={() => handleQuickApprove(org)}
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Phê duyệt
+                  </Button>
+                ) : (
+                  <Button size="sm" variant="outline" asChild>
+                    <Link href={`/admin/organizations/${org.id}`}>
+                      Mở không gian
+                    </Link>
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={disabled}
+                  onClick={() => setDetailTarget(org)}
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  Xem nhanh
+                </Button>
+              </div>
+            </div>
+          );
+        }}
         toolbarSlot={
           <div className="w-48">
             <NativeSelect
