@@ -329,19 +329,27 @@ export function OrgQualificationsPanel({
 
   const content = (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
-          <h2 className="text-sm font-semibold text-foreground">
-            {technicianId
-              ? "Chứng chỉ hành nghề Kỹ thuật viên"
-              : "Hồ sơ chứng chỉ doanh nghiệp (Tái sử dụng theo danh mục)"}
-          </h2>
+      <div className="space-y-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          {embedded ? (
+            <h3 className="min-w-0 text-sm font-semibold text-foreground">
+              {technicianId
+                ? "Chứng chỉ hành nghề Kỹ thuật viên"
+                : "Hồ sơ chứng chỉ doanh nghiệp (Tái sử dụng theo danh mục)"}
+            </h3>
+          ) : (
+            <h2 className="min-w-0 text-sm font-semibold text-foreground">
+              {technicianId
+                ? "Chứng chỉ hành nghề Kỹ thuật viên"
+                : "Hồ sơ chứng chỉ doanh nghiệp (Tái sử dụng theo danh mục)"}
+            </h2>
+          )}
         </div>
-        {!embedded ? (
-          <span className="text-xs text-muted-foreground">
+        {!technicianId ? (
+          <p className="text-xs text-muted-foreground">
             Một chứng chỉ hợp lệ tự động áp dụng cho tất cả danh mục có cùng yêu cầu.
-          </span>
+          </p>
         ) : null}
       </div>
 
@@ -366,7 +374,7 @@ export function OrgQualificationsPanel({
 
       {credentialsQuery.isPending || eligibilityQuery.isPending ? (
         <div
-          className={embedded ? "grid gap-4" : "grid gap-4 lg:grid-cols-2"}
+          className={embedded ? "grid min-w-0 gap-4" : "grid min-w-0 gap-4 lg:grid-cols-2"}
           role="status"
           aria-busy="true"
           aria-label="Đang tải chứng chỉ"
@@ -389,7 +397,7 @@ export function OrgQualificationsPanel({
             : "Hiện chưa có danh mục nào yêu cầu chứng chỉ năng lực từ doanh nghiệp."}
         </p>
       ) : (
-        <div className={embedded ? "grid gap-4" : "grid gap-4 lg:grid-cols-2"}>
+        <div className={embedded ? "grid min-w-0 gap-4" : "grid min-w-0 gap-4 lg:grid-cols-2"}>
           {cards.map((card) => {
             const cred = card.existing;
             const status: EffectiveRequirementStatus = cred?.effectiveStatus ?? "MISSING";
@@ -417,21 +425,21 @@ export function OrgQualificationsPanel({
             return (
               <div
                 key={card.credentialTypeId}
-                className="flex flex-col justify-between gap-3 rounded-lg border border-border bg-surface-secondary/40 p-4"
+                className="flex min-w-0 flex-col justify-between gap-4 rounded-lg border border-border bg-surface-secondary/40 p-4"
               >
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="space-y-1">
-                      <p className="text-sm font-semibold text-foreground">
+                <div className="min-w-0 space-y-3">
+                  <div className="flex min-w-0 items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <p className="wrap-break-word text-sm font-semibold text-foreground">
                         {card.credentialTypeName}
                       </p>
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                        <code className="rounded bg-muted px-1.5 py-0.5 font-mono">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                        <code className="max-w-full break-all rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
                           {card.credentialTypeCode}
                         </code>
                         {card.categories.length > 1 ? (
-                          <span className="inline-flex items-center gap-1 rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
-                            <Layers className="h-3 w-3" aria-hidden="true" />
+                          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
+                            <Layers className="h-3 w-3 shrink-0" aria-hidden="true" />
                             Áp dụng {card.categories.length} danh mục
                           </span>
                         ) : null}
@@ -439,19 +447,19 @@ export function OrgQualificationsPanel({
                     </div>
                     <Badge
                       variant={statusMeta.badgeVariant}
-                      className="shrink-0 text-xs"
+                      className="shrink-0 whitespace-nowrap text-xs"
                     >
                       {statusMeta.label}
                     </Badge>
                   </div>
 
                   {card.categories.length > 0 ? (
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex min-w-0 flex-wrap gap-1.5">
                       {card.categories.map((cat) => (
                         <Badge
                           key={cat.code}
                           variant="secondary"
-                          className="text-xs font-normal"
+                          className="max-w-full whitespace-normal text-left text-xs font-normal"
                         >
                           {cat.name}
                         </Badge>
@@ -542,6 +550,7 @@ export function OrgQualificationsPanel({
                   type="button"
                   size="sm"
                   variant="outline"
+                  className="w-full sm:w-auto sm:self-start"
                   disabled={!draft.trim() || isSaving || isUploading}
                   onClick={() => persistCredential(card, draft)}
                 >

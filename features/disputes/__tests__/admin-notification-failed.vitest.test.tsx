@@ -102,7 +102,7 @@ describe("AdminDisputesPanel Notification Failed tab", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Notification Failed \(1\)/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Lỗi gửi thông báo \(1\)/i }));
     expect(useUiStore.getState().adminDisputesActiveTab).toBe("NOTIFICATION_FAILED");
     expect(screen.getByText("Ve sinh dieu hoa")).toBeTruthy();
 

@@ -16,6 +16,7 @@ import {
 import { Search } from "lucide-react";
 import { Input } from "./input";
 import { Button } from "./button";
+import { useIsMobile } from "@/shared/hooks/use-mobile";
 import {
   Table,
   TableBody,
@@ -49,6 +50,7 @@ export function DataTable<TData extends RowData>({
   searchValue,
   onSearchChange,
   toolbarSlot,
+  renderMobileCard,
 }: {
   data: TData[];
   columns: DataTableColumn<TData>[];
@@ -60,12 +62,14 @@ export function DataTable<TData extends RowData>({
   searchValue?: string;
   onSearchChange?: (value: string) => void;
   toolbarSlot?: React.ReactNode;
+  renderMobileCard?: (row: TData, index: number) => React.ReactNode;
 }) {
   const [globalFilter, setGlobalFilter] = React.useState("");
   const [pagination, setPagination] = React.useState({
     pageIndex: 0,
     pageSize: 10,
   });
+  const isMobile = useIsMobile();
   const controlledSearch = searchValue !== undefined && onSearchChange !== undefined;
 
   const features = React.useMemo(
@@ -132,51 +136,69 @@ export function DataTable<TData extends RowData>({
         </div>
       ) : null}
 
-      <div className="rounded-xl border border-border bg-card overflow-hidden">
-        <Table>
-          <TableHeader>
-            {table.getHeaderGroups().map((headerGroup) => (
-              <TableRow key={headerGroup.id}>
-                {headerGroup.headers.map((header) => (
-                  <TableHead key={header.id}>
-                    {header.isPlaceholder
-                      ? null
-                      : flexRender(
-                          header.column.columnDef.header,
-                          header.getContext()
-                        )}
-                  </TableHead>
-                ))}
-              </TableRow>
-            ))}
-          </TableHeader>
-          <TableBody>
-            {table.getRowModel().rows.length > 0 ? (
-              table.getRowModel().rows.map((row) => (
-                <TableRow key={row.id}>
-                  {row.getAllCells().map((cell) => (
-                    <TableCell key={cell.id}>
-                      {flexRender(
-                        cell.column.columnDef.cell,
-                        cell.getContext()
-                      )}
-                    </TableCell>
+      {renderMobileCard && isMobile ? (
+        <div className="space-y-3" data-testid="data-table-mobile-cards">
+          {table.getRowModel().rows.length > 0 ? (
+            table
+              .getRowModel()
+              .rows.map((row, idx) => (
+                <React.Fragment key={row.id}>
+                  {renderMobileCard(row.original, idx)}
+                </React.Fragment>
+              ))
+          ) : (
+            <div className="rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
+              {emptyMessage}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="rounded-xl border border-border bg-card overflow-hidden">
+          <Table>
+            <TableHeader>
+              {table.getHeaderGroups().map((headerGroup) => (
+                <TableRow key={headerGroup.id}>
+                  {headerGroup.headers.map((header) => (
+                    <TableHead key={header.id}>
+                      {header.isPlaceholder
+                        ? null
+                        : flexRender(
+                            header.column.columnDef.header,
+                            header.getContext()
+                          )}
+                    </TableHead>
                   ))}
                 </TableRow>
-              ))
-            ) : (
-              <TableRow>
-                <TableCell
-                  colSpan={columns.length}
-                  className="h-24 text-center text-muted-foreground"
-                >
-                  {emptyMessage}
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
+              ))}
+            </TableHeader>
+            <TableBody>
+              {table.getRowModel().rows.length > 0 ? (
+                table.getRowModel().rows.map((row) => (
+                  <TableRow key={row.id}>
+                    {row.getAllCells().map((cell) => (
+                      <TableCell key={cell.id}>
+                        {flexRender(
+                          cell.column.columnDef.cell,
+                          cell.getContext()
+                        )}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))
+              ) : (
+                <TableRow>
+                  <TableCell
+                    colSpan={columns.length}
+                    className="h-24 text-center text-muted-foreground"
+                  >
+                    {emptyMessage}
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      )}
 
       {!serverSide && table.getPageCount() > 1 ? (
         <div className="flex items-center justify-between text-xs text-muted-foreground">

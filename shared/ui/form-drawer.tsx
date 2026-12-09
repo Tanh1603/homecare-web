@@ -64,6 +64,7 @@ export function FormDrawer({
   children: React.ReactNode;
 }) {
   const [confirmDiscard, setConfirmDiscard] = React.useState(false);
+  const bodyContainerRef = React.useRef<HTMLDivElement>(null);
 
   const requestClose = React.useCallback(() => {
     if (saving) return;
@@ -132,7 +133,7 @@ export function FormDrawer({
         </div>
       ) : null}
 
-      <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5">
+      <div ref={bodyContainerRef} className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5">
         {children}
       </div>
 
@@ -171,7 +172,7 @@ export function FormDrawer({
               {title}
             </SheetTitle>
             {description ? (
-              <SheetDescription className="truncate text-xs">
+              <SheetDescription className="line-clamp-2 text-xs">
                 {description}
               </SheetDescription>
             ) : null}
@@ -191,6 +192,7 @@ export function FormDrawer({
             onSubmit={(e) => {
               setConfirmDiscard(false);
               onSubmit(e);
+              focusFirstInvalidField(bodyContainerRef.current);
             }}
             className="flex flex-1 min-h-0 flex-col overflow-hidden"
           >
@@ -282,6 +284,30 @@ export function FormField({
   children: React.ReactNode;
   className?: string;
 }) {
+  const errorId = htmlFor && error ? `${htmlFor}-error` : undefined;
+  const hintId = htmlFor && hint && !error ? `${htmlFor}-hint` : undefined;
+  const describedBy = errorId ?? hintId;
+
+  const enhancedChildren = React.useMemo(() => {
+    if (!React.isValidElement<Record<string, unknown>>(children)) {
+      return children;
+    }
+    const existingDescribedBy = children.props["aria-describedby"] as
+      | string
+      | undefined;
+    const mergedDescribedBy =
+      describedBy && existingDescribedBy && existingDescribedBy !== describedBy
+        ? `${describedBy} ${existingDescribedBy}`
+        : (describedBy ?? existingDescribedBy);
+
+    return React.cloneElement(children, {
+      ...(error && children.props["aria-invalid"] === undefined
+        ? { "aria-invalid": true }
+        : {}),
+      ...(mergedDescribedBy ? { "aria-describedby": mergedDescribedBy } : {}),
+    });
+  }, [children, describedBy, error]);
+
   return (
     <div
       data-invalid={error ? "true" : undefined}
@@ -290,22 +316,25 @@ export function FormField({
       <Label htmlFor={htmlFor} className="inline-flex items-center gap-1">
         <span>{label}</span>
         {required ? (
-          <span className="text-destructive" aria-hidden="true">
+          <span className="text-destructive-text" aria-hidden="true">
             *
           </span>
         ) : null}
       </Label>
-      {children}
+      {enhancedChildren}
       {error ? (
         <p
+          id={errorId}
           role="alert"
-          className="hc-animate-error-in inline-flex items-center gap-1 text-xs text-destructive"
+          className="hc-animate-error-in inline-flex items-center gap-1 text-xs text-destructive-text"
         >
           <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{error}</span>
         </p>
       ) : hint ? (
-        <p className="text-xs text-muted-foreground">{hint}</p>
+        <p id={hintId} className="text-xs text-muted-foreground">
+          {hint}
+        </p>
       ) : null}
     </div>
   );

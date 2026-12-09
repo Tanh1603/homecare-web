@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Building2, Check, ChevronsUpDown } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Building2, Check, ChevronsUpDown, Loader2 } from "lucide-react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { toast } from "sonner";
 import {
@@ -20,6 +21,7 @@ export function OrgSwitcher({
   activeOrganization: OrganizationMembership;
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [switching, setSwitching] = React.useState(false);
 
   async function handleSelect(organizationId: string) {
@@ -34,6 +36,7 @@ export function OrgSwitcher({
       if (!res.ok) {
         throw new Error("Không thể chuyển tổ chức");
       }
+      queryClient.clear();
       toast.success("Đã chuyển tổ chức làm việc");
       router.refresh();
     } catch (err) {
@@ -49,14 +52,22 @@ export function OrgSwitcher({
         <button
           type="button"
           disabled={switching}
-          className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium hover:bg-secondary transition-colors cursor-pointer"
+          aria-busy={switching || undefined}
+          aria-label={`Chuyển tổ chức làm việc: ${activeOrganization.organizationName}`}
+          className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-medium hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer disabled:opacity-60"
         >
-          <Building2 className="h-4 w-4 text-primary" />
-          <span className="max-w-[180px] truncate">
+          {switching ? (
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" aria-hidden="true" />
+          ) : (
+            <Building2 className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          )}
+          <span className="max-w-[130px] truncate sm:max-w-[200px]">
             {activeOrganization.organizationName}
           </span>
-          <StatusBadge status={activeOrganization.organizationStatus} />
-          <ChevronsUpDown className="h-3.5 w-3.5 text-muted-foreground" />
+          <span className="hidden sm:inline-flex">
+            <StatusBadge status={activeOrganization.organizationStatus} />
+          </span>
+          <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>

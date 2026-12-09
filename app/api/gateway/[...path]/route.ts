@@ -101,17 +101,33 @@ async function proxyToGateway(
       cache: "no-store",
     });
 
-    const text = await upstream.text();
-    const responseHeaders = new Headers({
-      "Content-Type":
-        upstream.headers.get("content-type") || "application/json",
-    });
+    const isNullBodyStatus =
+      upstream.status === 204 ||
+      upstream.status === 205 ||
+      upstream.status === 304;
+    const responseHeaders = new Headers();
+    const upstreamContentType = upstream.headers.get("content-type");
+    if (!isNullBodyStatus) {
+      responseHeaders.set(
+        "Content-Type",
+        upstreamContentType || "application/json"
+      );
+    } else if (upstreamContentType) {
+      responseHeaders.set("Content-Type", upstreamContentType);
+    }
     for (const headerName of ["etag", "x-correlation-id", "content-disposition"]) {
       const val = upstream.headers.get(headerName);
       if (val) {
         responseHeaders.set(headerName, val);
       }
     }
+    if (isNullBodyStatus) {
+      return new NextResponse(null, {
+        status: upstream.status,
+        headers: responseHeaders,
+      });
+    }
+    const text = await upstream.text();
     return new NextResponse(text, {
       status: upstream.status,
       headers: responseHeaders,

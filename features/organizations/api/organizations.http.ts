@@ -2,9 +2,7 @@ import { extractPageItems } from "@/shared/api/api-envelope";
 import { gatewayHeaders, requestGateway } from "@/shared/api/http-client";
 import {
   cancelMediaUpload,
-  requestPresignedUpload,
   uploadMediaFile,
-  type PresignedUploadResponse,
 } from "@/shared/api/media-upload";
 import {
   normalizeMembership,
@@ -22,8 +20,6 @@ import {
   type UpdateOrganizationInput,
   type UpdateProviderPublicProfileInput,
 } from "../contracts/organization";
-
-export type PresignedEvidenceUpload = PresignedUploadResponse;
 
 export const organizationsHttpAdapter = {
   async listAll(page = 1, size = 100): Promise<Organization[]> {
@@ -117,18 +113,6 @@ export const organizationsHttpAdapter = {
       data: { targetType },
     });
     return normalizeOrganization(data);
-  },
-
-  async presignEvidenceUpload(input: {
-    fileName: string;
-    contentType: string;
-    documentType?: string;
-  }): Promise<PresignedEvidenceUpload> {
-    return requestPresignedUpload(
-      "/api/gateway/organizations/evidence/presign",
-      input,
-      "personal"
-    );
   },
 
   async uploadEvidenceFile(

@@ -30,9 +30,21 @@ const DEFAULT_DOCUMENT_TYPE_LABELS: Readonly<Record<string, string>> = {
   WATER_HEATER_GAS: "Máy nước nóng & Thiết bị gas",
 };
 
-function isImageMedia(contentType?: string, nameOrKey?: string): boolean {
+function isImageMedia(
+  contentType?: string,
+  nameOrKey?: string,
+  documentType?: string,
+  previewUrl?: string
+): boolean {
   if (contentType?.startsWith("image/")) return true;
-  return Boolean(nameOrKey && /\.(png|jpe?g|webp|gif)$/i.test(nameOrKey));
+  if (documentType === "PUBLIC_IMAGE" || documentType === "PUBLIC_AVATAR") {
+    return true;
+  }
+  const imageExt = /\.(png|jpe?g|webp|gif)(\?.*)?$/i;
+  return Boolean(
+    (nameOrKey && imageExt.test(nameOrKey)) ||
+      (previewUrl && imageExt.test(previewUrl))
+  );
 }
 
 function getItemCacheKey(item: UploadedMediaRef): string {
@@ -181,7 +193,12 @@ export function EvidenceDocumentsList({
         const previewSrc = viewUrl ?? signedUrls[cacheKey];
         const showThumb =
           Boolean(previewSrc) &&
-          isImageMedia(item.contentType, item.fileName || item.objectKey);
+          isImageMedia(
+            item.contentType,
+            item.fileName || item.objectKey,
+            item.documentType,
+            previewSrc
+          );
         const isOpening = openingKey === item.objectKey;
         const isRemoving = removingKey === item.objectKey;
 

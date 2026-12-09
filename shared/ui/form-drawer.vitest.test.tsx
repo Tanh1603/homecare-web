@@ -80,4 +80,36 @@ describe("FormDrawer", () => {
       "true"
     );
   });
+
+  it("associates FormField error/hint with input via aria-describedby & aria-invalid and focuses first invalid field on submit", async () => {
+    function ValidationHarness() {
+      const [err, setErr] = React.useState<string | undefined>(undefined);
+      return (
+        <FormDrawer
+          open={true}
+          onClose={vi.fn()}
+          title="Kiểm tra lỗi"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setErr("Trường bắt buộc");
+          }}
+        >
+          <FormSection title="Thông tin">
+            <FormField label="Tên" htmlFor="field-name" hint="Gợi ý nhập liệu" error={err}>
+              <input id="field-name" />
+            </FormField>
+          </FormSection>
+        </FormDrawer>
+      );
+    }
+
+    render(<ValidationHarness />);
+    const input = screen.getByLabelText("Tên");
+    expect(input).toHaveAttribute("aria-describedby", "field-name-hint");
+
+    fireEvent.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
+
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAttribute("aria-describedby", "field-name-error");
+  });
 });

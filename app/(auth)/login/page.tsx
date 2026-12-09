@@ -20,7 +20,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@/shared/ui/card";
 import { Input } from "@/shared/ui/input";
 import {
@@ -351,13 +350,13 @@ function LoginFormCard() {
             priority
           />
         </Link>
-        <CardTitle className="text-xl">
+        <h1 className="text-xl font-semibold leading-none tracking-tight">
           {showingVerification
             ? "Xác thực địa chỉ email"
             : mode === "login"
               ? "Đăng nhập HomeCare Portal"
               : "Tạo tài khoản HomeCare"}
-        </CardTitle>
+        </h1>
         <CardDescription>
           {showingVerification
             ? "Xác thực email để hoàn tất đăng ký tài khoản HomeCare."
@@ -625,7 +624,7 @@ function LoginFormCard() {
         <div className="mt-5 flex items-center justify-between border-t border-border pt-4 text-xs text-muted-foreground">
           <Link
             href={ORGANIZATION_SIGNUP_URL}
-            className="font-medium text-primary hover:underline"
+            className="font-medium text-primary dark:text-accent-foreground hover:underline"
           >
             Đăng ký đối tác HomeCare
           </Link>
@@ -640,7 +639,7 @@ function LoginFormCard() {
 
 export default function LoginPage() {
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center px-4 py-12">
+    <main className="min-h-screen bg-background flex items-center justify-center px-4 py-12">
       <React.Suspense
         fallback={
           <Card className="w-full max-w-md shadow-sm" aria-busy="true">
@@ -672,6 +671,6 @@ export default function LoginPage() {
       >
         <LoginFormCard />
       </React.Suspense>
-    </div>
+    </main>
   );
 }

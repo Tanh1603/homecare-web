@@ -99,7 +99,14 @@ describe("Organization evidence presign upload & resubmit", () => {
     fireEvent.change(input, { target: { files: [file] } });
 
     await waitFor(() => {
-      expect(uploadSpy).toHaveBeenCalledWith(file, "COMPANY");
+      expect(uploadSpy).toHaveBeenCalledWith(
+        file,
+        "COMPANY",
+        expect.objectContaining({
+          signal: expect.any(AbortSignal),
+          onProgress: expect.any(Function),
+        })
+      );
       expect(onChange).toHaveBeenCalledTimes(1);
     });
     expect(onChange.mock.calls[0][0]).toContain("organizations/u1/gpkd.pdf");

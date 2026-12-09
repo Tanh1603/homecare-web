@@ -270,6 +270,9 @@ describe("OrgServicesPanel", () => {
     fireEvent.change(screen.getByLabelText(/Tên dịch vụ/i), {
       target: { value: "Sửa ống nước gia đình" },
     });
+    fireEvent.change(screen.getByLabelText(/Mô tả ngắn/i), {
+      target: { value: "Kiểm tra, sửa chữa rò rỉ đường ống nước tận nhà" },
+    });
     fireEvent.change(screen.getByLabelText(/Danh mục/i), {
       target: { value: "PLUMBING" },
     });

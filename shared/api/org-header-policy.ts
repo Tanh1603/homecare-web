@@ -75,6 +75,16 @@ export function shouldAttachOrganizationHeader(
     }
   }
 
+  // Org-scoped management GETs living under /providers/* or /services/*
+  if (
+    path === "/providers/current" ||
+    path.startsWith("/providers/current/") ||
+    /^\/providers\/[^/]+\/manage-profile$/.test(path) ||
+    /^\/services\/[^/]+\/publish-readiness$/.test(path)
+  ) {
+    return true;
+  }
+
   // Public catalog GETs should not implicitly attach X-Organization-Id unless explicitScope === "organization"
   if (upperMethod === "GET") {
     if (

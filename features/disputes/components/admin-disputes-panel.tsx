@@ -436,7 +436,7 @@ export function AdminDisputesPanel({
                         href={mediaHref}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                       >
                         Bằng chứng {idx + 1} ({ev.uploaderRole})
                         <ExternalLink className="h-3 w-3" />
@@ -535,7 +535,7 @@ export function AdminDisputesPanel({
     <div className="space-y-4">
       {loadError ? (
         <Card className="flex flex-wrap items-center justify-between gap-3 border-destructive/40 bg-destructive/5 p-4 text-sm">
-          <span className="text-destructive">{loadError}</span>
+          <span className="text-destructive-text">{loadError}</span>
           <Button type="button" size="sm" variant="outline" disabled={reloading} onClick={() => void handleReload()}>
             <RefreshCw className="h-3.5 w-3.5" />
             {reloading ? "Đang tải..." : "Tải lại"}
@@ -549,6 +549,7 @@ export function AdminDisputesPanel({
             type="button"
             size="sm"
             variant={activeTab === "DISPUTES" ? "default" : "outline"}
+            aria-pressed={activeTab === "DISPUTES"}
             onClick={() => setActiveTab("DISPUTES")}
           >
             <Scale className="h-3.5 w-3.5" />
@@ -558,10 +559,11 @@ export function AdminDisputesPanel({
             type="button"
             size="sm"
             variant={activeTab === "NOTIFICATION_FAILED" ? "default" : "outline"}
+            aria-pressed={activeTab === "NOTIFICATION_FAILED"}
             onClick={() => setActiveTab("NOTIFICATION_FAILED")}
           >
             <BellOff className="h-3.5 w-3.5" />
-            Notification Failed ({failedBookings.length})
+            Lỗi gửi thông báo ({failedBookings.length})
           </Button>
         </div>
         <Button
@@ -581,7 +583,7 @@ export function AdminDisputesPanel({
           <EmptyState
             icon={BellOff}
             title="Không có đơn lỗi gửi thông báo"
-            description="Các lịch hẹn chờ nghiệm thu quá 24h chưa xác nhận gửi thông báo (D-27) sẽ hiển thị tại đây để Admin kiểm tra và thử gửi lại."
+            description="Các lịch hẹn chờ nghiệm thu quá 24 giờ chưa xác nhận gửi thông báo sẽ hiển thị tại đây để Quản trị viên kiểm tra và gửi lại."
           />
         ) : (
           <DataTable
@@ -589,6 +591,34 @@ export function AdminDisputesPanel({
             serverSide
             data={failedBookings}
             columns={failedBookingColumns}
+            renderMobileCard={(fb) => (
+              <div className="space-y-2 rounded-xl border border-border bg-card p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-mono text-xs text-muted-foreground tabular-nums">
+                      Lịch #{formatShortId(fb.bookingId)}
+                    </p>
+                    <p className="font-semibold text-foreground">{fb.serviceName}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {fb.adminReviewReason || "Chưa xác nhận gửi sau 24 giờ"}
+                    </p>
+                  </div>
+                  <StatusBadge status="NOTIFICATION_FAILED" />
+                </div>
+                <div className="flex items-center justify-between border-t border-border pt-2.5 text-xs">
+                  <span className="tabular-nums text-muted-foreground">
+                    Thử lại: {fb.notificationRetryCount} lần
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => detailMutation.mutate(fb.bookingId)}
+                  >
+                    Chi tiết
+                  </Button>
+                </div>
+              </div>
+            )}
           />
         )
       ) : (
@@ -606,6 +636,7 @@ export function AdminDisputesPanel({
                 type="button"
                 size="sm"
                 variant={statusFilter === tab.code ? "secondary" : "outline"}
+                aria-pressed={statusFilter === tab.code}
                 onClick={() => setStatusFilter(tab.code)}
               >
                 {tab.label}
@@ -625,6 +656,45 @@ export function AdminDisputesPanel({
               serverSide
               data={visibleDisputes}
               columns={disputeColumns}
+              renderMobileCard={(d) => {
+                const isClosed = TERMINAL_STATUSES.has(d.status);
+                return (
+                  <div className="space-y-2 rounded-xl border border-border bg-card p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-mono text-xs text-muted-foreground tabular-nums">
+                          #{formatShortId(d.id)} · Lịch #{formatShortId(d.bookingId)}
+                        </p>
+                        <p className="mt-0.5 text-sm font-medium text-foreground line-clamp-2">
+                          {d.description}
+                        </p>
+                      </div>
+                      <StatusBadge status={d.status} />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-xs">
+                      <span className="tabular-nums text-muted-foreground">
+                        {d.slaDueAt ? `Hạn xử lý: ${formatDate(d.slaDueAt)}` : "—"}
+                      </span>
+                      {isClosed ? (
+                        <span className="text-muted-foreground">Đã đóng</span>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setResolveTarget(d);
+                            setOutcome("RESOLVED");
+                            setBookingAction("");
+                            setNote("");
+                          }}
+                        >
+                          Kết luận tranh chấp
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              }}
             />
           )}
         </>
@@ -633,8 +703,8 @@ export function AdminDisputesPanel({
       <FormDrawer
         open={Boolean(failedDetail)}
         onClose={() => setFailedDetail(null)}
-        title={`Chi tiết lỗi thông báo BK #${formatShortId(failedDetail?.bookingId ?? "")}`}
-        description="Bộ đếm tự động nghiệm thu 7 ngày đang tạm dừng theo D-27. Chỉ giải trừ cảnh báo sau khi xác nhận gửi thành công."
+        title={`Chi tiết lỗi thông báo lịch #${formatShortId(failedDetail?.bookingId ?? "")}`}
+        description="Bộ đếm tự động nghiệm thu 7 ngày đang tạm dừng cho tới khi xác nhận gửi thông báo thành công."
         isDirty={Boolean(retryNote.trim())}
         saving={retryingBookingId === failedDetail?.bookingId}
         submitLabel="Thử gửi lại thông báo"
@@ -687,10 +757,10 @@ export function AdminDisputesPanel({
               value={proposalOutcome}
               onChange={(e) => setProposalOutcome(e.target.value)}
             >
-              <NativeSelectOption value="MUTUAL_REWORK">Sửa lại / khắc phục (MUTUAL_REWORK)</NativeSelectOption>
-              <NativeSelectOption value="PARTIAL_AGREEMENT">Thỏa thuận điều chỉnh (PARTIAL_AGREEMENT)</NativeSelectOption>
-              <NativeSelectOption value="ACCEPT_AS_IS">Chấp nhận nghiệm thu (ACCEPT_AS_IS)</NativeSelectOption>
-              <NativeSelectOption value="ESCALATE">Chuyển xử lý ngoài nền tảng (ESCALATE)</NativeSelectOption>
+              <NativeSelectOption value="MUTUAL_REWORK">Sửa lại / khắc phục tại chỗ</NativeSelectOption>
+              <NativeSelectOption value="PARTIAL_AGREEMENT">Thỏa thuận điều chỉnh một phần</NativeSelectOption>
+              <NativeSelectOption value="ACCEPT_AS_IS">Chấp nhận kết quả hiện tại</NativeSelectOption>
+              <NativeSelectOption value="ESCALATE">Chuyển xử lý ngoài nền tảng</NativeSelectOption>
             </NativeSelect>
           </FormField>
           <FormField label="Nội dung đề xuất" htmlFor="disp-proposal" required>
@@ -708,27 +778,27 @@ export function AdminDisputesPanel({
         open={Boolean(resolveTarget)}
         onClose={() => setResolveTarget(null)}
         title={`Kết luận tranh chấp #${formatShortId(resolveTarget?.id ?? "")}`}
-        description="Quyết định nội bộ nền tảng không thay thế phán quyết pháp lý (D-07.3). Mọi bằng chứng được bảo toàn."
+        description="Quyết định hòa giải nội bộ không thay thế phán quyết pháp lý. Toàn bộ bằng chứng được bảo toàn."
         isDirty={Boolean(note.trim())}
         saving={saving}
         submitLabel="Lưu kết luận"
         onSubmit={handleResolveSubmit}
       >
-        <FormSection title="Trạng thái kết thúc & Tác động Booking">
+        <FormSection title="Trạng thái kết thúc & Tác động lịch hẹn">
           <FormField label="Kết quả tranh chấp" htmlFor="disp-outcome" required>
             <NativeSelect
               id="disp-outcome"
               value={outcome}
               onChange={(e) => setOutcome(e.target.value as "RESOLVED" | "ESCALATED" | "CLOSED")}
             >
-              <NativeSelectOption value="RESOLVED">RESOLVED (Đã giải quyết)</NativeSelectOption>
-              <NativeSelectOption value="ESCALATED">ESCALATED (Chuyển xử lý ngoài nền tảng)</NativeSelectOption>
-              <NativeSelectOption value="CLOSED">CLOSED (Đóng hồ sơ)</NativeSelectOption>
+              <NativeSelectOption value="RESOLVED">Đã giải quyết</NativeSelectOption>
+              <NativeSelectOption value="ESCALATED">Chuyển xử lý ngoài nền tảng</NativeSelectOption>
+              <NativeSelectOption value="CLOSED">Đóng hồ sơ</NativeSelectOption>
             </NativeSelect>
           </FormField>
 
           {resolveTarget?.openedStage === "PRE_ACCEPTANCE" ? (
-            <FormField label="Hành động trên Booking (trước nghiệm thu)" htmlFor="disp-bk-action">
+            <FormField label="Hành động trên lịch hẹn (trước nghiệm thu)" htmlFor="disp-bk-action">
               <NativeSelect
                 id="disp-bk-action"
                 value={bookingAction}
@@ -736,10 +806,10 @@ export function AdminDisputesPanel({
                   setBookingAction(e.target.value as "" | "ACCEPT" | "REWORK" | "CLOSE_UNRESOLVED")
                 }
               >
-                <NativeSelectOption value="">Giữ mặc định theo outcome</NativeSelectOption>
-                <NativeSelectOption value="REWORK">Đồng thuận sửa lại (DISPUTED → IN_PROGRESS)</NativeSelectOption>
-                <NativeSelectOption value="ACCEPT">Chốt nghiệm thu (DISPUTED → ACCEPTED)</NativeSelectOption>
-                <NativeSelectOption value="CLOSE_UNRESOLVED">Đóng chưa giải quyết (CLOSED_UNRESOLVED)</NativeSelectOption>
+                <NativeSelectOption value="">Giữ mặc định theo kết quả</NativeSelectOption>
+                <NativeSelectOption value="REWORK">Đồng thuận sửa lại (tiếp tục thi công)</NativeSelectOption>
+                <NativeSelectOption value="ACCEPT">Chốt nghiệm thu lịch hẹn</NativeSelectOption>
+                <NativeSelectOption value="CLOSE_UNRESOLVED">Đóng ở trạng thái chưa giải quyết</NativeSelectOption>
               </NativeSelect>
             </FormField>
           ) : null}

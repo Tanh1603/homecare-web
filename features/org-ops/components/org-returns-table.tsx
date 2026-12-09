@@ -29,6 +29,7 @@ import {
   TableRow,
 } from "@/shared/ui/table";
 import { formatDateTime, formatShortId } from "@/shared/lib/utils";
+import { useIsMobile } from "@/shared/hooks/use-mobile";
 
 export function OrgReturnsTable({
   organizationId,
@@ -40,6 +41,7 @@ export function OrgReturnsTable({
   initialReturns: OrgReturnItem[];
 }) {
   const router = useRouter();
+  const isMobile = useIsMobile();
   const isOwner =
     currentUserRole === "ORG_OWNER" || currentUserRole === "OWNER";
   const [rows, setRows] = React.useState<OrgReturnItem[]>(initialReturns);
@@ -147,7 +149,96 @@ export function OrgReturnsTable({
 
   return (
     <>
-      <Card className="overflow-hidden">
+      {isMobile ? (
+        <div className="space-y-3" data-testid="returns-mobile-cards">
+          {rows.map((r) => {
+            const isPending = r.status === "REQUESTED";
+            const canManualRefund =
+              isOwner &&
+              (r.status === "APPROVED_PENDING_MANUAL_REFUND" ||
+                r.status === "REFUND_FAILED");
+            const canRetry = r.status === "REFUND_FAILED";
+            return (
+              <Card key={r.id} className="space-y-2.5 p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-mono text-xs text-muted-foreground tabular-nums">
+                      #{formatShortId(r.id)} · Đơn #{formatShortId(r.orderId)}
+                    </p>
+                    <p className="font-semibold text-foreground">{r.buyerName}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {r.productName} · SL <span className="tabular-nums">{r.quantity}</span>
+                    </p>
+                  </div>
+                  <StatusBadge status={r.status} domain="return" />
+                </div>
+                <p className="text-xs text-muted-foreground line-clamp-2">
+                  {r.reason}
+                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {formatDateTime(r.createdAt)}
+                  </span>
+                  {canManualRefund ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busyId === r.id}
+                      onClick={() => {
+                        setRefundTarget(r);
+                        setRefundRef("");
+                        setRefundNote("");
+                      }}
+                    >
+                      <Banknote className="h-3.5 w-3.5" />
+                      Xác nhận hoàn tiền
+                    </Button>
+                  ) : isPending ? (
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busyId === r.id}
+                        onClick={() => {
+                          setTarget({ item: r, action: "APPROVE" });
+                          setNote("");
+                        }}
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Duyệt
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busyId === r.id}
+                        className="text-destructive-text"
+                        onClick={() => {
+                          setTarget({ item: r, action: "REJECT" });
+                          setNote("");
+                        }}
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        Từ chối
+                      </Button>
+                    </div>
+                  ) : canRetry ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busyId === r.id}
+                      onClick={() => handleRetryRefund(r)}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Thử lại hoàn tiền
+                    </Button>
+                  ) : null}
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      ) : (
+        <Card className="overflow-hidden">
         <Table>
           <TableHeader>
             <TableRow>
@@ -262,6 +353,7 @@ export function OrgReturnsTable({
           </TableBody>
         </Table>
       </Card>
+      )}
 
       <Dialog
         open={Boolean(target)}

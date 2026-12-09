@@ -97,7 +97,11 @@ it("renders requests and standalone bookings in one table linking badges to dedi
   expect(screen.queryByRole("tablist")).toBeNull();
   expect(screen.getByRole("table")).toBeTruthy();
   const bookingBadgeLink = screen.getByRole("link", { name: /Mở hồ sơ Khách đặt lịch/i });
-  expect(bookingBadgeLink.getAttribute("href")).toBe("/org/operations/booking%3Ab1");
+  expect(bookingBadgeLink.getAttribute("href")).toBe(
+    "/org/operations/booking%3Ab1?returnTo=%2Forg%2Foperations%3Fpage%3D2"
+  );
   const requestBadgeLink = screen.getByRole("link", { name: /Mở hồ sơ Khách yêu cầu/i });
-  expect(requestBadgeLink.getAttribute("href")).toBe("/org/operations/request%3Ar1");
+  expect(requestBadgeLink.getAttribute("href")).toBe(
+    "/org/operations/request%3Ar1?returnTo=%2Forg%2Foperations%3Fpage%3D2"
+  );
 });

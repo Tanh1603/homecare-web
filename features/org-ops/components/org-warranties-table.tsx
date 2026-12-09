@@ -136,6 +136,35 @@ export function OrgWarrantiesTable({
         data={initialWarranties}
         columns={columns}
         emptyMessage="Chưa có phiếu bảo hành nào."
+        renderMobileCard={(w) => (
+          <div className="space-y-2 rounded-xl border border-border bg-card p-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="font-mono text-xs text-muted-foreground tabular-nums">
+                  #{formatShortId(w.id)}
+                </p>
+                <p className="font-semibold text-foreground">{w.deviceOrPart}</p>
+                <p className="text-xs text-muted-foreground">
+                  {w.customerName} · {formatWarrantySource(w.source)}
+                </p>
+              </div>
+              <StatusBadge status={w.status} />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-xs text-muted-foreground">
+              <span className="tabular-nums">
+                Hạn BH: {w.expiresAt ? formatDate(w.expiresAt) : "—"}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setSelected(w)}
+              >
+                <Eye className="h-3.5 w-3.5" />
+                Xem
+              </Button>
+            </div>
+          </div>
+        )}
       />
 
       <ContextInspector

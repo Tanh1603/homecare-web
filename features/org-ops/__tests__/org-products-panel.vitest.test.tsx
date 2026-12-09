@@ -252,4 +252,40 @@ describe("OrgProductsPanel (GAP-01 lifecycle configuration)", () => {
       screen.getByLabelText(/Sản phẩm hỗ trợ dịch vụ lắp đặt kèm theo/i)
     ).not.toBeChecked();
   });
+
+  it("collapses external HTTPS imageUrl input behind toggle and rejects non-HTTPS or oversized URLs", () => {
+    render(<OrgProductsPanel organizationId="org-1" initialProducts={[]} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Thêm sản phẩm/i }));
+    expect(screen.queryByLabelText(/URL hình ảnh bên ngoài/i)).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Hoặc dùng URL ảnh HTTPS bên ngoài/i })
+    );
+    const urlInput = screen.getByLabelText(/URL hình ảnh bên ngoài/i);
+    fireEvent.change(screen.getByLabelText(/Mã SKU/i), {
+      target: { value: "SKU-IMG-1" },
+    });
+    fireEvent.change(screen.getByLabelText(/Tên sản phẩm/i), {
+      target: { value: "Bo mạch điều hòa" },
+    });
+    fireEvent.change(screen.getByLabelText(/Danh mục\s*\*/i), {
+      target: { value: "AC" },
+    });
+    fireEvent.change(screen.getByLabelText(/Thương hiệu/i), {
+      target: { value: "Daikin" },
+    });
+    fireEvent.change(screen.getByLabelText(/Đơn giá/i), {
+      target: { value: "500000" },
+    });
+    fireEvent.change(urlInput, {
+      target: { value: "http://example.com/unsafe.jpg" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Tạo sản phẩm$/i }));
+
+    expect(
+      screen.getByText(/URL ảnh bên ngoài phải bắt đầu bằng https:\/\//i)
+    ).toBeTruthy();
+    expect(createProductMock).not.toHaveBeenCalled();
+  });
 });

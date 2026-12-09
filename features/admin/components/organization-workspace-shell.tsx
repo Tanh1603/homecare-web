@@ -412,7 +412,7 @@ export function OrganizationWorkspaceShell({
                   {typeof item.count === "number" ? (
                     <span
                       className={cn(
-                        "rounded-md px-1.5 py-0.5 text-[11px] tabular-nums",
+                        "rounded-md px-1.5 py-0.5 text-xs tabular-nums",
                         active
                           ? "bg-primary/10 text-accent-foreground"
                           : "bg-secondary text-muted-foreground"

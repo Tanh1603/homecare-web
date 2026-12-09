@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { orgOpsApi } from "@/features/org-ops/api/org-ops.adapter";
+import { orgOpsApi, type OperationCaseLookupResult } from "@/features/org-ops/api/org-ops.adapter";
 import { OrgOperationCaseDetailPage } from "@/features/org-ops/components/org-operation-case-detail-page";
+import { resolveSafeOperationsReturnHref } from "@/features/org-ops/lib/operation-cases";
 import { requireOrgContext } from "@/shared/auth/guards";
 import { Button } from "@/shared/ui/button";
 import { PageHeader } from "@/shared/ui/page-header";
@@ -26,21 +27,12 @@ export default async function OrgOperationCasePage({
     decodedKey.startsWith("request:") || decodedKey.startsWith("booking:")
       ? decodedKey
       : `request:${decodedKey}`;
+  const returnHref = resolveSafeOperationsReturnHref(sp.returnTo);
 
   let error: string | null = null;
-  let selectedCase = null;
+  let lookup: OperationCaseLookupResult | null = null;
   try {
-    const result = await orgOpsApi.listOperationCases(orgId, {
-      page: 1,
-      size: 20,
-      queue: "all",
-    });
-    selectedCase =
-      result.cases.find(
-        (c) =>
-          c.key === normalizedKey ||
-          c.bookings.some((b) => `booking:${b.id}` === normalizedKey)
-      ) ?? null;
+    lookup = await orgOpsApi.getOperationCase(orgId, normalizedKey);
   } catch {
     error = "Dữ liệu hồ sơ tạm thời không khả dụng. Vui lòng thử lại.";
   }
@@ -56,26 +48,36 @@ export default async function OrgOperationCasePage({
         description="Xử lý tiếp nhận, báo giá, điều phối kỹ thuật viên, thanh toán và lịch hẹn trong cùng một trang."
       />
       {error ? (
-        <div role="alert" className="space-y-3 rounded-lg border border-destructive p-4">
-          <p>{error}</p>
+        <div role="alert" className="space-y-3 rounded-xl border border-destructive/40 bg-destructive/5 p-5">
+          <p className="text-sm font-medium text-destructive">{error}</p>
           <Button asChild variant="outline">
-            <Link href="/org/operations">Quay lại danh sách hồ sơ</Link>
+            <Link href={returnHref}>Quay lại danh sách hồ sơ</Link>
           </Button>
         </div>
-      ) : !selectedCase ? (
-        <div role="alert" className="space-y-3 rounded-lg border border-border p-6">
-          <p className="font-medium text-foreground">
-            Hồ sơ không còn tồn tại hoặc bạn không có quyền truy cập.
+      ) : lookup?.status === "forbidden" ? (
+        <div role="alert" className="space-y-3 rounded-xl border border-destructive/40 bg-destructive/5 p-5">
+          <p className="text-sm font-medium text-foreground">
+            Tổ chức hiện tại không có quyền truy cập hồ sơ dịch vụ này.
           </p>
           <Button asChild variant="outline">
-            <Link href="/org/operations">Quay lại danh sách hồ sơ</Link>
+            <Link href={returnHref}>Quay lại danh sách hồ sơ</Link>
+          </Button>
+        </div>
+      ) : lookup?.status !== "found" ? (
+        <div role="alert" className="space-y-3 rounded-xl border border-border bg-card p-6">
+          <p className="text-sm font-medium text-foreground">
+            Hồ sơ dịch vụ không tồn tại hoặc đã bị xóa khỏi hệ thống.
+          </p>
+          <Button asChild variant="outline">
+            <Link href={returnHref}>Quay lại danh sách hồ sơ</Link>
           </Button>
         </div>
       ) : (
         <OrgOperationCaseDetailPage
           organizationId={orgId}
-          serviceCase={selectedCase}
+          serviceCase={lookup.serviceCase}
           selectedBookingId={selectedBookingId}
+          returnHref={returnHref}
         />
       )}
     </div>
