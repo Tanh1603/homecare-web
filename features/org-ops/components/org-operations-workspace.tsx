@@ -20,12 +20,13 @@ import {
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { OperationCase } from "../lib/operation-cases";
+import { buildOperationCaseHref, type OperationCase } from "../lib/operation-cases";
 import { formatBookingServiceName, getServiceCategoryLabel } from "../lib/service-labels";
 import {
   buildCategoryLookup,
   useActiveServiceCategories,
 } from "@/shared/api/service-categories";
+import { useIsMobile } from "@/shared/hooks/use-mobile";
 
 export const BOOKING_STATUS_OPTIONS = {
   REQUESTED: "Chờ điều phối",
@@ -49,10 +50,6 @@ export const BOOKING_PURPOSE_OPTIONS = {
   REPLACEMENT: "Thay thế",
   WARRANTY_REWORK: "Bảo hành",
 } as const;
-
-function buildCaseHref(caseKey: string): string {
-  return `/org/operations/${encodeURIComponent(caseKey)}`;
-}
 
 function resolvePrimaryBooking(serviceCase: OperationCase) {
   const req = serviceCase.request;
@@ -93,6 +90,7 @@ export function OrgOperationsWorkspace({
 }) {
   const router = useRouter();
   const params = useSearchParams();
+  const isMobile = useIsMobile();
   const retained = Object.fromEntries(new URLSearchParams(params?.toString()).entries());
   const categoriesQuery = useActiveServiceCategories();
   const categoryLookup = React.useMemo(
@@ -159,6 +157,86 @@ export function OrgOperationsWorkspace({
           <p className="rounded-lg border border-border py-8 text-center text-sm text-muted-foreground">
             Không có hồ sơ phù hợp. Thử đổi hàng đợi hoặc từ khóa.
           </p>
+        ) : isMobile ? (
+          <div className="space-y-3" data-testid="operations-mobile-cards">
+            {items.map((c) => {
+              const req = c.request;
+              const primaryBooking = resolvePrimaryBooking(c);
+              const detailHref = buildOperationCaseHref(c.key, retained);
+              const rawId = req?.id ?? primaryBooking?.id ?? "";
+              const customerName =
+                req?.requesterName ?? primaryBooking?.customerName ?? "Khách hàng";
+              const address =
+                req?.address ?? primaryBooking?.address ?? "Chưa có địa chỉ";
+              const serviceTitle = req
+                ? getServiceCategoryLabel(req.serviceCategory, categoryLookup)
+                : formatBookingServiceName(
+                    primaryBooking?.serviceName ?? "Dịch vụ",
+                    categoryLookup
+                  );
+              const scheduleRaw =
+                primaryBooking?.scheduledAt ?? req?.preferredStart ?? null;
+              const techName = primaryBooking?.technicianName;
+              const isRequestOnly = Boolean(req && !c.bookings.length);
+
+              return (
+                <div
+                  key={c.key}
+                  className="space-y-2.5 rounded-xl border border-border bg-card p-4"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Link
+                          href={detailHref}
+                          className="font-mono text-xs font-semibold text-primary hover:underline"
+                        >
+                          #{formatShortId(rawId)}
+                        </Link>
+                        <Badge variant="outline" className="text-xs">
+                          {req
+                            ? req.priceType === "FIXED"
+                              ? "Giá cố định"
+                              : "Cần báo giá"
+                            : "Lịch trực tiếp"}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 font-semibold text-foreground">
+                        {serviceTitle}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {customerName} · {address}
+                      </p>
+                    </div>
+                    {isRequestOnly ? (
+                      <Badge variant="secondary">
+                        {requestStatuses[c.status] ?? c.status}
+                      </Badge>
+                    ) : (
+                      <StatusBadge status={c.status} domain="booking" />
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-xs">
+                    <div className="space-y-0.5 text-muted-foreground">
+                      <p className="tabular-nums">
+                        {scheduleRaw ? formatDateTime(scheduleRaw) : "Chưa có khung giờ"}
+                        {techName ? ` · KTV: ${techName}` : ""}
+                      </p>
+                      <p className="font-semibold tabular-nums text-foreground">
+                        {resolveCasePriceLabel(c)}
+                      </p>
+                    </div>
+                    <Button asChild size="sm" variant="outline">
+                      <Link href={detailHref}>
+                        Chi tiết
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </Link>
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         ) : (
           <div className="rounded-lg border border-border bg-card">
             <Table>
@@ -177,7 +255,7 @@ export function OrgOperationsWorkspace({
                 {items.map((c) => {
                   const req = c.request;
                   const primaryBooking = resolvePrimaryBooking(c);
-                  const detailHref = buildCaseHref(c.key);
+                  const detailHref = buildOperationCaseHref(c.key, retained);
                   const rawId = req?.id ?? primaryBooking?.id ?? "";
                   const customerName = req?.requesterName ?? primaryBooking?.customerName ?? "Khách hàng";
                   const address = req?.address ?? primaryBooking?.address ?? "Chưa có địa chỉ";
@@ -200,17 +278,17 @@ export function OrgOperationsWorkspace({
                           </Link>
                           <div className="flex flex-wrap gap-1">
                             {req ? (
-                              <Badge variant="outline" className="text-[11px]">
+                              <Badge variant="outline" className="text-xs">
                                 {req.priceType === "FIXED" ? "Giá cố định" : "Cần báo giá"}
                               </Badge>
                             ) : (
-                              <Badge variant="outline" className="text-[11px]">
+                              <Badge variant="outline" className="text-xs">
                                 Lịch trực tiếp
                               </Badge>
                             )}
                           </div>
                           {c.createdAt ? (
-                            <span className="text-[11px] text-muted-foreground">
+                            <span className="text-xs text-muted-foreground tabular-nums">
                               Tạo: {formatDate(c.createdAt)}
                             </span>
                           ) : null}
@@ -258,7 +336,7 @@ export function OrgOperationsWorkspace({
 
                       <TableCell className="hidden lg:table-cell align-top">
                         <div className="space-y-0.5 text-xs">
-                          <p className="text-foreground">
+                          <p className="text-foreground tabular-nums">
                             {scheduleRaw ? formatDateTime(scheduleRaw) : "Chưa có khung giờ"}
                           </p>
                           <p className="text-muted-foreground">
@@ -267,7 +345,7 @@ export function OrgOperationsWorkspace({
                         </div>
                       </TableCell>
 
-                      <TableCell className="hidden sm:table-cell align-top text-right font-medium">
+                      <TableCell className="hidden sm:table-cell align-top text-right font-medium tabular-nums">
                         {resolveCasePriceLabel(c)}
                       </TableCell>
 

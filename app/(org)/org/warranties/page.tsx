@@ -49,7 +49,7 @@ export default async function OrgWarrantiesPage({
           />
         </>
       )}
-      <OrgWarrantyClaimsPanel />
+      <OrgWarrantyClaimsPanel organizationId={ctx.activeOrganization.organizationId} />
     </div>
   );
 }

@@ -305,7 +305,7 @@ export function OrganizationOverviewPanel({
                       className={cn(
                         "mt-0.5 h-4 w-4 shrink-0",
                         alert.severity === "destructive"
-                          ? "text-destructive"
+                          ? "text-destructive-text"
                           : "text-warning"
                       )}
                     />
@@ -374,7 +374,7 @@ export function OrganizationOverviewPanel({
                   <p className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
                     {kpi.value}
                   </p>
-                  <p className="text-[11px] text-muted-foreground">{kpi.sub}</p>
+                  <p className="text-xs text-muted-foreground">{kpi.sub}</p>
                 </div>
               </Link>
             );

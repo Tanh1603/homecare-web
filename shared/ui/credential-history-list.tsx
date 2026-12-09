@@ -111,7 +111,7 @@ export function CredentialHistoryList({
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                       {expiry ? <span>Hết hạn: {expiry}</span> : null}
                       {fileNames.length > 0 ? (
-                        <span className="truncate">
+                        <span className="min-w-0 max-w-full truncate">
                           Tệp ({fileNames.length}): {fileNames.join(", ")}
                         </span>
                       ) : null}

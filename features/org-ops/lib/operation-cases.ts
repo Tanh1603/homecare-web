@@ -311,3 +311,48 @@ export function paginateOperationCases(
     },
   };
 }
+
+const PRESERVED_LIST_KEYS = ["page", "search", "queue", "status", "purpose"] as const;
+
+export function buildOperationsListHref(
+  rawParams?: Record<string, string | undefined> | null
+): string {
+  if (!rawParams) return "/org/operations";
+  const next = new URLSearchParams();
+  for (const key of PRESERVED_LIST_KEYS) {
+    const value = rawParams[key]?.trim();
+    if (value) next.set(key, value);
+  }
+  const qs = next.toString();
+  return qs ? `/org/operations?${qs}` : "/org/operations";
+}
+
+export function buildOperationCaseHref(
+  caseKey: string,
+  rawListParams?: Record<string, string | undefined> | null,
+  appointmentId?: string | null
+): string {
+  const basePath = `/org/operations/${encodeURIComponent(caseKey)}`;
+  const next = new URLSearchParams();
+  if (appointmentId?.trim()) {
+    next.set("appointment", appointmentId.trim());
+  }
+  const returnTo = buildOperationsListHref(rawListParams);
+  if (returnTo !== "/org/operations") {
+    next.set("returnTo", returnTo);
+  }
+  const qs = next.toString();
+  return qs ? `${basePath}?${qs}` : basePath;
+}
+
+export function resolveSafeOperationsReturnHref(
+  rawReturnTo?: string | null
+): string {
+  const trimmed = rawReturnTo?.trim();
+  if (!trimmed || trimmed.startsWith("//") || !trimmed.startsWith("/org/operations")) {
+    return "/org/operations";
+  }
+  if (trimmed === "/org/operations") return trimmed;
+  if (!trimmed.startsWith("/org/operations?")) return "/org/operations";
+  return trimmed;
+}

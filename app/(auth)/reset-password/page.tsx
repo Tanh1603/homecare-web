@@ -12,7 +12,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@/shared/ui/card";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
@@ -114,13 +113,15 @@ function ResetPasswordFormCard() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
+    <main className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
       <Card className="w-full max-w-md">
         <CardHeader className="space-y-1">
-          <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <KeyRound className="h-5 w-5" />
+          <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary dark:text-accent-foreground">
+            <KeyRound className="h-5 w-5" aria-hidden="true" />
           </div>
-          <CardTitle className="text-xl">Đặt lại mật khẩu HomeCare</CardTitle>
+          <h1 className="text-xl font-semibold leading-none tracking-tight">
+            Đặt lại mật khẩu HomeCare
+          </h1>
           <CardDescription>
             Nhập mật khẩu mới cho tài khoản của bạn (áp dụng cho cả ứng dụng
             Mobile và Web Portal).
@@ -226,7 +227,7 @@ function ResetPasswordFormCard() {
           )}
         </CardContent>
       </Card>
-    </div>
+    </main>
   );
 }
 
@@ -234,9 +235,9 @@ export default function ResetPasswordPage() {
   return (
     <React.Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
+        <main className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
           <Skeleton className="h-72 w-full max-w-md rounded-xl" />
-        </div>
+        </main>
       }
     >
       <ResetPasswordFormCard />

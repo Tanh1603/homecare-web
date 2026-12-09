@@ -31,8 +31,8 @@ export function OrgEvidenceUploader({
       value={value}
       onChange={onChange}
       organizationId={organizationId}
-      uploadFile={(file) =>
-        organizationsApi.uploadEvidenceFile(file, legalEntityType)
+      uploadFile={(file, options) =>
+        organizationsApi.uploadEvidenceFile(file, legalEntityType, options)
       }
       hint={LEGAL_ENTITY_EVIDENCE_GUIDE[legalEntityType]}
       inputLabel="Chọn tài liệu chứng minh pháp lý"

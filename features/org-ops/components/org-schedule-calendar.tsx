@@ -45,6 +45,7 @@ import { FormField, FormSection } from "@/shared/ui/form-drawer";
 import { Input } from "@/shared/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
 import { Skeleton } from "@/shared/ui/skeleton";
+import { StatusBadge } from "@/shared/ui/status-badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { formatDateTime } from "@/shared/lib/utils";
 
@@ -597,10 +598,11 @@ export function OrgScheduleCalendar({
                   <tr key={row.technicianId} className="hover:bg-muted/15">
                     <td className="sticky left-0 z-10 bg-card px-4 py-3 align-middle">
                       <button type="button" onClick={() => openInspector(row, row.days[0] ?? null)} className="text-left group">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-semibold text-foreground group-hover:text-primary">{row.fullName}</span>
+                          <StatusBadge status={row.status} />
                           <span
-                            className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                            className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium ${
                               row.isOnline ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"
                             }`}
                           >
@@ -608,7 +610,7 @@ export function OrgScheduleCalendar({
                             {row.isOnline ? "Online" : "Offline"}
                           </span>
                         </div>
-                        <div className="mt-0.5 text-[11px] text-muted-foreground">
+                        <div className="mt-0.5 text-xs text-muted-foreground">
                           {row.specialties.map((s) => getServiceCategoryLabel(s, categoryLookup)).join(", ") || "Đa năng"}
                         </div>
                       </button>
@@ -667,8 +669,11 @@ export function OrgScheduleCalendar({
                       onClick={() => openInspector(row, day)}
                       className={`flex min-h-14 w-full min-w-0 items-center justify-between gap-3 overflow-hidden rounded-lg border p-3 text-left text-sm ${dayCellTone(day)}`}
                     >
-                      <div className="min-w-0">
-                        <div className="truncate font-semibold">{row.fullName}</div>
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate font-semibold">{row.fullName}</span>
+                          <StatusBadge status={row.status} />
+                        </div>
                         <div className="truncate text-xs opacity-80">
                           {row.specialties.map((s) => getServiceCategoryLabel(s, categoryLookup)).join(", ") || "Đa năng"}
                         </div>
@@ -705,7 +710,8 @@ export function OrgScheduleCalendar({
           <div className="space-y-4">
             {canManage && currentEditTech ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/25 px-3 py-2 text-xs">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge status={inspectorTech.status} />
                   <Badge variant={inspectorTech.isOnline ? "success" : "secondary"}>
                     {inspectorTech.isOnline ? "Online" : "Offline"}
                   </Badge>
@@ -913,6 +919,55 @@ export function OrgScheduleCalendar({
           void fetchCalendar();
         }}
       />
+
+      {roster.some((t) => t.status === "INACTIVE") ? (
+        <section className="space-y-3 border-t border-border pt-5">
+          <div>
+            <h2 className="font-semibold">
+              Kỹ thuật viên đang tạm ngưng ({roster.filter((t) => t.status === "INACTIVE").length})
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Các kỹ thuật viên ở trạng thái Tạm ngưng không nhận phân công trên lịch trực.
+            </p>
+          </div>
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {roster
+              .filter((t) => t.status === "INACTIVE")
+              .map((t) => (
+                <div
+                  key={t.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3.5"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="truncate text-sm font-medium text-foreground">
+                        {t.fullName}
+                      </span>
+                      <StatusBadge status={t.status} />
+                    </div>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {t.specialties.map((s) => getServiceCategoryLabel(s, categoryLookup)).join(", ") || "Đa năng"}
+                    </p>
+                  </div>
+                  {canManage ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setEditTarget(t);
+                        setFormDrawerOpen(true);
+                      }}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Sửa
+                    </Button>
+                  ) : null}
+                </div>
+              ))}
+          </div>
+        </section>
+      ) : null}
 
       <section className="space-y-3 border-t border-border pt-5">
         <h2 className="font-semibold">Yêu cầu thay đổi lịch</h2>

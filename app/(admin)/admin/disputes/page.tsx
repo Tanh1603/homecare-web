@@ -37,8 +37,8 @@ export default async function AdminDisputesPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Quản lý Tranh chấp & SLA"
-        description="Tiếp nhận, đối chiếu bằng chứng, theo dõi SLA phản hồi 48h/7 ngày và xử lý lỗi gửi thông báo nghiệm thu (D-07, D-27)."
+        title="Quản lý Tranh chấp & Hạn xử lý"
+        description="Tiếp nhận, đối chiếu bằng chứng, theo dõi hạn phản hồi 48 giờ / 7 ngày và xử lý lỗi gửi thông báo nghiệm thu."
       />
       <AdminDisputesPanel
         initialDisputes={disputes}

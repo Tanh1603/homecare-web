@@ -429,7 +429,7 @@ export function OrgOperationCaseDetail({
               "rounded-lg border px-3 py-2 text-xs transition-colors",
               step.state === "done" && "border-primary/30 bg-accent/60 text-foreground",
               step.state === "current" && "border-primary bg-primary/10 font-semibold text-primary",
-              step.state === "terminated" && "border-destructive/40 bg-destructive/10 text-destructive",
+              step.state === "terminated" && "border-destructive/40 bg-destructive/10 text-destructive-text",
               step.state === "upcoming" && "border-border bg-card text-muted-foreground"
             )}
           >
@@ -642,7 +642,7 @@ export function OrgOperationCaseDetail({
                                   href={url}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 rounded border border-border bg-muted/40 px-2 py-1 text-[11px] hover:bg-muted"
+                                  className="inline-flex items-center gap-1 rounded border border-border bg-muted/40 px-2 py-1 text-xs hover:bg-muted"
                                 >
                                   {"Ảnh bằng chứng"}
                                 </a>
