@@ -57,6 +57,15 @@ it("keeps calendar and pending requests in one workspace without roster/calendar
 
 it("merges consecutive slots into a single cell span and refreshes open inspector & dispatch caches", async () => {
   const calendarMock = vi.mocked(orgOpsHttpApi.getOrganizationCalendar);
+  vi.mocked(orgOpsHttpApi.listTechnicianSchedules).mockResolvedValue([
+    {
+      id: "w-1",
+      technicianId: "t1",
+      startsAt: "2026-12-01T01:00:00Z",
+      endsAt: "2026-12-01T15:00:00Z",
+      status: "AVAILABLE",
+    },
+  ]);
   calendarMock
     .mockResolvedValueOnce({
       organizationId: "org",
@@ -168,6 +177,10 @@ it("merges consecutive slots into a single cell span and refreshes open inspecto
   fireEvent.click(cellButtons[0]);
 
   expect(await screen.findByText(/22:00 – 23:00/)).toBeInTheDocument();
+
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Thủ công & Log" }), { button: 0 });
+  expect(await screen.findByText("Không xác định · Còn trống")).toBeInTheDocument();
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Ngày & Việc" }), { button: 0 });
 
   fireEvent.click(screen.getByRole("button", { name: /Làm mới/i }));
 

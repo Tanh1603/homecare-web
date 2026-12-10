@@ -939,7 +939,7 @@ export function OrgScheduleCalendar({
                               {formatDateTime(w.startsAt)} → {formatDateTime(w.endsAt)}
                             </p>
                             <p className="text-muted-foreground">
-                              {SLOT_SOURCE_LABELS[w.source] ?? w.source} · {SLOT_STATUS_LABELS[w.status] ?? w.status}
+                              {w.source ? (SLOT_SOURCE_LABELS[w.source] ?? w.source) : "Không xác định"} · {SLOT_STATUS_LABELS[w.status] ?? w.status}
                             </p>
                           </div>
                           {canManage && !isBooked ? (
