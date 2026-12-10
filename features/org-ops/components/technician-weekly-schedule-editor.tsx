@@ -452,7 +452,8 @@ export function TechnicianWeeklyScheduleEditor({
                     <div key={idx} className="flex items-center gap-2">
                       <Input
                         type="time"
-                        step="1"
+                        step="60"
+                        lang="en-GB"
                         aria-label={`${label} giờ bắt đầu ca ${idx + 1}`}
                         value={iv.startTime}
                         onChange={(e) =>
@@ -464,7 +465,8 @@ export function TechnicianWeeklyScheduleEditor({
                       <span className="text-xs text-muted-foreground">→</span>
                       <Input
                         type="time"
-                        step="1"
+                        step="60"
+                        lang="en-GB"
                         aria-label={`${label} giờ kết thúc ca ${idx + 1}`}
                         value={iv.endTime}
                         onChange={(e) =>

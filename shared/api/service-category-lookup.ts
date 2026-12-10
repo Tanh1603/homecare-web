@@ -273,6 +273,8 @@ export function formatCredentialDateTime(iso?: string | null): string | null {
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    hour12: false,
+    timeZone: "Asia/Ho_Chi_Minh",
   });
 }
 
