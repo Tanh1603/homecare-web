@@ -304,6 +304,13 @@ export interface BookingDetailDto {
   issueMediaIds?: string[];
   status: string;
   allocationStatus: string;
+  assignmentStatus?: string | null;
+  assignmentGeneration?: number;
+  offerExpiresAt?: string | null;
+  assignmentCommittedAt?: string | null;
+  technicianCommitted?: boolean;
+  freeRescheduleAvailable?: boolean;
+  reassignmentReason?: string | null;
   quotedPrice: number;
   preferredStart?: string | null;
   preferredEnd?: string | null;
@@ -544,6 +551,30 @@ export const orgOpsHttpApi = {
       data: {
         approved: input.approved,
         reason: input.reason?.trim() || undefined,
+      },
+    });
+  },
+
+  async resumeFromWaitingForParts(
+    organizationId: string,
+    bookingId: string,
+    version: number | undefined,
+    input: {
+      technicianId?: string;
+      technicianProfileId?: string;
+      technicianName?: string;
+      note?: string;
+    } = {}
+  ): Promise<BookingDetailDto> {
+    return requestGateway<BookingDetailDto>({
+      url: `/bookings/${encodeURIComponent(bookingId)}/resume-from-parts`,
+      method: "POST",
+      headers: gatewayHeaders({ organizationId, version }),
+      data: {
+        technicianId: input.technicianId || undefined,
+        technicianProfileId: input.technicianProfileId || undefined,
+        technicianName: input.technicianName || undefined,
+        note: input.note?.trim() || undefined,
       },
     });
   },

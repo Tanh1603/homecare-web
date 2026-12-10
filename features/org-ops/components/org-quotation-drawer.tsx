@@ -305,7 +305,7 @@ export function OrgQuotationDrawer({
         revisedBookingTarget ? "Gửi báo giá phát sinh" : "Phát hành báo giá"
       }
       onSubmit={handleSendQuotation}
-      size="lg"
+      size="xl"
     >
       {quoteTarget && surveyReport && (
         <FormSection title="Kết quả khảo sát">
@@ -313,11 +313,21 @@ export function OrgQuotationDrawer({
             .slice(-1).map((update) => (
               <div key={update.id} className="space-y-2">
                 <p className="whitespace-pre-wrap wrap-break-word text-sm">{update.note}</p>
-                {update.evidence?.filter(({ signedUrl }) => signedUrl).map((photo, index) => (
-                  <a key={photo.id} href={photo.signedUrl!} target="_blank" rel="noreferrer" className="mr-3 text-sm underline">
-                    Xem minh chứng {index + 1}
-                  </a>
-                ))}
+                {update.evidence?.some(({ signedUrl }) => signedUrl) ? (
+                  <div className="flex flex-wrap gap-2">
+                    {update.evidence.filter(({ signedUrl }) => signedUrl).map((photo, index) => (
+                      <a
+                        key={photo.id}
+                        href={photo.signedUrl!}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium text-primary underline-offset-2 hover:bg-muted hover:underline"
+                      >
+                        Xem minh chứng {index + 1}
+                      </a>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             ))}
         </FormSection>
@@ -385,116 +395,137 @@ export function OrgQuotationDrawer({
           </NativeSelect>
         </FormField>
 
-        {lines.map((line, idx) => (
-          <div
-            key={line.id}
-            className="grid gap-2 rounded-lg border border-border p-3 sm:grid-cols-12"
-          >
-            <div className="sm:col-span-3">
-              <FormField label="Loại" htmlFor={`q-type-${line.id}`}>
-                <NativeSelect
-                  id={`q-type-${line.id}`}
-                  value={line.type}
-                  onChange={(e) => {
-                    const next = [...lines];
-                    next[idx] = {
-                      ...line,
-                      type: e.target.value as QuoteDraftLine["type"],
-                    };
-                    setLines(next);
-                  }}
-                  className="text-xs"
-                >
-                  <NativeSelectOption value="LABOR">
-                    Nhân công
-                  </NativeSelectOption>
-                  <NativeSelectOption value="MATERIAL">
-                    Vật tư
-                  </NativeSelectOption>
-                  <NativeSelectOption value="OTHER">Khác</NativeSelectOption>
-                </NativeSelect>
-              </FormField>
-            </div>
-            <div className="sm:col-span-4">
-              <FormField
-                label="Mô tả"
-                htmlFor={`q-desc-${line.id}`}
-                required
+        <div className="space-y-3">
+          {lines.map((line, idx) => {
+            const lineTotal = line.quantity * line.unitPrice;
+            return (
+              <div
+                key={line.id}
+                className="space-y-3 rounded-lg border border-border bg-background p-3.5"
               >
-                <Input
-                  id={`q-desc-${line.id}`}
-                  value={line.description}
-                  onChange={(e) => {
-                    const next = [...lines];
-                    next[idx] = { ...line, description: e.target.value };
-                    setLines(next);
-                  }}
-                  placeholder="VD: Thay ống đồng / nạp gas"
-                />
-              </FormField>
-            </div>
-            <div className="sm:col-span-2">
-              <FormField label="Số lượng" htmlFor={`q-qty-${line.id}`} required>
-                <Input
-                  id={`q-qty-${line.id}`}
-                  type="number"
-                  min={1}
-                  value={Number.isNaN(line.quantity) ? "" : line.quantity}
-                  onChange={(e) => {
-                    const next = [...lines];
-                    next[idx] = {
-                      ...line,
-                      quantity: e.target.valueAsNumber,
-                    };
-                    setLines(next);
-                  }}
-                />
-              </FormField>
-            </div>
-            <div className="sm:col-span-2">
-              <FormField
-                label="Đơn giá"
-                htmlFor={`q-price-${line.id}`}
-                required
-              >
-                <Input
-                  id={`q-price-${line.id}`}
-                  type="number"
-                  min={0}
-                  value={Number.isNaN(line.unitPrice) ? "" : line.unitPrice}
-                  onChange={(e) => {
-                    const next = [...lines];
-                    next[idx] = {
-                      ...line,
-                      unitPrice: e.target.valueAsNumber,
-                    };
-                    setLines(next);
-                  }}
-                />
-              </FormField>
-            </div>
-            <div className="flex items-end justify-end sm:col-span-1">
-              {lines.length > 1 ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  aria-label="Xóa dòng báo giá"
-                  onClick={() =>
-                    setLines(lines.filter((item) => item.id !== line.id))
-                  }
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              ) : null}
-            </div>
-            <p className="text-right text-xs text-muted-foreground sm:col-span-12">
-              Thành tiền <span className="font-medium tabular-nums text-foreground">
-                {Number.isFinite(line.quantity * line.unitPrice) ? formatVnd(line.quantity * line.unitPrice) : "—"}
-              </span>
-            </p>
-          </div>
-        ))}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    Hạng mục #{idx + 1}
+                  </span>
+                  {lines.length > 1 ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Xóa hạng mục ${idx + 1}`}
+                      className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
+                      onClick={() =>
+                        setLines(lines.filter((item) => item.id !== line.id))
+                      }
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Xóa
+                    </Button>
+                  ) : null}
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-12">
+                  <div className="min-w-0 sm:col-span-4">
+                    <FormField label="Loại" htmlFor={`q-type-${line.id}`}>
+                      <NativeSelect
+                        id={`q-type-${line.id}`}
+                        value={line.type}
+                        onChange={(e) => {
+                          const next = [...lines];
+                          next[idx] = {
+                            ...line,
+                            type: e.target.value as QuoteDraftLine["type"],
+                          };
+                          setLines(next);
+                        }}
+                      >
+                        <NativeSelectOption value="LABOR">
+                          Nhân công
+                        </NativeSelectOption>
+                        <NativeSelectOption value="MATERIAL">
+                          Vật tư
+                        </NativeSelectOption>
+                        <NativeSelectOption value="OTHER">Khác</NativeSelectOption>
+                      </NativeSelect>
+                    </FormField>
+                  </div>
+                  <div className="min-w-0 sm:col-span-8">
+                    <FormField
+                      label="Mô tả"
+                      htmlFor={`q-desc-${line.id}`}
+                      required
+                    >
+                      <Input
+                        id={`q-desc-${line.id}`}
+                        value={line.description}
+                        onChange={(e) => {
+                          const next = [...lines];
+                          next[idx] = { ...line, description: e.target.value };
+                          setLines(next);
+                        }}
+                        placeholder="VD: Thay ống đồng / nạp gas"
+                      />
+                    </FormField>
+                  </div>
+                </div>
+
+                <div className="grid items-end gap-3 sm:grid-cols-12">
+                  <div className="min-w-0 sm:col-span-3">
+                    <FormField label="Số lượng" htmlFor={`q-qty-${line.id}`} required>
+                      <Input
+                        id={`q-qty-${line.id}`}
+                        type="number"
+                        min={1}
+                        className="tabular-nums"
+                        value={Number.isNaN(line.quantity) ? "" : line.quantity}
+                        onChange={(e) => {
+                          const next = [...lines];
+                          next[idx] = {
+                            ...line,
+                            quantity: e.target.valueAsNumber,
+                          };
+                          setLines(next);
+                        }}
+                      />
+                    </FormField>
+                  </div>
+                  <div className="min-w-0 sm:col-span-5">
+                    <FormField
+                      label="Đơn giá (VNĐ)"
+                      htmlFor={`q-price-${line.id}`}
+                      required
+                    >
+                      <Input
+                        id={`q-price-${line.id}`}
+                        type="number"
+                        min={0}
+                        placeholder="0"
+                        className="tabular-nums"
+                        value={Number.isNaN(line.unitPrice) ? "" : line.unitPrice}
+                        onChange={(e) => {
+                          const next = [...lines];
+                          next[idx] = {
+                            ...line,
+                            unitPrice: e.target.valueAsNumber,
+                          };
+                          setLines(next);
+                        }}
+                      />
+                    </FormField>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/35 px-3 py-2 sm:col-span-4 sm:flex-col sm:items-end sm:justify-center sm:gap-0.5 sm:py-1.5">
+                    <span className="text-xs text-muted-foreground">Thành tiền</span>
+                    <span className="text-sm font-semibold tabular-nums text-foreground">
+                      {Number.isFinite(lineTotal) && lineTotal >= 0
+                        ? formatVnd(lineTotal)
+                        : "—"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
 
         <Button
           type="button"
@@ -522,34 +553,42 @@ export function OrgQuotationDrawer({
       <FormSection title={revisedBookingTarget ? "Chi phí phát sinh" : "Tổng tiền"}>
         <dl className="space-y-2 text-sm">
           {revisedBookingTarget && (
-            <div className="flex justify-between gap-3">
+            <div className="flex items-baseline justify-between gap-3">
               <dt className="text-muted-foreground">Giá đang áp dụng</dt>
-              <dd className="tabular-nums">{formatVnd(revisedBookingTarget.agreedPrice)}</dd>
+              <dd className="shrink-0 text-right tabular-nums">{formatVnd(revisedBookingTarget.agreedPrice)}</dd>
             </div>
           )}
-          <div className="flex justify-between gap-3">
+          <div className="flex items-baseline justify-between gap-3">
             <dt className="text-muted-foreground">
               {revisedBookingTarget ? "Chi phí phát sinh" : "Tổng giá các hạng mục"}
             </dt>
-            <dd className="font-semibold tabular-nums">{formatVnd(preview.itemsTotal)}</dd>
+            <dd className="shrink-0 text-right font-semibold tabular-nums">{formatVnd(preview.itemsTotal)}</dd>
           </div>
           {quoteTarget && (
             <>
               {referencePrice > 0 && (
-                <div className="flex justify-between gap-3">
-                  <dt>Giá danh mục tham khảo</dt>
-                  <dd>{formatVnd(referencePrice)}</dd>
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="text-muted-foreground">Giá danh mục tham khảo</dt>
+                  <dd className="shrink-0 text-right tabular-nums">{formatVnd(referencePrice)}</dd>
                 </div>
               )}
-              <div className="flex justify-between gap-3">
-                <dt>Phí khảo sát niêm yết</dt>
-                <dd>{formatVnd(quoteTarget.inspectionFee)}</dd>
+              <div className="flex items-baseline justify-between gap-3">
+                <dt className="text-muted-foreground">Phí khảo sát niêm yết</dt>
+                <dd className="shrink-0 text-right tabular-nums">{formatVnd(quoteTarget.inspectionFee)}</dd>
               </div>
               {quoteTarget.inspectionFee > 0 && (
                 <>
-                  <div className="flex justify-between gap-3">
-                    <dt>Thanh toán phí khảo sát</dt>
-                    <dd>{inspection.isPending ? "Đang tải" : inspection.isError ? "Chưa tải được" : confirmedFee > 0 ? formatVnd(confirmedFee) : "Chưa có xác nhận"}</dd>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-muted-foreground">Thanh toán phí khảo sát</dt>
+                    <dd className="shrink-0 text-right tabular-nums">
+                      {inspection.isPending
+                        ? "Đang tải"
+                        : inspection.isError
+                          ? "Chưa tải được"
+                          : confirmedFee > 0
+                            ? formatVnd(confirmedFee)
+                            : "Chưa có xác nhận"}
+                    </dd>
                   </div>
                   {surveyBookingId && (
                     <div className="flex justify-end">
@@ -564,32 +603,36 @@ export function OrgQuotationDrawer({
                       </Button>
                     </div>
                   )}
-                  <div className="flex justify-between gap-3">
-                    <dt>Chính sách phí</dt>
-                    <dd>{applyCreditByPolicy ? "Khấu trừ khi xác nhận đã thu" : "Tính riêng"}</dd>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-muted-foreground">Chính sách phí</dt>
+                    <dd className="shrink-0 text-right">
+                      {applyCreditByPolicy ? "Khấu trừ khi xác nhận đã thu" : "Tính riêng"}
+                    </dd>
                   </div>
-                  <div className="flex justify-between gap-3">
-                    <dt>Khấu trừ phí khảo sát</dt>
-                    <dd>{formatVnd(preview.inspectionFeeCredit)}</dd>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-muted-foreground">Khấu trừ phí khảo sát</dt>
+                    <dd className="shrink-0 text-right tabular-nums">{formatVnd(preview.inspectionFeeCredit)}</dd>
                   </div>
                 </>
               )}
-              <div className="flex justify-between gap-3 border-t pt-2 font-semibold">
+              <div className="flex items-baseline justify-between gap-3 border-t border-border pt-2 font-semibold">
                 <dt>Còn phải thanh toán cho lịch sửa</dt>
-                <dd>{formatVnd(preview.totalDueAfterCredit)}</dd>
+                <dd className="shrink-0 text-right tabular-nums text-primary">{formatVnd(preview.totalDueAfterCredit)}</dd>
               </div>
               {inspection.data && (
-                <div className="flex justify-between gap-3">
-                  <dt>Tổng đã ghi nhận</dt>
-                  <dd>{formatVnd(preview.totalDueAfterCredit + confirmedFee)}</dd>
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="text-muted-foreground">Tổng đã ghi nhận</dt>
+                  <dd className="shrink-0 text-right tabular-nums">{formatVnd(preview.totalDueAfterCredit + confirmedFee)}</dd>
                 </div>
               )}
             </>
           )}
           {revisedBookingTarget && (
-            <div className="flex justify-between gap-3 border-t pt-2 font-semibold">
+            <div className="flex items-baseline justify-between gap-3 border-t border-border pt-2 font-semibold">
               <dt>Giá dự kiến sau khi khách duyệt</dt>
-              <dd>{formatVnd(revisedBookingTarget.agreedPrice + preview.itemsTotal)}</dd>
+              <dd className="shrink-0 text-right tabular-nums text-primary">
+                {formatVnd(revisedBookingTarget.agreedPrice + preview.itemsTotal)}
+              </dd>
             </div>
           )}
         </dl>

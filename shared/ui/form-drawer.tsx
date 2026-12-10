@@ -161,6 +161,18 @@ export function FormDrawer({
       <SheetContent
         side="right"
         showCloseButton={false}
+        onPointerDownOutside={(event) => {
+          const target = event.target as Element | null;
+          if (target?.closest?.('[data-slot="combobox-content"]')) {
+            event.preventDefault();
+          }
+        }}
+        onFocusOutside={(event) => {
+          const target = event.target as Element | null;
+          if (target?.closest?.('[data-slot="combobox-content"]')) {
+            event.preventDefault();
+          }
+        }}
         className={cn(
           "flex h-dvh w-full flex-col gap-0 overflow-hidden border-l border-border bg-surface p-0 shadow-2xl sm:max-w-none",
           DRAWER_WIDTHS[size]

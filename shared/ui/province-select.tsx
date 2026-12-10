@@ -2,14 +2,7 @@
 
 import * as React from "react";
 import { VIETNAM_PROVINCES, type ProvinceOption } from "@/shared/lib/provinces";
-import {
-  Combobox,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-} from "@/shared/ui/combobox";
+import { SearchableCombobox } from "@/shared/ui/combobox";
 
 export function ProvinceSelect({
   id,
@@ -79,31 +72,27 @@ export function ProvinceSelect({
     return available;
   }, [hasCurrentValue, provinces, value]);
 
+  const comboboxOptions = React.useMemo(
+    () =>
+      options.map((province) => ({
+        value: province.name,
+        label: province.name,
+      })),
+    [options]
+  );
+
   return (
-    <Combobox
-      items={options.map((province) => province.name)}
-      value={value || null}
-      onValueChange={(nextValue) => onChange(nextValue ?? "")}
+    <SearchableCombobox
+      id={id}
+      options={comboboxOptions}
+      value={value}
+      onValueChange={onChange}
       disabled={disabled}
-    >
-      <ComboboxInput
-        id={id}
-        required={required}
-        disabled={disabled}
-        aria-invalid={ariaInvalid}
-        placeholder="Tìm tỉnh / thành phố"
-        className={className}
-      />
-      <ComboboxContent className="max-h-72">
-        <ComboboxEmpty>Không tìm thấy tỉnh / thành phố.</ComboboxEmpty>
-        <ComboboxList>
-          {(province: string) => (
-            <ComboboxItem key={province} value={province}>
-              {province}
-            </ComboboxItem>
-          )}
-        </ComboboxList>
-      </ComboboxContent>
-    </Combobox>
+      required={required}
+      aria-invalid={ariaInvalid}
+      placeholder="Tìm tỉnh / thành phố"
+      emptyText="Không tìm thấy tỉnh / thành phố."
+      className={className}
+    />
   );
 }

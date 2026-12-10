@@ -8,10 +8,24 @@ import { SAME_ORG_REASSIGN_STATUSES } from "../components/org-booking-assign-dia
 
 export const DISPATCH_TIMEZONE = "Asia/Ho_Chi_Minh";
 
-export const TIMELINE_START_MIN = 7 * 60; // 07:00
-export const TIMELINE_END_MIN = 20 * 60; // 20:00
+export const TIMELINE_START_MIN = 6 * 60; // 06:00
+export const TIMELINE_END_MIN = 22 * 60; // 22:00
 export const TIMELINE_TOTAL_MIN = TIMELINE_END_MIN - TIMELINE_START_MIN;
-export const TIMELINE_TICKS = [8, 10, 12, 14, 16, 18] as const;
+export const TIMELINE_TICKS = [6, 8, 10, 12, 14, 16, 18, 20, 22] as const;
+
+export interface TimelineWindow {
+  startMin: number;
+  endMin: number;
+  totalMin: number;
+  ticks: number[];
+}
+
+export const DEFAULT_TIMELINE_WINDOW: TimelineWindow = {
+  startMin: TIMELINE_START_MIN,
+  endMin: TIMELINE_END_MIN,
+  totalMin: TIMELINE_TOTAL_MIN,
+  ticks: [...TIMELINE_TICKS],
+};
 
 export type DispatchVisualState = "ASSIGNED" | "IN_PROGRESS" | "ATTENTION";
 
@@ -33,6 +47,7 @@ export interface DispatchAppointment {
   booking: BookingDetailDto;
   dateIso: string | null;
   hasOverlap: boolean;
+  laneIndex: number;
 }
 
 export interface TechnicianDispatchRow {
@@ -167,36 +182,109 @@ function parseHhMmMinutes(hhmm?: string | null): number | null {
   return h * 60 + m;
 }
 
-export function computeTimelineBlockPercent(
+function resolveAppointmentRangeMinutes(
   startIso?: string | null,
-  endIso?: string | null
-): { leftPct: number; widthPct: number } | null {
+  endIso?: string | null,
+  referenceDateIso?: string | null
+): [number, number] | null {
   const startMin = getVnMinutesOfDay(startIso);
   if (startMin === null) return null;
+  const startDateIso = referenceDateIso ?? toVnIsoDate(startIso);
+  const endDateIso = toVnIsoDate(endIso);
   const endMinRaw = getVnMinutesOfDay(endIso);
-  const clampedStart = Math.max(
-    TIMELINE_START_MIN,
-    Math.min(TIMELINE_END_MIN - 30, startMin)
-  );
-  const effectiveEnd =
-    endMinRaw !== null && endMinRaw > startMin
-      ? Math.min(TIMELINE_END_MIN, Math.max(clampedStart + 30, endMinRaw))
-      : Math.min(TIMELINE_END_MIN, clampedStart + 60);
 
-  const leftPct =
-    ((clampedStart - TIMELINE_START_MIN) / TIMELINE_TOTAL_MIN) * 100;
-  const widthPct = Math.max(
-    8,
-    ((effectiveEnd - clampedStart) / TIMELINE_TOTAL_MIN) * 100
-  );
+  let effectiveEnd: number;
+  if (endDateIso && startDateIso && endDateIso > startDateIso) {
+    effectiveEnd = 24 * 60;
+  } else if (endMinRaw !== null && endMinRaw > startMin) {
+    effectiveEnd = endMinRaw;
+  } else {
+    effectiveEnd = Math.min(24 * 60, startMin + 60);
+  }
+  return [startMin, effectiveEnd];
+}
+
+export function computeTimelineWindow(
+  rows: readonly TechnicianDispatchRow[],
+  dateIso: string
+): TimelineWindow {
+  let minStart = TIMELINE_START_MIN;
+  let maxEnd = TIMELINE_END_MIN;
+
+  for (const row of rows) {
+    const day = row.daysByDate.get(dateIso);
+    for (const slot of day?.slots ?? []) {
+      if (slot.status !== "AVAILABLE" && slot.status !== "BOOKED") continue;
+      const s = parseHhMmMinutes(slot.localStartTime) ?? getVnMinutesOfDay(slot.startsAt);
+      const e = parseHhMmMinutes(slot.localEndTime) ?? getVnMinutesOfDay(slot.endsAt);
+      if (s !== null && e !== null && e > s) {
+        minStart = Math.min(minStart, s);
+        maxEnd = Math.max(maxEnd, e);
+      }
+    }
+    for (const { booking } of row.appointmentsByDate.get(dateIso) ?? []) {
+      const range = resolveAppointmentRangeMinutes(
+        booking.preferredStart,
+        booking.preferredEnd,
+        dateIso
+      );
+      if (range) {
+        minStart = Math.min(minStart, range[0]);
+        maxEnd = Math.max(maxEnd, range[1]);
+      }
+    }
+  }
+
+  const startHour = Math.max(0, Math.floor(minStart / 60));
+  const endHour = Math.min(24, Math.ceil(maxEnd / 60));
+  const startMin = startHour * 60;
+  const endMin = Math.max(startMin + 60, endHour * 60);
+  const firstTick = startHour % 2 === 0 ? startHour : startHour + 1;
+  const ticks: number[] = [];
+  for (let h = firstTick; h <= endHour; h += 2) {
+    ticks.push(h);
+  }
   return {
-    leftPct: Math.min(92, Math.max(0, leftPct)),
-    widthPct: Math.min(100 - Math.min(92, Math.max(0, leftPct)), widthPct),
+    startMin,
+    endMin,
+    totalMin: endMin - startMin,
+    ticks,
+  };
+}
+
+export function computeTimelineBlockPercent(
+  startIso?: string | null,
+  endIso?: string | null,
+  window: TimelineWindow = DEFAULT_TIMELINE_WINDOW,
+  referenceDateIso?: string | null
+): { leftPct: number; widthPct: number } | null {
+  const range = resolveAppointmentRangeMinutes(startIso, endIso, referenceDateIso);
+  if (!range) return null;
+  const [startMin, resolvedEnd] = range;
+  const clampedStart = Math.max(
+    window.startMin,
+    Math.min(window.endMin - 30, startMin)
+  );
+  const effectiveEnd = Math.min(
+    window.endMin,
+    Math.max(clampedStart + 30, resolvedEnd)
+  );
+
+  const leftPct = ((clampedStart - window.startMin) / window.totalMin) * 100;
+  const widthPct = Math.max(
+    6,
+    ((effectiveEnd - clampedStart) / window.totalMin) * 100
+  );
+  const safeLeft = Math.min(94, Math.max(0, leftPct));
+  return {
+    leftPct: safeLeft,
+    widthPct: Math.min(100 - safeLeft, widthPct),
   };
 }
 
 export function computeOffShiftSegments(
-  day?: CalendarDayItem
+  day?: CalendarDayItem,
+  window: TimelineWindow = DEFAULT_TIMELINE_WINDOW
 ): Array<{ leftPct: number; widthPct: number }> {
   if (!day || day.dayStatus === "OFF" || day.dayStatus === "UNSCHEDULED") {
     return [{ leftPct: 0, widthPct: 100 }];
@@ -210,8 +298,8 @@ export function computeOffShiftSegments(
         parseHhMmMinutes(s.localEndTime) ?? getVnMinutesOfDay(s.endsAt);
       return start !== null && end !== null && end > start
         ? [
-            Math.max(TIMELINE_START_MIN, start),
-            Math.min(TIMELINE_END_MIN, end),
+            Math.max(window.startMin, start),
+            Math.min(window.endMin, end),
           ]
         : null;
     })
@@ -233,20 +321,20 @@ export function computeOffShiftSegments(
   }
 
   const off: Array<{ leftPct: number; widthPct: number }> = [];
-  let cursor = TIMELINE_START_MIN;
+  let cursor = window.startMin;
   for (const [ws, we] of merged) {
     if (ws > cursor) {
       off.push({
-        leftPct: ((cursor - TIMELINE_START_MIN) / TIMELINE_TOTAL_MIN) * 100,
-        widthPct: ((ws - cursor) / TIMELINE_TOTAL_MIN) * 100,
+        leftPct: ((cursor - window.startMin) / window.totalMin) * 100,
+        widthPct: ((ws - cursor) / window.totalMin) * 100,
       });
     }
     cursor = Math.max(cursor, we);
   }
-  if (cursor < TIMELINE_END_MIN) {
+  if (cursor < window.endMin) {
     off.push({
-      leftPct: ((cursor - TIMELINE_START_MIN) / TIMELINE_TOTAL_MIN) * 100,
-      widthPct: ((TIMELINE_END_MIN - cursor) / TIMELINE_TOTAL_MIN) * 100,
+      leftPct: ((cursor - window.startMin) / window.totalMin) * 100,
+      widthPct: ((window.endMin - cursor) / window.totalMin) * 100,
     });
   }
   return off;
@@ -261,7 +349,9 @@ export function classifyDispatchVisualState(
     booking.pendingRescheduleBy ||
     booking.status === "WAITING_FOR_PARTS" ||
     booking.status === "REVISION_REQUESTED" ||
-    booking.status === "DISPUTED"
+    booking.status === "DISPUTED" ||
+    booking.assignmentStatus === "REASSIGNING" ||
+    booking.assignmentStatus === "UNFULFILLABLE"
   ) {
     return "ATTENTION";
   }
@@ -280,6 +370,27 @@ export function classifyDispatchQueue(
   const items: DispatchQueueItem[] = [];
   for (const booking of bookings) {
     if (TERMINAL_STATUSES.has(booking.status)) continue;
+
+    if (
+      booking.assignmentStatus === "UNFULFILLABLE" ||
+      booking.freeRescheduleAvailable
+    ) {
+      items.push({
+        booking,
+        category: "FAILED",
+        reasonLabel: "Chưa có KTV thay thế · chờ khách đổi lịch",
+      });
+      continue;
+    }
+
+    if (booking.assignmentStatus === "REASSIGNING") {
+      items.push({
+        booking,
+        category: "REASSIGN_REQUIRED",
+        reasonLabel: "Đang điều phối KTV thay thế",
+      });
+      continue;
+    }
 
     if (booking.allocationStatus === "FAILED") {
       items.push({
@@ -396,22 +507,36 @@ export function buildTechnicianDispatchRows(
     for (const booking of uniqueBookings) {
       const dateIso = toVnIsoDate(booking.preferredStart);
       if (!dateIso) {
-        unscheduledAppointments.push({ booking, dateIso: null, hasOverlap: false });
+        unscheduledAppointments.push({ booking, dateIso: null, hasOverlap: false, laneIndex: 0 });
         continue;
       }
       if (!dateSet.has(dateIso)) continue;
       const list = appointmentsByDate.get(dateIso) ?? [];
-      list.push({ booking, dateIso, hasOverlap: false });
+      list.push({ booking, dateIso, hasOverlap: false, laneIndex: 0 });
       appointmentsByDate.set(dateIso, list);
     }
 
     for (const [dateIso, list] of appointmentsByDate.entries()) {
-      const marked = list.map((item, i) => ({
-        ...item,
-        hasOverlap: list.some(
-          (other, j) => i !== j && appointmentsOverlap(item.booking, other.booking)
-        ),
-      }));
+      const laneEnds: number[] = [];
+      const marked = list.map((item, i) => {
+        const startMs = item.booking.preferredStart ? Date.parse(item.booking.preferredStart) : 0;
+        const endRaw = item.booking.preferredEnd ? Date.parse(item.booking.preferredEnd) : NaN;
+        const endMs = Number.isFinite(endRaw) && endRaw > startMs ? endRaw : startMs + 3600_000;
+        let laneIndex = laneEnds.findIndex((end) => end <= startMs);
+        if (laneIndex === -1) {
+          laneIndex = laneEnds.length;
+          laneEnds.push(endMs);
+        } else {
+          laneEnds[laneIndex] = endMs;
+        }
+        return {
+          ...item,
+          laneIndex,
+          hasOverlap: list.some(
+            (other, j) => i !== j && appointmentsOverlap(item.booking, other.booking)
+          ),
+        };
+      });
       appointmentsByDate.set(dateIso, marked);
     }
 
