@@ -110,7 +110,7 @@ function ComboboxContent({
         align={align}
         alignOffset={alignOffset}
         anchor={anchor}
-        className="isolate z-50"
+        className="isolate z-[60] pointer-events-auto"
       >
         <ComboboxPrimitive.Popup
           data-slot="combobox-content"
@@ -289,6 +289,91 @@ function useComboboxAnchor() {
   return React.useRef<HTMLDivElement | null>(null)
 }
 
+interface ComboboxOption {
+  value: string
+  label: string
+}
+
+function normalizeComboboxSearch(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase()
+    .trim()
+}
+
+function SearchableCombobox({
+  id,
+  options,
+  value,
+  onValueChange,
+  placeholder = "Tìm và chọn...",
+  emptyText = "Không tìm thấy kết quả.",
+  disabled = false,
+  required,
+  showClear = true,
+  className,
+  contentClassName,
+  "aria-invalid": ariaInvalid,
+}: {
+  id?: string
+  options: ComboboxOption[]
+  value: string
+  onValueChange: (nextValue: string) => void
+  placeholder?: string
+  emptyText?: string
+  disabled?: boolean
+  required?: boolean
+  showClear?: boolean
+  className?: string
+  contentClassName?: string
+  "aria-invalid"?: boolean
+}) {
+  const selectedOption = React.useMemo(
+    () => options.find((opt) => opt.value === value) ?? null,
+    [options, value]
+  )
+
+  return (
+    <Combobox<ComboboxOption>
+      items={options}
+      value={selectedOption}
+      itemToStringLabel={(opt) => opt.label}
+      itemToStringValue={(opt) => opt.value}
+      isItemEqualToValue={(a, b) => a.value === b.value}
+      filter={(item, query) => {
+        const needle = normalizeComboboxSearch(query)
+        if (!needle) return true
+        return normalizeComboboxSearch(item.label).includes(needle)
+      }}
+      onValueChange={(nextOption) => onValueChange(nextOption?.value ?? "")}
+      disabled={disabled}
+    >
+      <ComboboxInput
+        id={id}
+        required={required}
+        disabled={disabled}
+        showClear={showClear && Boolean(value)}
+        aria-invalid={ariaInvalid}
+        placeholder={placeholder}
+        className={cn("w-full", className)}
+      />
+      <ComboboxContent className={cn("max-h-72", contentClassName)}>
+        <ComboboxEmpty>{emptyText}</ComboboxEmpty>
+        <ComboboxList>
+          {(option: ComboboxOption) => (
+            <ComboboxItem key={option.value} value={option}>
+              {option.label}
+            </ComboboxItem>
+          )}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
+  )
+}
+
 export {
   Combobox,
   ComboboxInput,
@@ -305,5 +390,7 @@ export {
   ComboboxChipsInput,
   ComboboxTrigger,
   ComboboxValue,
+  SearchableCombobox,
   useComboboxAnchor,
+  type ComboboxOption,
 }

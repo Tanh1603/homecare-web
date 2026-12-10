@@ -78,6 +78,8 @@ describe("OrgPublicProfilePanel", () => {
 
     const phoneInput = screen.getByLabelText(/Số điện thoại công khai/i);
     fireEvent.change(phoneInput, { target: { value: "02838221100" } });
+    fireEvent.change(screen.getByLabelText(/Chuẩn bị \(phút\)/i), { target: { value: "15" } });
+    fireEvent.change(screen.getByLabelText(/Di chuyển \(phút\)/i), { target: { value: "20" } });
     fireEvent.click(screen.getByRole("button", { name: /Lưu hồ sơ công khai/i }));
 
     await waitFor(() => {
@@ -87,6 +89,8 @@ describe("OrgPublicProfilePanel", () => {
           method: "PATCH",
           data: expect.objectContaining({
             publicPhone: "02838221100",
+            bufferPrepMinutes: 15,
+            bufferTravelMinutes: 20,
           }),
         })
       );

@@ -110,21 +110,70 @@ function dayCellTone(day: CalendarDayItem): string {
   return "border-border/60 bg-muted/35 text-muted-foreground hover:border-border";
 }
 
+const SLOT_SOURCE_LABELS: Record<string, string> = {
+  RECURRING: "Lịch tuần",
+  MANUAL: "Thủ công",
+};
+
+const SLOT_STATUS_LABELS: Record<string, string> = {
+  AVAILABLE: "Còn trống",
+  BOOKED: "Đã đặt",
+  BLOCKED: "Tạm khóa",
+};
+
+const SCHEDULE_AUDIT_LABELS: Record<string, string> = {
+  WEEKLY_SCHEDULE_SAVED: "Cập nhật lịch tuần",
+  WEEKLY_SCHEDULE_ENDED: "Kết thúc lịch tuần",
+  EXCEPTION_UPSERTED: "Cập nhật ngày ngoại lệ",
+  EXCEPTION_DELETED: "Xóa ngày ngoại lệ",
+  MANUAL_SLOT_CREATED: "Thêm khung giờ thủ công",
+  MANUAL_SLOT_UPDATED: "Sửa khung giờ thủ công",
+  MANUAL_SLOT_DELETED: "Xóa khung giờ thủ công",
+  SCHEDULE_REQUEST_APPROVED: "Duyệt yêu cầu đổi lịch",
+  SCHEDULE_REQUEST_REJECTED: "Từ chối yêu cầu đổi lịch",
+};
+
+function mergeConsecutiveDisplaySlots(
+  slots: CalendarDayItem["slots"]
+): Array<{ start: string; end: string }> {
+  const ordered = [...slots].sort((a, b) => a.localStartTime.localeCompare(b.localStartTime));
+  const merged: Array<{ start: string; end: string }> = [];
+  for (const s of ordered) {
+    const prev = merged[merged.length - 1];
+    if (prev && s.localStartTime <= prev.end) {
+      if (s.localEndTime > prev.end) prev.end = s.localEndTime;
+    } else {
+      merged.push({ start: s.localStartTime, end: s.localEndTime });
+    }
+  }
+  return merged;
+}
+
 function dayCellSummary(day: CalendarDayItem): { primary: string; secondary?: string } {
+  const merged = mergeConsecutiveDisplaySlots(day.slots);
   if (day.dayStatus === "BOOKED") {
-    const first = day.slots[0];
+    const span =
+      merged.length === 1
+        ? `${merged[0].start}–${merged[0].end}`
+        : merged.length > 1
+          ? `${merged[0].start}–${merged[merged.length - 1].end}`
+          : undefined;
     return {
       primary: `${day.bookingCount} booking`,
-      secondary: first ? `${first.localStartTime}–${first.localEndTime}` : undefined,
+      secondary: span,
     };
   }
   if (day.dayStatus === "WORKING") {
-    const first = day.slots[0];
-    if (!first) return { primary: "Có ca" };
+    if (merged.length === 0) return { primary: "Có ca" };
+    if (merged.length === 1) {
+      return {
+        primary: merged[0].start,
+        secondary: merged[0].end,
+      };
+    }
     return {
-      primary: `${first.localStartTime}`,
-      secondary:
-        day.slots.length > 1 ? `${first.localEndTime} (+${day.slots.length - 1})` : first.localEndTime,
+      primary: merged[0].start,
+      secondary: `${merged[merged.length - 1].end} (${merged.length} ca)`,
     };
   }
   if (day.dayStatus === "OFF") {
@@ -180,7 +229,8 @@ export function OrgScheduleCalendar({
   const [editTarget, setEditTarget] = React.useState<OrgTechnicianItem | null>(null);
 
   const [manualInspectorTech, setManualInspectorTech] = React.useState<TechnicianCalendarRow | null>(null);
-  const [inspectorDay, setInspectorDay] = React.useState<CalendarDayItem | null>(null);
+  const [inspectorDate, setInspectorDate] = React.useState<string | null>(null);
+  const [inspectorDayFallback, setInspectorDayFallback] = React.useState<CalendarDayItem | null>(null);
   const [inspectorTab, setInspectorTab] = React.useState<string>("weekly");
   const [audits, setAudits] = React.useState<ScheduleAuditItem[]>([]);
   const [schedules, setSchedules] = React.useState<ScheduleWindowItem[]>([]);
@@ -250,6 +300,8 @@ export function OrgScheduleCalendar({
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["org", organizationId, "schedule-calendar"] }),
       queryClient.invalidateQueries({ queryKey: ["org", organizationId, "schedule-requests"] }),
+      queryClient.invalidateQueries({ queryKey: ["org-calendar", organizationId] }),
+      queryClient.invalidateQueries({ queryKey: ["org-booking-assignment", organizationId] }),
     ]);
   }, [organizationId, queryClient]);
 
@@ -279,7 +331,8 @@ export function OrgScheduleCalendar({
   const openInspector = React.useCallback(
     (row: TechnicianCalendarRow, day: CalendarDayItem | null) => {
       setManualInspectorTech(row);
-      setInspectorDay(day);
+      setInspectorDate(day?.date ?? null);
+      setInspectorDayFallback(day);
       setInspectorTab(day ? "detail" : "weekly");
       onSelectTechnician?.(row.technicianId);
       void loadTechnicianBundle(row.technicianId);
@@ -288,15 +341,16 @@ export function OrgScheduleCalendar({
   );
 
   const inspectorTech = React.useMemo<TechnicianCalendarRow | null>(() => {
-    if (manualInspectorTech && (!selectedTechnicianId || manualInspectorTech.technicianId === selectedTechnicianId)) {
+    const activeTechId = selectedTechnicianId ?? manualInspectorTech?.technicianId ?? null;
+    if (!activeTechId) return null;
+    const liveRow = calendarQuery.data?.technicians.find((t) => t.technicianId === activeTechId);
+    if (liveRow) return liveRow;
+    if (manualInspectorTech && manualInspectorTech.technicianId === activeTechId) {
       return manualInspectorTech;
     }
-    if (!selectedTechnicianId) return null;
-    const calRow = calendarQuery.data?.technicians.find((t) => t.technicianId === selectedTechnicianId);
-    if (calRow) return calRow;
     const fallbackTech =
-      roster.find((t) => t.id === selectedTechnicianId) ??
-      (initialSelectedTechnician?.id === selectedTechnicianId ? initialSelectedTechnician : null);
+      roster.find((t) => t.id === activeTechId) ??
+      (initialSelectedTechnician?.id === activeTechId ? initialSelectedTechnician : null);
     if (!fallbackTech) return null;
     return {
       technicianId: fallbackTech.id,
@@ -315,6 +369,14 @@ export function OrgScheduleCalendar({
     roster,
     selectedTechnicianId,
   ]);
+
+  const inspectorDay = React.useMemo<CalendarDayItem | null>(() => {
+    if (!inspectorDate) return null;
+    return (
+      inspectorTech?.days.find((d) => d.date === inspectorDate) ??
+      (inspectorDayFallback?.date === inspectorDate ? inspectorDayFallback : null)
+    );
+  }, [inspectorDate, inspectorDayFallback, inspectorTech]);
 
   const lastDeepLinkedTechIdRef = React.useRef<string | null>(null);
   React.useEffect(() => {
@@ -460,9 +522,17 @@ export function OrgScheduleCalendar({
               onChange={(e) => setFilterTechId(e.target.value)}
             >
               <NativeSelectOption value="">Tất cả kỹ thuật viên</NativeSelectOption>
-              {calendar?.technicians.map((technician) => (
-                <NativeSelectOption key={technician.technicianId} value={technician.technicianId}>
-                  {technician.fullName}
+              {(roster.some((t) => t.status === "ACTIVE")
+                ? roster
+                    .filter((t) => t.status === "ACTIVE")
+                    .map((t) => ({ id: t.id, name: t.fullName }))
+                : (calendar?.technicians ?? []).map((t) => ({
+                    id: t.technicianId,
+                    name: t.fullName,
+                  }))
+              ).map((technician) => (
+                <NativeSelectOption key={technician.id} value={technician.id}>
+                  {technician.name}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
@@ -588,7 +658,7 @@ export function OrgScheduleCalendar({
                   {headerDays.map((d) => (
                     <th key={d.date} className="min-w-21 px-1.5 py-2.5 text-center font-semibold text-muted-foreground">
                       <div>{DOW_LABELS[d.dayOfWeek] ?? d.dayOfWeek}</div>
-                      <div className="text-[11px] font-normal tabular-nums">{formatShortDayHeader(d.date)}</div>
+                      <div className="text-xs font-normal tabular-nums">{formatShortDayHeader(d.date)}</div>
                     </th>
                   ))}
                 </tr>
@@ -626,10 +696,10 @@ export function OrgScheduleCalendar({
                           >
                             <div className="font-semibold leading-tight tabular-nums">{summary.primary}</div>
                             {summary.secondary ? (
-                              <div className="mt-0.5 text-[10px] opacity-80 tabular-nums">{summary.secondary}</div>
+                              <div className="mt-0.5 text-xs opacity-80 tabular-nums">{summary.secondary}</div>
                             ) : null}
                             {day.projected ? (
-                              <div className="mt-0.5 text-[9px] uppercase tracking-wide opacity-70">Dự kiến</div>
+                              <div className="mt-0.5 text-xs uppercase tracking-wide opacity-70">Dự kiến</div>
                             ) : null}
                           </button>
                         </td>
@@ -695,7 +765,8 @@ export function OrgScheduleCalendar({
         open={Boolean(inspectorTech)}
         onClose={() => {
           setManualInspectorTech(null);
-          setInspectorDay(null);
+          setInspectorDate(null);
+          setInspectorDayFallback(null);
           onSelectTechnician?.(null);
         }}
         title={inspectorTech ? `${inspectorTech.fullName}` : "Chi tiết kỹ thuật viên"}
@@ -776,12 +847,12 @@ export function OrgScheduleCalendar({
                                 {slot.localStartTime} – {slot.localEndTime}
                               </div>
                               <div className="text-muted-foreground">
-                                Nguồn: {slot.source}
+                                Nguồn: {SLOT_SOURCE_LABELS[slot.source] ?? slot.source}
                                 {slot.allocatedBookingId ? (
                                   <>
                                     {" · "}
                                     <Link
-                                      href={`/org/operations?selected=booking:${encodeURIComponent(slot.allocatedBookingId)}`}
+                                      href={`/org/operations/${encodeURIComponent(`booking:${slot.allocatedBookingId}`)}`}
                                       className="font-medium text-primary underline-offset-2 hover:underline"
                                     >
                                       Mở hồ sơ #{slot.allocatedBookingId.slice(0, 8).toUpperCase()}
@@ -791,7 +862,7 @@ export function OrgScheduleCalendar({
                               </div>
                             </div>
                             <Badge variant={slot.status === "BOOKED" ? "default" : slot.status === "AVAILABLE" ? "success" : "secondary"}>
-                              {slot.status}
+                              {SLOT_STATUS_LABELS[slot.status] ?? slot.status}
                             </Badge>
                           </div>
                         ))}
@@ -867,7 +938,9 @@ export function OrgScheduleCalendar({
                             <p className="font-medium text-foreground">
                               {formatDateTime(w.startsAt)} → {formatDateTime(w.endsAt)}
                             </p>
-                            <p className="text-muted-foreground">{w.source === "RECURRING" ? "Định kỳ" : "Thủ công"} · {w.status}</p>
+                            <p className="text-muted-foreground">
+                              {SLOT_SOURCE_LABELS[w.source] ?? w.source} · {SLOT_STATUS_LABELS[w.status] ?? w.status}
+                            </p>
                           </div>
                           {canManage && !isBooked ? (
                             <Button type="button" size="sm" variant="ghost" onClick={() => void handleDeleteManualWindow(w)}>
@@ -887,9 +960,9 @@ export function OrgScheduleCalendar({
                       <div className="flex items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
                           <History className="h-3.5 w-3.5 text-muted-foreground" />
-                          {a.action}
+                          {SCHEDULE_AUDIT_LABELS[a.action] ?? a.action}
                         </span>
-                        <span className="text-[11px] text-muted-foreground tabular-nums">{formatDateTime(a.createdAt)}</span>
+                        <span className="text-xs text-muted-foreground tabular-nums">{formatDateTime(a.createdAt)}</span>
                       </div>
                     </div>
                   ))}
@@ -972,7 +1045,16 @@ export function OrgScheduleCalendar({
       <section className="space-y-3 border-t border-border pt-5">
         <h2 className="font-semibold">Yêu cầu thay đổi lịch</h2>
         <p className="text-sm text-muted-foreground">{pendingRequestCount} yêu cầu đang chờ xử lý</p>
-        <OrgScheduleRequestsPanel organizationId={organizationId} canManage={canManage} onReviewed={fetchCalendar} />
+        <OrgScheduleRequestsPanel
+          organizationId={organizationId}
+          canManage={canManage}
+          onReviewed={async () => {
+            await fetchCalendar();
+            if (inspectorTech) {
+              await loadTechnicianBundle(inspectorTech.technicianId);
+            }
+          }}
+        />
       </section>
     </div>
   );

@@ -46,6 +46,15 @@ export const ALLOCATION_LABELS: Readonly<Record<string, string>> = {
   FAILED: "Phân công chưa thành công",
 };
 
+export const ASSIGNMENT_STATUS_LABELS: Readonly<Record<string, string>> = {
+  UNASSIGNED: "Chưa phân công",
+  PLANNED: "Dự kiến phân công",
+  OFFERED: "Đang chờ KTV xác nhận",
+  COMMITTED: "KTV đã nhận ca",
+  REASSIGNING: "Đang tìm KTV thay thế",
+  UNFULFILLABLE: "Chưa có KTV thay thế",
+};
+
 const bookingTime = new Intl.DateTimeFormat("vi-VN", {
   day: "2-digit",
   month: "2-digit",
@@ -73,6 +82,9 @@ export function assignmentUnavailableLabel(reason?: string | null): string | nul
     TECHNICIAN_QUALIFICATION_REQUIRED: "Thiếu chứng chỉ KTV bắt buộc",
     TECHNICIAN_SCHEDULE_CONFLICT: "Trùng lịch hẹn khác",
     NO_AVAILABLE_SCHEDULE: "Không có ca làm việc phù hợp",
+    OUTSIDE_SERVICE_AREA: "KTV không phụ trách khu vực này",
+    STALE_ASSIGNMENT_GENERATION: "Lệnh phân công đã thay đổi, vui lòng tải lại",
+    ALLOCATION_UNKNOWN: "Hệ thống điều phối quá tải tạm thời",
     PROVIDER_NOT_ACTIVE: "Tổ chức chưa hoạt động",
     SERVICE_NOT_AVAILABLE: "Dịch vụ không khả dụng",
     NO_ACTIVE_ALLOCATION: "Chưa có phân công hiện tại",
@@ -85,19 +97,22 @@ export function assignmentUnavailableLabel(reason?: string | null): string | nul
 export function bookingAssignmentAction(booking?: {
   status: string;
   allocationStatus?: string;
+  assignmentStatus?: string | null;
   assignedTechnicianId?: string | null;
   version?: number;
 }) {
   if (!booking || !Number.isInteger(booking.version)) return null;
   if (
     booking.status === "REQUESTED" &&
-    booking.allocationStatus === "UNALLOCATED" &&
+    (booking.allocationStatus === "UNALLOCATED" ||
+      booking.assignmentStatus === "UNFULFILLABLE") &&
     !booking.assignedTechnicianId
   )
     return "assign";
   if (
     booking.status === "ASSIGNED" &&
-    booking.allocationStatus === "ALLOCATED" &&
+    (booking.allocationStatus === "ALLOCATED" ||
+      booking.assignmentStatus === "REASSIGNING") &&
     booking.assignedTechnicianId
   )
     return "replace";

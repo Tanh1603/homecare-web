@@ -30,6 +30,7 @@ import {
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
+import { SearchableCombobox } from "@/shared/ui/combobox";
 import { DataTable, type DataTableColumn } from "@/shared/ui/data-table";
 import { FileUploader } from "@/shared/ui/file-uploader";
 import {
@@ -408,6 +409,22 @@ export function OrgServicesPanel({
   const selectedLocation = coverageLevelDraft === "PROVINCE"
     ? provinces.data?.find((province) => province.officialCode === coverageProvinceDraft)
     : wards.data?.find((ward) => ward.officialCode === coverageWardDraft);
+  const provinceOptions = React.useMemo(
+    () =>
+      (provinces.data ?? []).map(({ officialCode, name }) => ({
+        value: officialCode,
+        label: name,
+      })),
+    [provinces.data]
+  );
+  const wardOptions = React.useMemo(
+    () =>
+      (wards.data ?? []).map(({ officialCode, name }) => ({
+        value: officialCode,
+        label: name,
+      })),
+    [wards.data]
+  );
 
   const saveMutation = useMutation({
     mutationFn: async ({
@@ -1465,41 +1482,49 @@ export function OrgServicesPanel({
               </NativeSelect>
             </FormField>
             <FormField label="Tỉnh / Thành phố" htmlFor="svc-coverage-province" className="min-w-0">
-              <NativeSelect
+              <SearchableCombobox
                 id="svc-coverage-province"
+                options={provinceOptions}
                 value={coverageProvinceDraft}
                 disabled={!provinces.data?.length}
-                onChange={(e) => {
-                  setCoverageProvinceDraft(e.target.value);
+                onValueChange={(nextValue) => {
+                  setCoverageProvinceDraft(nextValue);
                   setCoverageWardDraft("");
                 }}
-              >
-                <NativeSelectOption value="">
-                  {provinces.isError ? "Không tải được danh sách" : provinces.isPending ? "Đang tải…" :
-                    provinces.data?.length ? "Chọn tỉnh / thành phố" : "Không có tỉnh / thành phố"}
-                </NativeSelectOption>
-                {provinces.data?.map(({ officialCode, name }) => (
-                  <NativeSelectOption key={officialCode} value={officialCode}>{name}</NativeSelectOption>
-                ))}
-              </NativeSelect>
+                placeholder={
+                  provinces.isError
+                    ? "Không tải được danh sách"
+                    : provinces.isPending
+                      ? "Đang tải…"
+                      : provinces.data?.length
+                        ? "Tìm và chọn tỉnh / thành phố"
+                        : "Không có tỉnh / thành phố"
+                }
+                emptyText="Không tìm thấy tỉnh / thành phố."
+              />
             </FormField>
           </div>
           {coverageLevelDraft === "WARD" ? (
             <FormField label="Phường / Xã" htmlFor="svc-coverage-ward">
-              <NativeSelect
+              <SearchableCombobox
                 id="svc-coverage-ward"
+                options={wardOptions}
                 value={coverageWardDraft}
-                disabled={!wards.data?.length}
-                onChange={(e) => setCoverageWardDraft(e.target.value)}
-              >
-                <NativeSelectOption value="">
-                  {!coverageProvinceDraft ? "Chọn tỉnh / thành phố trước" : wards.isError ? "Không tải được danh sách" :
-                    wards.isPending ? "Đang tải…" : wards.data?.length ? "Chọn phường / xã" : "Không có phường / xã"}
-                </NativeSelectOption>
-                {wards.data?.map(({ officialCode, name }) => (
-                  <NativeSelectOption key={officialCode} value={officialCode}>{name}</NativeSelectOption>
-                ))}
-              </NativeSelect>
+                disabled={!coverageProvinceDraft || !wards.data?.length}
+                onValueChange={setCoverageWardDraft}
+                placeholder={
+                  !coverageProvinceDraft
+                    ? "Chọn tỉnh / thành phố trước"
+                    : wards.isError
+                      ? "Không tải được danh sách"
+                      : wards.isPending
+                        ? "Đang tải…"
+                        : wards.data?.length
+                          ? "Tìm và chọn phường / xã"
+                          : "Không có phường / xã"
+                }
+                emptyText="Không tìm thấy phường / xã."
+              />
             </FormField>
           ) : null}
           {provinces.isError || wards.isError ? (

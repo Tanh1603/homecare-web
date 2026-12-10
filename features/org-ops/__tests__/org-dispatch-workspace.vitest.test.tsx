@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { orgOpsHttpApi } from "../api/org-ops.http";
 import { OrgDispatchWorkspace } from "../components/org-dispatch-workspace";
 
@@ -33,6 +33,10 @@ function renderWorkspace() {
 }
 
 describe("OrgDispatchWorkspace", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   beforeEach(() => {
     vi.restoreAllMocks();
     replaceMock.mockReset();
@@ -157,5 +161,90 @@ describe("OrgDispatchWorkspace", () => {
         /Không thể tải dữ liệu điều phối/i
       );
     });
+  });
+
+  it("shows evening ticks, preserves all tech options when filtered, and surfaces unscheduled appointments", async () => {
+    vi.spyOn(orgOpsHttpApi, "getOrganizationCalendar").mockResolvedValue({
+      organizationId: "org-1",
+      from: "2026-12-10",
+      to: "2026-12-10",
+      timezone: "Asia/Ho_Chi_Minh",
+      horizonDays: 14,
+      technicians: [
+        {
+          technicianId: "tech-1",
+          profileId: "prof-1",
+          fullName: "KTV Ca Tối",
+          status: "ACTIVE",
+          isOnline: true,
+          specialties: ["AC_REPAIR_INSTALL"],
+          timezone: "Asia/Ho_Chi_Minh",
+          days: [
+            {
+              date: "2026-12-10",
+              dayOfWeek: "THURSDAY",
+              dayStatus: "WORKING",
+              projected: false,
+              bookingCount: 1,
+              slots: [
+                {
+                  startsAt: "2026-12-10T11:00:00Z",
+                  endsAt: "2026-12-10T15:00:00Z",
+                  localStartTime: "18:00",
+                  localEndTime: "22:00",
+                  status: "AVAILABLE",
+                  source: "RECURRING",
+                  projected: false,
+                },
+              ],
+            },
+          ],
+        },
+        {
+          technicianId: "tech-2",
+          profileId: "prof-2",
+          fullName: "KTV Thứ Hai",
+          status: "ACTIVE",
+          isOnline: true,
+          specialties: ["AC_REPAIR_INSTALL"],
+          timezone: "Asia/Ho_Chi_Minh",
+          days: [],
+        },
+      ],
+    });
+
+    vi.spyOn(orgOpsHttpApi, "listAllOrganizationBookings").mockResolvedValue([
+      {
+        id: "33333333-3333-3333-3333-333333333333",
+        requesterProfileId: "cust-3",
+        requesterName: "Phạm Thị C",
+        serviceName: "Sửa tủ lạnh",
+        purpose: "REPAIR",
+        address: "99 Nguyễn Huệ, Q.1",
+        status: "ASSIGNED",
+        allocationStatus: "ALLOCATED",
+        quotedPrice: 300000,
+        preferredStart: null,
+        preferredEnd: null,
+        assignedTechnicianId: "tech-1",
+        assignedTechnicianName: "KTV Ca Tối",
+        version: 1,
+      },
+    ]);
+
+    renderWorkspace();
+
+    await waitFor(() => {
+      expect(screen.getByText("20:00")).toBeInTheDocument();
+      expect(screen.getByText("22:00")).toBeInTheDocument();
+      expect(screen.getByText(/Chưa có giờ · #33333333/i)).toBeInTheDocument();
+      expect(screen.getByText("Chưa có lịch")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Bộ lọc/i }));
+    const techSelect = screen.getByLabelText("Lọc theo kỹ thuật viên");
+    fireEvent.change(techSelect, { target: { value: "tech-1" } });
+
+    expect(screen.getByRole("option", { name: "KTV Thứ Hai" })).toBeInTheDocument();
   });
 });

@@ -11,6 +11,7 @@ import {
   Clock,
   FileText,
   PackageCheck,
+  Play,
   Receipt,
   Scale,
   UserCheck,
@@ -34,6 +35,7 @@ import { OrgBookingAssignDialog, bookingAssignmentAction, formatBookingTime } fr
 import { OrgBookingPaymentsDrawer } from "./org-booking-payments-drawer";
 import { canIssueRevisedQuotation, hasRecordedOnsiteSurvey, OrgQuotationDrawer } from "./org-quotation-drawer";
 import { OrgDisputeResponseDrawer } from "@/features/disputes/components/org-dispute-response-drawer";
+import { warrantiesHttpApi } from "@/features/warranties/api/warranties.http";
 import { OrgPartsReviewDrawer } from "@/features/warranties/components/org-parts-review-drawer";
 import { normalizeMediaUrl } from "@/shared/api/media-upload";
 import { Badge } from "@/shared/ui/badge";
@@ -61,6 +63,23 @@ type OverlayState =
 const RESCHEDULABLE = new Set(["REQUESTED", "ASSIGNED", "WAITING_FOR_PARTS"]);
 const TERMINAL = new Set(["COMPLETED", "ACCEPTED", "CANCELLED", "CUSTOMER_NO_SHOW", "CLOSED_UNRESOLVED"]);
 const PAYMENT_CLOSED = new Set(["CANCELLED", "CUSTOMER_NO_SHOW", "CLOSED_UNRESOLVED"]);
+const PARTS_ACTIVE_STATUSES = new Set(["IN_PROGRESS", "WAITING_FOR_PARTS", "REVISION_REQUESTED"]);
+
+const PART_SOURCE_LABELS: Record<string, string> = {
+  PROVIDER_INVENTORY: "Kho đối tác",
+  PROVIDER_SUPPLIER: "NCC đối tác",
+  EXTERNAL_SUPPLIER: "Mua ngoài",
+  CUSTOMER_SUPPLIED: "Khách cung cấp",
+};
+
+const PARTS_REQUEST_STATUS_LABELS: Record<string, string> = {
+  PENDING_PROVIDER_APPROVAL: "Chờ đơn vị duyệt",
+  PROVIDER_APPROVED: "Đã duyệt cấp",
+  PROVIDER_REJECTED: "Đã từ chối",
+  CUSTOMER_PART_REFUSED: "Từ chối đồ khách",
+  USED: "Đã lắp đặt",
+  CANCELLED: "Đã hủy",
+};
 
 function hasTechnicianArrived(booking?: BookingDetailDto | null): boolean {
   if (!booking?.workUpdates?.length) return false;
@@ -173,6 +192,12 @@ export function OrgOperationCaseDetail({
     enabled: Boolean(activeBookingId),
   });
 
+  const partsRequestsQuery = useQuery({
+    queryKey: ["org", "parts-requests", activeBookingId],
+    queryFn: () => warrantiesHttpApi.orgListPartsRequests(activeBookingId!),
+    enabled: Boolean(activeBookingId),
+  });
+
   const diagQuery = useQuery({
     queryKey: ["org", organizationId, "booking-detail", request?.diagnosticBookingId],
     queryFn: () => orgOpsHttpApi.getBooking(organizationId, request!.diagnosticBookingId!),
@@ -195,6 +220,8 @@ export function OrgOperationCaseDetail({
 
   const refreshAll = React.useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ["org", organizationId, "booking-detail"] });
+    void queryClient.invalidateQueries({ queryKey: ["org", organizationId, "booking-parts-usage"] });
+    void queryClient.invalidateQueries({ queryKey: ["org", "parts-requests"] });
     void queryClient.invalidateQueries({ queryKey: bookingPaymentKey(organizationId, paymentTargetId ?? "none") });
     router.refresh();
   }, [organizationId, paymentTargetId, queryClient, router]);
@@ -260,6 +287,19 @@ export function OrgOperationCaseDetail({
     onError: (err) => toast.error(err instanceof Error ? err.message : "Không thể phản hồi đổi lịch."),
   });
 
+  const resumeFromPartsMutation = useMutation({
+    mutationFn: (vars: { bookingId: string; version?: number; note?: string }) =>
+      orgOpsHttpApi.resumeFromWaitingForParts(organizationId, vars.bookingId, vars.version, {
+        note: vars.note,
+      }),
+    onSuccess: () => {
+      toast.success("Đã mở lại trạng thái Đang thực hiện.");
+      refreshAll();
+    },
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : "Không thể tiếp tục từ trạng thái chờ linh kiện."),
+  });
+
   const timeline = buildCaseTimeline(serviceCase, activeBooking?.status);
   const ownerLabel = resolveCaseOwnerLabel(
     serviceCase,
@@ -282,6 +322,13 @@ export function OrgOperationCaseDetail({
       : assignKind === "reassign"
         ? "Điều phối lại kỹ thuật viên"
         : "Điều phối kỹ thuật viên";
+
+  const pendingPartsCount = (partsRequestsQuery.data ?? []).filter(
+    (p) => p.status === "PENDING_PROVIDER_APPROVAL"
+  ).length;
+  const partsReviewLabel =
+    pendingPartsCount > 0 ? `Duyệt linh kiện (${pendingPartsCount})` : "Duyệt linh kiện";
+  const canManageBookingParts = Boolean(activeBooking && PARTS_ACTIVE_STATUSES.has(activeBooking.status));
 
   let primaryBtn: { label: string; icon?: React.ReactNode; onClick: () => void; disabled?: boolean } | null =
     null;
@@ -337,11 +384,29 @@ export function OrgOperationCaseDetail({
       icon: <UserCheck className="h-4 w-4" />,
       onClick: () => setOverlay({ kind: "ASSIGN", booking: bookingSummaryForAssign }),
     };
+  } else if (activeBooking?.status === "WAITING_FOR_PARTS" && pendingPartsCount > 0) {
+    primaryBtn = {
+      label: partsReviewLabel,
+      icon: <PackageCheck className="h-4 w-4" />,
+      onClick: () => setOverlay({ kind: "PARTS", bookingId: activeBooking.id }),
+    };
   } else if (activeBooking && canIssueRevisedQuotation(activeBooking) && activeBooking.status === "WAITING_FOR_PARTS") {
     primaryBtn = {
       label: "Gửi báo giá phát sinh",
       icon: <FileText className="h-4 w-4" />,
       onClick: () => setOverlay({ kind: "QUOTE", mode: "REVISE", surveyReport: null }),
+    };
+  } else if (activeBooking?.status === "WAITING_FOR_PARTS") {
+    primaryBtn = {
+      label: "Tiếp tục thực hiện",
+      icon: <Play className="h-4 w-4" />,
+      disabled: resumeFromPartsMutation.isPending,
+      onClick: () =>
+        resumeFromPartsMutation.mutate({
+          bookingId: activeBooking.id,
+          version: activeBooking.version ?? undefined,
+          note: "Đơn vị mở lại ca sau khi sẵn sàng linh kiện",
+        }),
     };
   } else if (activeBooking?.status === "DISPUTED") {
     primaryBtn = {
@@ -351,7 +416,7 @@ export function OrgOperationCaseDetail({
     };
   } else if (activeBooking && ["IN_PROGRESS", "REVISION_REQUESTED"].includes(activeBooking.status)) {
     primaryBtn = {
-      label: "Duyệt linh kiện",
+      label: partsReviewLabel,
       icon: <PackageCheck className="h-4 w-4" />,
       onClick: () => setOverlay({ kind: "PARTS", bookingId: activeBooking.id }),
     };
@@ -469,7 +534,9 @@ export function OrgOperationCaseDetail({
             </Button>
           ) : null}
 
-          {activeBooking && canIssueRevisedQuotation(activeBooking) && activeBooking.status !== "WAITING_FOR_PARTS" ? (
+          {activeBooking &&
+          canIssueRevisedQuotation(activeBooking) &&
+          primaryBtn?.label !== "Gửi báo giá phát sinh" ? (
             <Button
               type="button"
               size="sm"
@@ -478,6 +545,37 @@ export function OrgOperationCaseDetail({
             >
               <FileText className="h-3.5 w-3.5" />
               Báo giá phát sinh
+            </Button>
+          ) : null}
+
+          {activeBooking && canManageBookingParts && primaryBtn?.label !== partsReviewLabel ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setOverlay({ kind: "PARTS", bookingId: activeBooking.id })}
+            >
+              <PackageCheck className="h-3.5 w-3.5" />
+              {partsReviewLabel}
+            </Button>
+          ) : null}
+
+          {activeBooking?.status === "WAITING_FOR_PARTS" && primaryBtn?.label !== "Tiếp tục thực hiện" ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={resumeFromPartsMutation.isPending}
+              onClick={() =>
+                resumeFromPartsMutation.mutate({
+                  bookingId: activeBooking.id,
+                  version: activeBooking.version ?? undefined,
+                  note: "Đơn vị mở lại ca sau khi sẵn sàng linh kiện",
+                })
+              }
+            >
+              <Play className="h-3.5 w-3.5" />
+              Tiếp tục thực hiện
             </Button>
           ) : null}
 
@@ -664,6 +762,53 @@ export function OrgOperationCaseDetail({
                   </p>
                 </div>
               ) : null}
+
+              <div className="space-y-2 border-t border-border pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-medium text-muted-foreground">Yêu cầu linh kiện phát sinh</p>
+                  {canManageBookingParts ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setOverlay({ kind: "PARTS", bookingId: activeBooking.id })}
+                    >
+                      <PackageCheck className="h-3.5 w-3.5" />
+                      {partsReviewLabel}
+                    </Button>
+                  ) : null}
+                </div>
+                {partsRequestsQuery.isLoading ? (
+                  <div className="space-y-2" aria-label="Đang tải yêu cầu linh kiện">
+                    <Skeleton className="h-4 w-2/3" />
+                  </div>
+                ) : partsRequestsQuery.data?.length ? (
+                  <ul className="grid gap-2 sm:grid-cols-2">
+                    {partsRequestsQuery.data.map((req) => (
+                      <li key={req.id} className="rounded-lg border border-border bg-card p-3 text-sm">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-medium text-foreground">{req.partName}</span>
+                          <Badge variant={req.status === "PENDING_PROVIDER_APPROVAL" ? "secondary" : "outline"}>
+                            {PARTS_REQUEST_STATUS_LABELS[req.status] ?? req.status}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          SL {req.quantity} · {PART_SOURCE_LABELS[req.partSource] ?? req.partSource}
+                        </p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Giá nhập: {req.costPrice != null ? formatVnd(req.costPrice) : "—"} · Giá bán:{" "}
+                          {req.unitPrice != null ? formatVnd(req.unitPrice) : "—"}
+                        </p>
+                        {req.refusalReason ? (
+                          <p className="mt-1 text-xs text-destructive-text">Lý do: {req.refusalReason}</p>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-muted-foreground">Chưa có yêu cầu linh kiện nào.</p>
+                )}
+              </div>
 
               <div className="space-y-2 border-t border-border pt-3">
                 <p className="text-xs font-medium text-muted-foreground">Vật tư đã sử dụng thực tế</p>

@@ -19,6 +19,7 @@ import type { OrgBookingItem } from "../api/org-ops.adapter";
 import { orgOpsHttpApi, type BookingDetailDto } from "../api/org-ops.http";
 import {
   ALLOCATION_LABELS,
+  ASSIGNMENT_STATUS_LABELS,
   bookingAssignmentAction,
   formatBookingTime,
   OrgBookingAssignDialog,
@@ -30,12 +31,10 @@ import {
   computeDispatchRange,
   computeOffShiftSegments,
   computeTimelineBlockPercent,
+  computeTimelineWindow,
   formatAppointmentWindow,
   formatVnDayHeader,
   shiftDispatchAnchor,
-  TIMELINE_START_MIN,
-  TIMELINE_TICKS,
-  TIMELINE_TOTAL_MIN,
   toAssignTarget,
   todayVnIso,
   type DispatchViewMode,
@@ -166,18 +165,11 @@ export function OrgDispatchWorkspace({
   );
 
   const calendarQuery = useQuery({
-    queryKey: [
-      "org-calendar",
-      organizationId,
-      range.from,
-      range.to,
-      urlTech || "all",
-    ],
+    queryKey: ["org-calendar", organizationId, range.from, range.to],
     queryFn: () =>
       orgOpsHttpApi.getOrganizationCalendar(organizationId, {
         from: range.from,
         to: range.to,
-        technicianId: urlTech || undefined,
       }),
   });
 
@@ -211,7 +203,7 @@ export function OrgDispatchWorkspace({
     [filteredBookings]
   );
 
-  const technicianRows = React.useMemo(
+  const allTechnicianRows = React.useMemo(
     () =>
       buildTechnicianDispatchRows(
         calendarQuery.data?.technicians ?? [],
@@ -219,6 +211,19 @@ export function OrgDispatchWorkspace({
         range.dates
       ),
     [calendarQuery.data?.technicians, filteredBookings, range.dates]
+  );
+
+  const technicianRows = React.useMemo(
+    () =>
+      urlTech
+        ? allTechnicianRows.filter((r) => r.technician.technicianId === urlTech)
+        : allTechnicianRows,
+    [allTechnicianRows, urlTech]
+  );
+
+  const timelineWindow = React.useMemo(
+    () => computeTimelineWindow(technicianRows, range.from),
+    [technicianRows, range.from]
   );
 
   const selectedBooking = React.useMemo(
@@ -579,15 +584,26 @@ export function OrgDispatchWorkspace({
                     Kỹ thuật viên
                   </div>
                   <div className="relative h-10 border-l border-border">
-                    {TIMELINE_TICKS.map((hour) => {
+                    {timelineWindow.ticks.map((hour) => {
+                      const mins = hour * 60;
+                      const isStart = mins === timelineWindow.startMin;
+                      const isEnd = mins === timelineWindow.endMin;
                       const pct =
-                        ((hour * 60 - TIMELINE_START_MIN) / TIMELINE_TOTAL_MIN) *
+                        ((mins - timelineWindow.startMin) /
+                          timelineWindow.totalMin) *
                         100;
                       return (
                         <div
                           key={hour}
-                          style={{ left: `${pct}%` }}
-                          className="absolute inset-y-0 -translate-x-1/2 flex items-center text-xs font-medium tabular-nums text-muted-foreground"
+                          style={isEnd ? { right: 0 } : { left: `${pct}%` }}
+                          className={cn(
+                            "absolute inset-y-0 flex items-center text-xs font-medium tabular-nums text-muted-foreground",
+                            isStart
+                              ? "pl-1.5"
+                              : isEnd
+                                ? "pr-1.5"
+                                : "-translate-x-1/2"
+                          )}
                         >
                           {hour}:00
                         </div>
@@ -599,32 +615,64 @@ export function OrgDispatchWorkspace({
                 {/* Technician Rows */}
                 {technicianRows.map((row) => {
                   const day = row.daysByDate.get(range.from);
-                  const offSegments = computeOffShiftSegments(day);
+                  const offSegments = computeOffShiftSegments(day, timelineWindow);
                   const dayAppointments =
                     row.appointmentsByDate.get(range.from) ?? [];
+                  const laneCount = Math.max(
+                    1,
+                    ...dayAppointments.map((a) => a.laneIndex + 1)
+                  );
+                  const rowHeightPx = Math.max(80, laneCount * 56 + 16);
                   const isOff =
-                    day?.dayStatus === "OFF" || day?.dayStatus === "UNSCHEDULED";
+                    !day ||
+                    day.dayStatus === "OFF" ||
+                    day.dayStatus === "UNSCHEDULED";
 
                   return (
                     <div
                       key={row.technician.technicianId}
                       className="grid grid-cols-[156px_minmax(0,1fr)] border-t border-border first:border-t-0"
                     >
-                      <div className="flex flex-col justify-center px-4 py-3.5">
+                      <div className="flex flex-col justify-center gap-1 px-4 py-3.5">
                         <p className="truncate text-sm font-semibold text-foreground">
                           {row.technician.fullName}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {isOff ? "Ngoài ca" : "Ca làm việc"}
+                          {!day
+                            ? "Chưa có lịch"
+                            : isOff
+                              ? "Ngoài ca"
+                              : "Ca làm việc"}
                         </p>
+                        {row.unscheduledAppointments.map(({ booking }) => (
+                          <button
+                            key={booking.id}
+                            type="button"
+                            onClick={() => setSelectedBookingId(booking.id)}
+                            className="truncate rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-left text-[10px] font-medium text-amber-900 hover:bg-amber-500/25 dark:text-amber-200"
+                          >
+                            Chưa có giờ · #
+                            {formatShortId(booking.id)}
+                          </button>
+                        ))}
                       </div>
 
-                      <div className="relative min-h-20 border-l border-border">
+                      <div
+                        style={{ minHeight: `${rowHeightPx}px` }}
+                        className="relative border-l border-border"
+                      >
                         {/* Vertical Hour Lines */}
-                        {TIMELINE_TICKS.map((hour) => {
+                        {timelineWindow.ticks.map((hour) => {
+                          const mins = hour * 60;
+                          if (
+                            mins <= timelineWindow.startMin ||
+                            mins >= timelineWindow.endMin
+                          ) {
+                            return null;
+                          }
                           const pct =
-                            ((hour * 60 - TIMELINE_START_MIN) /
-                              TIMELINE_TOTAL_MIN) *
+                            ((mins - timelineWindow.startMin) /
+                              timelineWindow.totalMin) *
                             100;
                           return (
                             <div
@@ -648,10 +696,12 @@ export function OrgDispatchWorkspace({
                         ))}
 
                         {/* Appointment Blocks */}
-                        {dayAppointments.map(({ booking, hasOverlap }, idx) => {
+                        {dayAppointments.map(({ booking, hasOverlap, laneIndex }) => {
                           const pos = computeTimelineBlockPercent(
                             booking.preferredStart,
-                            booking.preferredEnd
+                            booking.preferredEnd,
+                            timelineWindow,
+                            range.from
                           );
                           if (!pos) return null;
                           const visualState = classifyDispatchVisualState(
@@ -671,10 +721,11 @@ export function OrgDispatchWorkspace({
                               style={{
                                 left: `${pos.leftPct}%`,
                                 width: `${pos.widthPct}%`,
-                                top: hasOverlap && idx % 2 === 1 ? "50%" : "10px",
+                                top: `${8 + laneIndex * 56}px`,
+                                height: "48px",
                               }}
                               className={cn(
-                                "absolute z-10 flex min-h-13 flex-col justify-center rounded-lg border px-2.5 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                                "absolute z-10 flex flex-col justify-center rounded-lg border px-2.5 py-1 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary",
                                 BLOCK_TONE_CLASSES[visualState],
                                 selectedBookingId === booking.id &&
                                   "ring-2 ring-primary ring-offset-1"
@@ -713,68 +764,96 @@ export function OrgDispatchWorkspace({
                     </div>
                   ))}
                 </div>
-                {technicianRows.map((row) => (
-                  <div
-                    key={row.technician.technicianId}
-                    className="grid grid-cols-[160px_repeat(7,minmax(0,1fr))] gap-2 border-t border-border pt-2 first:border-t-0"
-                  >
-                    <div className="min-w-0 pr-2">
-                      <p className="truncate text-sm font-semibold text-foreground">
-                        {row.technician.fullName}
-                      </p>
-                      <p className="text-xs text-muted-foreground">Ca làm việc</p>
-                    </div>
-                    {range.dates.map((dateIso) => {
-                      const day = row.daysByDate.get(dateIso);
-                      const appts = row.appointmentsByDate.get(dateIso) ?? [];
-                      const isOff =
-                        day?.dayStatus === "OFF" ||
-                        day?.dayStatus === "UNSCHEDULED";
-                      return (
-                        <div
-                          key={dateIso}
-                          className={cn(
-                            "min-h-18 space-y-1.5 rounded-lg border border-border/60 p-1.5",
-                            isOff ? "bg-muted/55" : "bg-background"
-                          )}
-                        >
-                          {appts.map(({ booking, hasOverlap }) => {
-                            const visualState = classifyDispatchVisualState(
-                              booking,
-                              hasOverlap
-                            );
-                            return (
-                              <button
-                                key={booking.id}
-                                type="button"
-                                onClick={() => setSelectedBookingId(booking.id)}
-                                className={cn(
-                                  "w-full rounded-md border px-2 py-1 text-left transition-colors",
-                                  BLOCK_TONE_CLASSES[visualState]
-                                )}
-                              >
-                                <p className="truncate text-[11px] font-semibold">
-                                  {formatBookingServiceName(
-                                    booking.serviceName,
-                                    categoryLookup
-                                  )}
-                                </p>
-                                <p
+                {technicianRows.map((row) => {
+                  const workingDaysCount = range.dates.filter((d) => {
+                    const item = row.daysByDate.get(d);
+                    return (
+                      item &&
+                      item.dayStatus !== "OFF" &&
+                      item.dayStatus !== "UNSCHEDULED"
+                    );
+                  }).length;
+                  return (
+                    <div
+                      key={row.technician.technicianId}
+                      className="grid grid-cols-[160px_repeat(7,minmax(0,1fr))] gap-2 border-t border-border pt-2 first:border-t-0"
+                    >
+                      <div className="min-w-0 space-y-1 pr-2">
+                        <p className="truncate text-sm font-semibold text-foreground">
+                          {row.technician.fullName}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {workingDaysCount}/{range.dates.length} ngày có ca
+                        </p>
+                        {row.unscheduledAppointments.map(({ booking }) => (
+                          <button
+                            key={booking.id}
+                            type="button"
+                            onClick={() => setSelectedBookingId(booking.id)}
+                            className="block w-full truncate rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-left text-[10px] font-medium text-amber-900 hover:bg-amber-500/25 dark:text-amber-200"
+                          >
+                            Chưa có giờ · #{formatShortId(booking.id)}
+                          </button>
+                        ))}
+                      </div>
+                      {range.dates.map((dateIso) => {
+                        const day = row.daysByDate.get(dateIso);
+                        const appts = row.appointmentsByDate.get(dateIso) ?? [];
+                        const isOff =
+                          !day ||
+                          day.dayStatus === "OFF" ||
+                          day.dayStatus === "UNSCHEDULED";
+                        return (
+                          <div
+                            key={dateIso}
+                            className={cn(
+                              "min-h-18 space-y-1.5 rounded-lg border border-border/60 p-1.5",
+                              isOff ? "bg-muted/55" : "bg-background"
+                            )}
+                          >
+                            {isOff && appts.length === 0 ? (
+                              <p className="px-1 py-0.5 text-[10px] text-muted-foreground">
+                                {day ? "Ngoài ca" : "Chưa có lịch"}
+                              </p>
+                            ) : null}
+                            {appts.map(({ booking, hasOverlap }) => {
+                              const visualState = classifyDispatchVisualState(
+                                booking,
+                                hasOverlap
+                              );
+                              return (
+                                <button
+                                  key={booking.id}
+                                  type="button"
+                                  onClick={() => setSelectedBookingId(booking.id)}
                                   className={cn(
-                                    "truncate text-[10px] tabular-nums",
-                                    BLOCK_SUBTITLE_CLASSES[visualState]
+                                    "w-full rounded-md border px-2 py-1 text-left transition-colors",
+                                    BLOCK_TONE_CLASSES[visualState]
                                   )}
                                 >
-                                  {formatAppointmentWindow(booking)}
-                                </p>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ))}
+                                  <p className="truncate text-[11px] font-semibold">
+                                    {formatBookingServiceName(
+                                      booking.serviceName,
+                                      categoryLookup
+                                    )}
+                                  </p>
+                                  <p
+                                    className={cn(
+                                      "truncate text-[10px] tabular-nums",
+                                      BLOCK_SUBTITLE_CLASSES[visualState]
+                                    )}
+                                  >
+                                    {formatAppointmentWindow(booking)}
+                                  </p>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           ) : (
@@ -787,30 +866,51 @@ export function OrgDispatchWorkspace({
                     : range.dates.flatMap(
                         (d) => row.appointmentsByDate.get(d) ?? []
                       );
+                const day = viewMode === "day" ? row.daysByDate.get(range.from) : undefined;
+                const isDayOff =
+                  viewMode === "day" &&
+                  (!day ||
+                    day.dayStatus === "OFF" ||
+                    day.dayStatus === "UNSCHEDULED");
+                const mobileItems = [
+                  ...visibleAppointments,
+                  ...row.unscheduledAppointments,
+                ];
                 return (
                   <div
                     key={row.technician.technicianId}
                     className="rounded-xl border border-border bg-card p-3.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <p className="font-semibold text-foreground">
-                        {row.technician.fullName}
-                      </p>
+                      <div>
+                        <p className="font-semibold text-foreground">
+                          {row.technician.fullName}
+                        </p>
+                        {viewMode === "day" ? (
+                          <p className="text-[11px] text-muted-foreground">
+                            {!day ? "Chưa có lịch" : isDayOff ? "Ngoài ca" : "Ca làm việc"}
+                          </p>
+                        ) : null}
+                      </div>
                       <span className="text-xs text-muted-foreground tabular-nums">
-                        {visibleAppointments.length} lịch hẹn
+                        {mobileItems.length} lịch hẹn
                       </span>
                     </div>
-                    {visibleAppointments.length === 0 ? (
+                    {mobileItems.length === 0 ? (
                       <p className="mt-2 text-xs text-muted-foreground">
                         Chưa có lịch hẹn trong khoảng thời gian này.
                       </p>
                     ) : (
                       <div className="mt-2.5 space-y-2">
-                        {visibleAppointments.map(({ booking, hasOverlap }) => {
+                        {mobileItems.map(({ booking, dateIso, hasOverlap }) => {
                           const visualState = classifyDispatchVisualState(
                             booking,
                             hasOverlap
                           );
+                          const timeLabel =
+                            viewMode === "week" && dateIso
+                              ? `${formatVnDayHeader(dateIso)} · ${formatAppointmentWindow(booking)}`
+                              : formatAppointmentWindow(booking);
                           return (
                             <button
                               key={booking.id}
@@ -833,7 +933,7 @@ export function OrgDispatchWorkspace({
                                   BLOCK_SUBTITLE_CLASSES[visualState]
                                 )}
                               >
-                                {formatAppointmentWindow(booking)} ·{" "}
+                                {timeLabel} ·{" "}
                                 {booking.requesterName?.trim() || "Lịch hẹn"}
                               </p>
                             </button>
@@ -920,6 +1020,20 @@ export function OrgDispatchWorkspace({
                 {ALLOCATION_LABELS[selectedBooking.allocationStatus] ??
                   selectedBooking.allocationStatus}
               </Badge>
+              {selectedBooking.assignmentStatus ? (
+                <Badge
+                  variant={
+                    selectedBooking.assignmentStatus === "COMMITTED"
+                      ? "success"
+                      : selectedBooking.assignmentStatus === "UNFULFILLABLE"
+                        ? "destructive"
+                        : "warning"
+                  }
+                >
+                  {ASSIGNMENT_STATUS_LABELS[selectedBooking.assignmentStatus] ??
+                    selectedBooking.assignmentStatus}
+                </Badge>
+              ) : null}
               {selectedBooking.purpose ? (
                 <Badge variant="secondary">
                   {PURPOSE_LABELS[selectedBooking.purpose] ??
@@ -927,6 +1041,18 @@ export function OrgDispatchWorkspace({
                 </Badge>
               ) : null}
             </div>
+            {selectedBooking.assignmentStatus === "OFFERED" &&
+            selectedBooking.offerExpiresAt ? (
+              <p className="text-xs tabular-nums text-amber-700 dark:text-amber-300">
+                Chờ KTV xác nhận trước{" "}
+                {formatBookingTime(selectedBooking.offerExpiresAt)}
+              </p>
+            ) : null}
+            {selectedBooking.reassignmentReason ? (
+              <p className="text-xs text-muted-foreground">
+                Ghi chú điều phối: {selectedBooking.reassignmentReason}
+              </p>
+            ) : null}
 
             <div className="space-y-2 rounded-lg border border-border p-3">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
