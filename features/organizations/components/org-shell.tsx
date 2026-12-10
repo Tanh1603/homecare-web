@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import {
   BriefcaseBusiness,
   CalendarCheck,
+  CalendarClock,
   LayoutDashboard,
   Settings,
   ShieldCheck,
@@ -41,6 +42,11 @@ export function buildOrgNavGroups(orgType?: string | null): NavGroup[] {
             href: "/org/operations",
             label: "Yêu cầu & Lịch hẹn",
             icon: CalendarCheck,
+          },
+          {
+            href: "/org/dispatch",
+            label: "Điều phối",
+            icon: CalendarClock,
           },
         ],
       },

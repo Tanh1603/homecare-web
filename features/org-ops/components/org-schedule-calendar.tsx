@@ -838,10 +838,10 @@ export function OrgScheduleCalendar({
                           <Input id="sched-date" type="date" value={scheduleDate} onChange={(e) => setScheduleDate(e.target.value)} required />
                         </FormField>
                         <FormField label="Bắt đầu" htmlFor="sched-start" required>
-                          <Input id="sched-start" type="time" step="1" value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
+                          <Input id="sched-start" type="time" step="60" lang="en-GB" value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
                         </FormField>
                         <FormField label="Kết thúc" htmlFor="sched-end" required>
-                          <Input id="sched-end" type="time" step="1" value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
+                          <Input id="sched-end" type="time" step="60" lang="en-GB" value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
                         </FormField>
                       </div>
                       <div className="flex justify-end">

@@ -31,7 +31,7 @@ export default async function OrgOperationsPage({
       ? Number(sp.page)
       : 1;
   const queue =
-    sp.queue === "history" || sp.queue === "all" ? sp.queue : "active";
+    sp.queue === "active" || sp.queue === "history" ? sp.queue : "all";
   let result;
   let error: string | null = null;
   try {
