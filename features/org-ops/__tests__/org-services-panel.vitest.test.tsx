@@ -291,31 +291,56 @@ describe("OrgServicesPanel", () => {
     expect(createMock).not.toHaveBeenCalled();
 
     // Changing the parent invalidates the uncommitted ward.
-    await screen.findByRole("option", { name: "Thành phố Hồ Chí Minh" });
     const province = screen.getByLabelText("Tỉnh / Thành phố");
     const level = screen.getByLabelText("Cấp khu vực phục vụ");
     const addArea = screen.getByRole("button", { name: "Thêm khu vực" });
+    await waitFor(() => expect(province).toBeEnabled());
     fireEvent.change(screen.getByLabelText(/Cấp khu vực phục vụ/i), {
       target: { value: "WARD" },
     });
     expect(screen.getByLabelText("Phường / Xã")).toBeDisabled();
-    fireEvent.change(province, { target: { value: "79" } });
-    await screen.findByRole("option", { name: "Phường Sài Gòn" });
-    fireEvent.change(screen.getByLabelText("Phường / Xã"), { target: { value: "26734" } });
+
+    const openAndPick = async (input: HTMLElement, query: string, optionLabel: string) => {
+      const trigger = input
+        .closest('[data-slot="input-group"]')
+        ?.querySelector('[data-slot="input-group-button"]') as HTMLElement | null;
+      fireEvent.focus(input);
+      if (trigger) {
+        fireEvent.click(trigger);
+      } else {
+        fireEvent.click(input);
+      }
+      fireEvent.change(input, { target: { value: query } });
+      fireEvent.click(await screen.findByRole("option", { name: optionLabel }));
+    };
+
+    await openAndPick(province, "ho chi minh", "Thành phố Hồ Chí Minh");
+
+    const ward = screen.getByLabelText("Phường / Xã");
+    await waitFor(() => expect(ward).toBeEnabled());
+    await openAndPick(ward, "sai gon", "Phường Sài Gòn");
     expect(addArea).toBeEnabled();
-    fireEvent.change(province, { target: { value: "01" } });
+
+    await openAndPick(province, "ha noi", "Thành phố Hà Nội");
     expect(addArea).toBeDisabled();
+    await waitFor(() => expect(ward).toBeEnabled());
+    expect(ward).toHaveValue("");
+    const wardTrigger = ward
+      .closest('[data-slot="input-group"]')
+      ?.querySelector('[data-slot="input-group-button"]') as HTMLElement;
+    fireEvent.click(wardTrigger);
+    fireEvent.change(ward, { target: { value: "Phường" } });
     await screen.findByRole("option", { name: "Phường Ba Đình" });
-    expect(screen.getByLabelText("Phường / Xã")).toHaveValue("");
     expect(screen.queryByRole("option", { name: "Phường Sài Gòn" })).toBeNull();
-    fireEvent.change(province, { target: { value: "79" } });
-    await screen.findByRole("option", { name: "Phường Sài Gòn" });
-    fireEvent.change(screen.getByLabelText("Phường / Xã"), { target: { value: "26734" } });
+
+    await openAndPick(province, "Thành phố Hồ Chí Minh", "Thành phố Hồ Chí Minh");
+    await waitFor(() => expect(ward).toBeEnabled());
+    await openAndPick(ward, "Sài Gòn", "Phường Sài Gòn");
     fireEvent.click(addArea);
     expect(screen.getByRole("button", { name: "Xóa khu vực Phường Sài Gòn" })).toBeInTheDocument();
 
     fireEvent.change(level, { target: { value: "PROVINCE" } });
-    fireEvent.change(province, { target: { value: "01" } });
+    await openAndPick(province, "Hà Nội", "Thành phố Hà Nội");
     fireEvent.click(addArea);
     expect(screen.getByRole("button", { name: "Xóa khu vực Thành phố Hà Nội" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Tạo dịch vụ/i }));

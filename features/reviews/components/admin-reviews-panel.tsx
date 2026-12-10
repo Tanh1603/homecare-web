@@ -378,8 +378,8 @@ export function AdminReviewsPanel({
             <NativeSelectOption value="2">2 sao</NativeSelectOption>
             <NativeSelectOption value="1">1 sao</NativeSelectOption>
           </NativeSelect>
-          <div className="flex items-center gap-2">
-            <Button type="submit" size="sm" disabled={loading} className="flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" size="sm" disabled={loading} className="flex-1 min-w-fit">
               <Search className="h-3.5 w-3.5" />
               Lọc
             </Button>
@@ -389,6 +389,7 @@ export function AdminReviewsPanel({
               variant="outline"
               disabled={resyncing}
               onClick={() => resyncMutation.mutate(providerFilter.trim() || undefined)}
+              className="flex-1 min-w-fit"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${resyncing ? "animate-spin" : ""}`} />
               Resync Rating

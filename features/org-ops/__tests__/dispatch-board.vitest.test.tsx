@@ -7,6 +7,9 @@ import {
   buildTechnicianDispatchRows,
   classifyDispatchQueue,
   computeDispatchRange,
+  computeOffShiftSegments,
+  computeTimelineBlockPercent,
+  computeTimelineWindow,
   formatAppointmentWindow,
   shiftDispatchAnchor,
   toVnIsoDate,
@@ -93,15 +96,29 @@ describe("dispatch-board helpers", () => {
     const queue = classifyDispatchQueue([
       makeBooking("b-unassigned", { status: "REQUESTED", allocationStatus: "UNALLOCATED" }),
       makeBooking("b-failed", { status: "REQUESTED", allocationStatus: "FAILED" }),
+      makeBooking("b-unfulfillable", {
+        status: "REQUESTED",
+        allocationStatus: "UNALLOCATED",
+        assignmentStatus: "UNFULFILLABLE",
+        freeRescheduleAvailable: true,
+      }),
+      makeBooking("b-reassigning", {
+        status: "ASSIGNED",
+        allocationStatus: "ALLOCATED",
+        assignmentStatus: "REASSIGNING",
+        assignedTechnicianId: "tech-1",
+      }),
       makeBooking("b-pending", { status: "REQUESTED", allocationStatus: "PENDING" }),
       makeBooking("b-reassign", { status: "IN_PROGRESS", allocationStatus: "RELEASED", assignedTechnicianId: null }),
-      makeBooking("b-assigned", { status: "ASSIGNED", allocationStatus: "ALLOCATED", assignedTechnicianId: "tech-1" }),
+      makeBooking("b-assigned", { status: "ASSIGNED", allocationStatus: "ALLOCATED", assignmentStatus: "COMMITTED", assignedTechnicianId: "tech-1" }),
       makeBooking("b-completed", { status: "COMPLETED", allocationStatus: "ALLOCATED", assignedTechnicianId: "tech-1" }),
     ]);
 
     expect(queue.map((q) => [q.booking.id, q.category])).toEqual([
       ["b-failed", "FAILED"],
+      ["b-unfulfillable", "FAILED"],
       ["b-reassign", "REASSIGN_REQUIRED"],
+      ["b-reassigning", "REASSIGN_REQUIRED"],
       ["b-unassigned", "UNASSIGNED"],
       ["b-pending", "PENDING"],
     ]);
@@ -142,5 +159,75 @@ describe("dispatch-board helpers", () => {
     ]);
     expect(rows[0].unscheduledAppointments.map((a) => a.booking.id)).toEqual(["b-no-time"]);
     expect(formatAppointmentWindow(bookings[2])).toBe("Chưa có giờ hẹn");
+  });
+
+  it("expands timeline dynamically for evening/early shifts & bookings and packs 3+ overlaps into distinct lanes", () => {
+    const tech = makeTech("tech-1", "Trần Ca Tối");
+    tech.days[0].slots = [
+      {
+        startsAt: "2026-12-10T11:00:00Z", // 18:00 GMT+7
+        endsAt: "2026-12-10T16:30:00Z",   // 23:30 GMT+7
+        localStartTime: "18:00",
+        localEndTime: "23:30",
+        status: "AVAILABLE",
+        source: "RECURRING",
+        projected: false,
+      },
+    ];
+    const bookings = [
+      makeBooking("b-early", {
+        status: "ASSIGNED",
+        assignedTechnicianId: "tech-1",
+        preferredStart: "2026-12-09T22:30:00Z", // 05:30 GMT+7 on 2026-12-10
+        preferredEnd: "2026-12-09T23:30:00Z",   // 06:30 GMT+7
+      }),
+      makeBooking("b-ov-1", {
+        status: "ASSIGNED",
+        assignedTechnicianId: "tech-1",
+        preferredStart: "2026-12-10T12:00:00Z", // 19:00
+        preferredEnd: "2026-12-10T14:00:00Z",   // 21:00
+      }),
+      makeBooking("b-ov-2", {
+        status: "ASSIGNED",
+        assignedTechnicianId: "tech-1",
+        preferredStart: "2026-12-10T12:30:00Z", // 19:30
+        preferredEnd: "2026-12-10T14:30:00Z",   // 21:30
+      }),
+      makeBooking("b-ov-3", {
+        status: "ASSIGNED",
+        assignedTechnicianId: "tech-1",
+        preferredStart: "2026-12-10T13:00:00Z", // 20:00
+        preferredEnd: "2026-12-10T17:00:00Z",   // 00:00 next day
+      }),
+    ];
+
+    const rows = buildTechnicianDispatchRows([tech], bookings, ["2026-12-10"]);
+    const appts = rows[0].appointmentsByDate.get("2026-12-10") ?? [];
+    expect(appts.map((a) => [a.booking.id, a.laneIndex])).toEqual([
+      ["b-early", 0],
+      ["b-ov-1", 0],
+      ["b-ov-2", 1],
+      ["b-ov-3", 2],
+    ]);
+
+    const win = computeTimelineWindow(rows, "2026-12-10");
+    expect(win.startMin).toBe(5 * 60);
+    expect(win.endMin).toBe(24 * 60);
+    expect(win.ticks).toEqual([6, 8, 10, 12, 14, 16, 18, 20, 22, 24]);
+
+    const midnightBlock = computeTimelineBlockPercent(
+      "2026-12-10T13:00:00Z",
+      "2026-12-10T17:00:00Z",
+      win,
+      "2026-12-10"
+    );
+    expect(midnightBlock).not.toBeNull();
+    expect(midnightBlock!.leftPct).toBeCloseTo(((20 - 5) / 19) * 100, 1);
+    expect(midnightBlock!.widthPct).toBeCloseTo(((24 - 20) / 19) * 100, 1);
+
+    const offSegments = computeOffShiftSegments(tech.days[0], win);
+    expect(offSegments).toHaveLength(2);
+    expect(offSegments[0].widthPct).toBeCloseTo(((18 - 5) / 19) * 100, 1);
+    expect(offSegments[1].widthPct).toBeCloseTo(((24 - 23.5) / 19) * 100, 1);
   });
 });

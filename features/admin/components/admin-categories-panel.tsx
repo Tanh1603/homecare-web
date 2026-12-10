@@ -350,7 +350,7 @@ export function AdminCategoriesPanel() {
                       item.riskLevel ?? (item.requiresQualification ? "HIGH" : "LOW")
                     ]}
                   </Badge>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <Button
                       size="sm"
                       variant="outline"

@@ -376,6 +376,12 @@ export interface ProviderPublicProfileManage {
   completenessPercent: number;
   missingProfileFields: string[];
   version?: number;
+  bufferPrepMinutes?: number | null;
+  bufferTravelMinutes?: number | null;
+  bufferCleanupMinutes?: number | null;
+  effectiveBufferPrepMinutes?: number;
+  effectiveBufferTravelMinutes?: number;
+  effectiveBufferCleanupMinutes?: number;
 }
 
 export interface UpdateProviderPublicProfileInput {
@@ -387,4 +393,7 @@ export interface UpdateProviderPublicProfileInput {
   detailedDescription?: string;
   publicPhone?: string;
   publicEmail?: string;
+  bufferPrepMinutes?: number | null;
+  bufferTravelMinutes?: number | null;
+  bufferCleanupMinutes?: number | null;
 }

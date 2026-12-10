@@ -152,6 +152,15 @@ function OrgPublicProfileForm({
   );
   const [publicPhone, setPublicPhone] = React.useState(profile.publicPhone ?? "");
   const [publicEmail, setPublicEmail] = React.useState(profile.publicEmail ?? "");
+  const [bufferPrep, setBufferPrep] = React.useState(
+    profile.bufferPrepMinutes != null ? String(profile.bufferPrepMinutes) : ""
+  );
+  const [bufferTravel, setBufferTravel] = React.useState(
+    profile.bufferTravelMinutes != null ? String(profile.bufferTravelMinutes) : ""
+  );
+  const [bufferCleanup, setBufferCleanup] = React.useState(
+    profile.bufferCleanupMinutes != null ? String(profile.bufferCleanupMinutes) : ""
+  );
   const [logoUploading, setLogoUploading] = React.useState(false);
   const [coverUploading, setCoverUploading] = React.useState(false);
   const [previewOpen, setPreviewOpen] = React.useState(false);
@@ -164,6 +173,9 @@ function OrgPublicProfileForm({
     setDetailedDescription(p.detailedDescription ?? p.description ?? "");
     setPublicPhone(p.publicPhone ?? "");
     setPublicEmail(p.publicEmail ?? "");
+    setBufferPrep(p.bufferPrepMinutes != null ? String(p.bufferPrepMinutes) : "");
+    setBufferTravel(p.bufferTravelMinutes != null ? String(p.bufferTravelMinutes) : "");
+    setBufferCleanup(p.bufferCleanupMinutes != null ? String(p.bufferCleanupMinutes) : "");
     setFormError(null);
   }, []);
 
@@ -173,13 +185,29 @@ function OrgPublicProfileForm({
       shortIntro !== (profile.shortIntro ?? "") ||
       detailedDescription !== (profile.detailedDescription ?? profile.description ?? "") ||
       publicPhone !== (profile.publicPhone ?? "") ||
-      publicEmail !== (profile.publicEmail ?? "")
+      publicEmail !== (profile.publicEmail ?? "") ||
+      bufferPrep !== (profile.bufferPrepMinutes != null ? String(profile.bufferPrepMinutes) : "") ||
+      bufferTravel !== (profile.bufferTravelMinutes != null ? String(profile.bufferTravelMinutes) : "") ||
+      bufferCleanup !== (profile.bufferCleanupMinutes != null ? String(profile.bufferCleanupMinutes) : "")
   );
+
+  const parseBufferField = (raw: string, label: string): number | null => {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const n = Number(trimmed);
+    if (!Number.isInteger(n) || n < 0 || n > 180) {
+      throw new Error(`${label} phải là số nguyên từ 0 đến 180 phút.`);
+    }
+    return n;
+  };
 
   const saveMutation = useMutation({
     mutationFn: async () => {
       const logoRef = parseUploadedMediaRefs(logoValue)[0];
       const coverRef = parseUploadedMediaRefs(coverValue)[0];
+      const prepMinutes = parseBufferField(bufferPrep, "Thời gian chuẩn bị");
+      const travelMinutes = parseBufferField(bufferTravel, "Thời gian di chuyển");
+      const cleanupMinutes = parseBufferField(bufferCleanup, "Thời gian thu dọn");
       return organizationsApi.updatePublicProfile(
         organizationId,
         profile.id,
@@ -192,6 +220,9 @@ function OrgPublicProfileForm({
           detailedDescription: detailedDescription.trim(),
           publicPhone: publicPhone.trim(),
           publicEmail: publicEmail.trim(),
+          bufferPrepMinutes: prepMinutes,
+          bufferTravelMinutes: travelMinutes,
+          bufferCleanupMinutes: cleanupMinutes,
         },
         profile.version
       );
@@ -462,6 +493,71 @@ function OrgPublicProfileForm({
                   disabled={!canEdit || saveMutation.isPending}
                   onChange={(e) => setPublicEmail(e.target.value)}
                   placeholder="hotro@donvi.vn"
+                />
+              </FormField>
+            </div>
+          </FormSection>
+
+          <FormSection
+            title="Thời gian đệm lịch hẹn (Buffer điều phối)"
+            description="Khoảng nghỉ chuẩn bị, di chuyển và thu dọn giữa các ca liên tiếp. Để trống để áp dụng mặc định hệ thống (10 / 15 / 5 phút)."
+          >
+            <div className="grid gap-4 sm:grid-cols-3">
+              <FormField
+                label="Chuẩn bị (phút)"
+                htmlFor="provider-buffer-prep"
+                hint={`Đang áp dụng: ${profile.effectiveBufferPrepMinutes ?? 10} phút`}
+              >
+                <Input
+                  id="provider-buffer-prep"
+                  name="bufferPrepMinutes"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={180}
+                  step={5}
+                  value={bufferPrep}
+                  disabled={!canEdit || saveMutation.isPending}
+                  onChange={(e) => setBufferPrep(e.target.value)}
+                  placeholder="Mặc định 10"
+                />
+              </FormField>
+              <FormField
+                label="Di chuyển (phút)"
+                htmlFor="provider-buffer-travel"
+                hint={`Đang áp dụng: ${profile.effectiveBufferTravelMinutes ?? 15} phút`}
+              >
+                <Input
+                  id="provider-buffer-travel"
+                  name="bufferTravelMinutes"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={180}
+                  step={5}
+                  value={bufferTravel}
+                  disabled={!canEdit || saveMutation.isPending}
+                  onChange={(e) => setBufferTravel(e.target.value)}
+                  placeholder="Mặc định 15"
+                />
+              </FormField>
+              <FormField
+                label="Thu dọn (phút)"
+                htmlFor="provider-buffer-cleanup"
+                hint={`Đang áp dụng: ${profile.effectiveBufferCleanupMinutes ?? 5} phút`}
+              >
+                <Input
+                  id="provider-buffer-cleanup"
+                  name="bufferCleanupMinutes"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={180}
+                  step={5}
+                  value={bufferCleanup}
+                  disabled={!canEdit || saveMutation.isPending}
+                  onChange={(e) => setBufferCleanup(e.target.value)}
+                  placeholder="Mặc định 5"
                 />
               </FormField>
             </div>
