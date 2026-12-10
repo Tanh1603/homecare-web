@@ -103,7 +103,11 @@ export function OrgOperationsWorkspace({
 
   return (
     <div className="min-w-0 space-y-5">
-      <form action="/org/operations" className="flex flex-wrap items-end gap-3">
+      <form
+        key={params?.toString() ?? "default"}
+        action="/org/operations"
+        className="flex flex-wrap items-end gap-3"
+      >
         <label className="grid min-w-0 basis-full gap-1 text-sm sm:flex-1 sm:basis-64">
           Tìm hồ sơ
           <Input
@@ -114,15 +118,23 @@ export function OrgOperationsWorkspace({
         </label>
         <label className="grid gap-1 text-sm">
           Hàng đợi
-          <NativeSelect name="queue" defaultValue={params?.get("queue") ?? "active"}>
+          <NativeSelect
+            name="queue"
+            defaultValue={params?.get("queue") ?? "all"}
+            onChange={(e) => e.currentTarget.form?.requestSubmit()}
+          >
+            <NativeSelectOption value="all">Tất cả</NativeSelectOption>
             <NativeSelectOption value="active">Đang xử lý</NativeSelectOption>
             <NativeSelectOption value="history">Lịch sử</NativeSelectOption>
-            <NativeSelectOption value="all">Tất cả</NativeSelectOption>
           </NativeSelect>
         </label>
         <label className="grid gap-1 text-sm">
           Trạng thái
-          <NativeSelect name="status" defaultValue={params?.get("status") ?? ""}>
+          <NativeSelect
+            name="status"
+            defaultValue={params?.get("status") ?? ""}
+            onChange={(e) => e.currentTarget.form?.requestSubmit()}
+          >
             <NativeSelectOption value="">Tất cả trạng thái</NativeSelectOption>
             {Object.entries({ ...requestStatuses, ...BOOKING_STATUS_OPTIONS }).map(([value, label]) => (
               <NativeSelectOption key={value} value={value}>

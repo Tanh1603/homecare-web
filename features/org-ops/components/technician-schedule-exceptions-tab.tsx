@@ -269,7 +269,8 @@ export function TechnicianScheduleExceptionsTab({
               <div key={idx} className="flex items-center gap-2">
                 <Input
                   type="time"
-                  step="1"
+                  step="60"
+                  lang="en-GB"
                   value={iv.startTime}
                   onChange={(e) =>
                     setIntervals((prev) =>
@@ -284,7 +285,8 @@ export function TechnicianScheduleExceptionsTab({
                 <span className="text-xs text-muted-foreground">→</span>
                 <Input
                   type="time"
-                  step="1"
+                  step="60"
+                  lang="en-GB"
                   value={iv.endTime}
                   onChange={(e) =>
                     setIntervals((prev) =>

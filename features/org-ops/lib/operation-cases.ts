@@ -269,16 +269,22 @@ export function paginateOperationCases(
   cases: OperationCase[],
   filters: OperationCaseFilters,
 ): PageResponse<OperationCase> {
-  const search = filters.search?.trim().toLocaleLowerCase("vi") ?? "";
+  const search = (filters.search?.trim() ?? "")
+    .replace(/^#+/, "")
+    .toLocaleLowerCase("vi");
+  const bypassActiveOnlyQueue =
+    filters.queue === "active" && (Boolean(filters.status) || Boolean(search));
   const filtered = cases.filter(
     (c) =>
       (!filters.status ||
         c.status === filters.status ||
-        c.request?.status === filters.status) &&
+        c.request?.status === filters.status ||
+        c.bookings.some((b) => b.status === filters.status)) &&
       (!filters.purpose ||
         c.bookings.some((b) => b.purpose === filters.purpose)) &&
       (!filters.queue ||
         filters.queue === "all" ||
+        bypassActiveOnlyQueue ||
         (filters.queue === "history"
           ? CLOSED.has(c.status)
           : !CLOSED.has(c.status))) &&
@@ -291,6 +297,7 @@ export function paginateOperationCases(
           ...c.bookings.flatMap((b) => [
             b.id,
             b.customerName,
+            b.technicianName,
             b.serviceName,
             b.address,
           ]),

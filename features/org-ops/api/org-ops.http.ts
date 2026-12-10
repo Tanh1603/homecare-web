@@ -409,6 +409,46 @@ export const orgOpsHttpApi = {
     });
   },
 
+  async listBookingsPage(
+    organizationId: string,
+    page = 1,
+    size = 100,
+    filters: { status?: string; purpose?: string; historical?: boolean } = {}
+  ): Promise<PageResponse<BookingDetailDto>> {
+    const params = new URLSearchParams({ page: String(page), size: String(size) });
+    if (filters.status) params.set("status", filters.status);
+    if (filters.purpose) params.set("purpose", filters.purpose);
+    if (filters.historical != null) params.set("historical", String(filters.historical));
+    const data = await requestGateway<PageResponse<BookingDetailDto> | BookingDetailDto[]>({
+      url: `/bookings?${params.toString()}`,
+      method: "GET",
+      headers: gatewayHeaders({ organizationId }),
+    });
+    const items = extractPageItems(data);
+    const pagination =
+      data && !Array.isArray(data) && data.pagination
+        ? data.pagination
+        : {
+            page,
+            size,
+            totalItems: items.length,
+            totalPages: items.length > 0 ? 1 : 0,
+          };
+    return { items, pagination };
+  },
+
+  async listAllOrganizationBookings(
+    organizationId: string,
+    filters: { status?: string; purpose?: string; historical?: boolean } = {}
+  ): Promise<BookingDetailDto[]> {
+    const first = await this.listBookingsPage(organizationId, 1, 100, filters);
+    const items = [...first.items];
+    for (let page = 2; page <= first.pagination.totalPages; page++) {
+      items.push(...(await this.listBookingsPage(organizationId, page, 100, filters)).items);
+    }
+    return items;
+  },
+
   async listBookingPartsUsage(
     organizationId: string,
     bookingId: string

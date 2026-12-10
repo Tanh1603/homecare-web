@@ -82,6 +82,7 @@ describe("OrgShell domain-grouped navigation", () => {
     expect(hrefs).toEqual([
       "/org",
       "/org/operations",
+      "/org/dispatch",
       "/org/workforce",
       "/org/services",
       "/org/warranties",
