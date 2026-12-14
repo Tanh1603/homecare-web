@@ -42,6 +42,25 @@ export interface OrgBookingItem {
   pendingRescheduleBy?: string | null;
   pendingRescheduleReason?: string | null;
   version?: number;
+  receivedAt?: string | null;
+  receivedCondition?: string | null;
+  inspectionNote?: string | null;
+  refundAmount?: number | null;
+  refundReference?: string | null;
+  refundStatus?: string | null;
+  refundMethod?: string | null;
+  claimVersion?: number | null;
+  claimedByProfileId?: string | null;
+  claimedAt?: string | null;
+  claimExpiresAt?: string | null;
+  proofMediaId?: string | null;
+  proofObjectKey?: string | null;
+  completedAt?: string | null;
+}
+
+export interface CommerceCapabilities {
+  codEnabled: boolean;
+  manualRefundClaimEnabled: boolean;
 }
 
 export interface OrgOrderLineItem {
@@ -261,6 +280,7 @@ export interface OrgReturnItem {
   receivedAt?: string | null;
   receivedCondition?: string | null;
   inspectionNote?: string | null;
+  refundAmount?: number | null;
   refundReference?: string | null;
   refundStatus?: string | null;
   refundMethod?: string | null;
@@ -296,6 +316,25 @@ interface BackendBooking {
   pendingRescheduleBy?: string | null;
   pendingRescheduleReason?: string | null;
   version?: number;
+  receivedAt?: string | null;
+  receivedCondition?: string | null;
+  inspectionNote?: string | null;
+  refundAmount?: number | null;
+  refundReference?: string | null;
+  refundStatus?: string | null;
+  refundMethod?: string | null;
+  claimVersion?: number | null;
+  claimedByProfileId?: string | null;
+  claimedAt?: string | null;
+  claimExpiresAt?: string | null;
+  proofMediaId?: string | null;
+  proofObjectKey?: string | null;
+  completedAt?: string | null;
+}
+
+export interface CommerceCapabilities {
+  codEnabled: boolean;
+  manualRefundClaimEnabled: boolean;
 }
 
 interface BackendOrderLine {
@@ -415,6 +454,7 @@ interface BackendOrderReturn {
   receivedAt?: string | null;
   receivedCondition?: string | null;
   inspectionNote?: string | null;
+  refundAmount?: number | null;
   refundReference?: string | null;
   refundStatus?: string | null;
   refundMethod?: string | null;
@@ -842,6 +882,7 @@ export const orgOpsApi = {
         receivedAt: r.receivedAt ?? null,
         receivedCondition: r.receivedCondition ?? null,
         inspectionNote: r.inspectionNote ?? null,
+        refundAmount: r.refundAmount ?? null,
         refundReference: r.refundReference ?? null,
         refundStatus: r.refundStatus ?? null,
         refundMethod: r.refundMethod ?? null,
@@ -855,6 +896,23 @@ export const orgOpsApi = {
       })),
       pagination: extractPaginationMeta(data, page, size),
     };
+  },
+
+  async getCommerceCapabilities(
+    organizationId: string
+  ): Promise<CommerceCapabilities> {
+    try {
+      const data = await gatewayFetch<Partial<CommerceCapabilities>>(
+        "/orders/capabilities",
+        { organizationId }
+      );
+      return {
+        codEnabled: Boolean(data?.codEnabled),
+        manualRefundClaimEnabled: Boolean(data?.manualRefundClaimEnabled),
+      };
+    } catch {
+      return { codEnabled: false, manualRefundClaimEnabled: false };
+    }
   },
 
   async listServiceCategoryLookup(

@@ -697,7 +697,11 @@ export const orgOpsHttpApi = {
     organizationId: string,
     orderId: string,
     returnId: string,
-    input: { statementChecked: boolean; note: string },
+    input: {
+      statementChecked: boolean;
+      note: string;
+      expectedClaimVersion: number;
+    },
     version?: number
   ): Promise<OrgReturnItem> {
     return requestGateway<OrgReturnItem>({
@@ -707,6 +711,7 @@ export const orgOpsHttpApi = {
       data: {
         statementChecked: input.statementChecked,
         note: input.note.trim(),
+        expectedClaimVersion: input.expectedClaimVersion,
       },
     });
   },
