@@ -8,6 +8,9 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("../api/org-ops.http", () => ({
   orgOpsHttpApi: {
     resolveOrderReturn: vi.fn(),
+    receiveOrderReturn: vi.fn(),
+    claimManualRefund: vi.fn(),
+    takeoverManualRefund: vi.fn(),
     confirmManualRefund: vi.fn(),
   },
 }));
@@ -71,5 +74,46 @@ describe("OrgReturnsTable manual refund", () => {
       )
     );
     expect(await screen.findByText("Đã hoàn tiền")).toBeTruthy();
+  });
+
+  it("supports receiving an approved return with condition inspection", async () => {
+    const approvedReturn = {
+      ...pendingRefund,
+      id: "return-approved-1",
+      status: "APPROVED",
+    };
+    vi.mocked(orgOpsHttpApi.receiveOrderReturn).mockResolvedValue({
+      ...approvedReturn,
+      status: "APPROVED_PENDING_MANUAL_REFUND",
+      receivedCondition: "DAMAGED",
+      refundReference: "RF-12345678-AABBCCDD",
+    });
+
+    render(
+      <OrgReturnsTable
+        organizationId="org-1"
+        currentUserRole="ORG_OWNER"
+        initialReturns={[approvedReturn]}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /nhận hàng hoàn/i }));
+    fireEvent.change(screen.getByLabelText(/tình trạng hàng nhận lại/i), {
+      target: { value: "DAMAGED" },
+    });
+    fireEvent.change(screen.getByLabelText(/ghi chú kiểm tra/i), {
+      target: { value: "Vỡ vỏ hộp" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Xác nhận nhận hàng" }));
+
+    await waitFor(() =>
+      expect(orgOpsHttpApi.receiveOrderReturn).toHaveBeenCalledWith(
+        "org-1",
+        "order-1",
+        "return-approved-1",
+        { condition: "DAMAGED", inspectionNote: "Vỡ vỏ hộp" },
+        3
+      )
+    );
   });
 });
