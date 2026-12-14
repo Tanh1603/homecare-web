@@ -38,17 +38,21 @@ export default async function OrgCommercePage({
   const page = Math.max(1, Number(sp.page) || 1);
   const orgId = ctx.activeOrganization.organizationId;
 
-  const [ordersPage, productsPage, returnsPage] = await Promise.all([
-    tab === "orders"
-      ? orgOpsApi.listOrdersPage(orgId, page, 20)
-      : Promise.resolve(null),
-    tab === "products"
-      ? orgOpsApi.listProductsPage(orgId, page, 20)
-      : Promise.resolve(null),
-    tab === "returns"
-      ? orgOpsApi.listReturnsPage(orgId, page, 20, sp.status)
-      : Promise.resolve(null),
-  ]);
+  const [ordersPage, productsPage, returnsPage, commerceCapabilities] =
+    await Promise.all([
+      tab === "orders"
+        ? orgOpsApi.listOrdersPage(orgId, page, 20)
+        : Promise.resolve(null),
+      tab === "products"
+        ? orgOpsApi.listProductsPage(orgId, page, 20)
+        : Promise.resolve(null),
+      tab === "returns"
+        ? orgOpsApi.listReturnsPage(orgId, page, 20, sp.status)
+        : Promise.resolve(null),
+      tab === "returns"
+        ? orgOpsApi.getCommerceCapabilities(orgId)
+        : Promise.resolve(null),
+    ]);
 
   return (
     <div className="space-y-6">
@@ -151,6 +155,10 @@ export default async function OrgCommercePage({
             <OrgReturnsTable
               organizationId={orgId}
               currentUserRole={ctx.activeOrganization.role}
+              currentUserId={ctx.userId}
+              manualRefundClaimEnabled={
+                commerceCapabilities?.manualRefundClaimEnabled ?? false
+              }
               initialReturns={returnsPage.items}
             />
             <ServerPagination

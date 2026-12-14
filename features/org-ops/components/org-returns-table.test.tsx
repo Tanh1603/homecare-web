@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OrgReturnsTable } from "./org-returns-table";
 import { orgOpsHttpApi } from "../api/org-ops.http";
 
@@ -32,6 +32,7 @@ const pendingRefund = {
 
 describe("OrgReturnsTable manual refund", () => {
   beforeEach(() => vi.clearAllMocks());
+  afterEach(() => cleanup());
 
   it("does not expose manual refund confirmation to staff", () => {
     render(
@@ -112,6 +113,68 @@ describe("OrgReturnsTable manual refund", () => {
         "order-1",
         "return-approved-1",
         { condition: "DAMAGED", inspectionNote: "Vỡ vỏ hộp" },
+        3
+      )
+    );
+  });
+
+  it("shows Claim primary action when flag is ON and unclaimed, and Takeover (no direct Confirm) when claimed by another owner", async () => {
+    const unclaimed = {
+      ...pendingRefund,
+      id: "return-unclaimed",
+      refundAmount: 450000,
+      refundReference: "RF-11112222-AABBCCDD",
+      refundStatus: "PENDING_MANUAL_REFUND",
+    };
+    const claimedByOther = {
+      ...pendingRefund,
+      id: "return-other-claim",
+      refundAmount: 450000,
+      refundReference: "RF-33334444-EEFFGGHH",
+      refundStatus: "PROCESSING_MANUAL",
+      claimedByProfileId: "owner-other",
+      claimVersion: 2,
+      claimExpiresAt: "2020-01-01T00:00:00Z", // overdue
+    };
+    vi.mocked(orgOpsHttpApi.takeoverManualRefund).mockResolvedValue({
+      ...claimedByOther,
+      claimedByProfileId: "owner-me",
+      claimVersion: 3,
+    });
+
+    render(
+      <OrgReturnsTable
+        organizationId="org-1"
+        currentUserRole="ORG_OWNER"
+        currentUserId="owner-me"
+        manualRefundClaimEnabled
+        initialReturns={[unclaimed, claimedByOther]}
+      />
+    );
+
+    // Unclaimed row shows Claim, not Confirm
+    expect(screen.getByRole("button", { name: /nhận trách nhiệm/i })).toBeTruthy();
+    // Claimed-by-other row shows OVERDUE badge and Takeover, NOT Confirm
+    expect(screen.getByText(/OVERDUE/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /xác nhận hoàn tiền/i })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /kiểm tra & tiếp quản/i }));
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.change(screen.getByLabelText(/lý do tiếp quản/i), {
+      target: { value: "Đã kiểm tra sao kê" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /xác nhận tiếp quản/i }));
+
+    await waitFor(() =>
+      expect(orgOpsHttpApi.takeoverManualRefund).toHaveBeenCalledWith(
+        "org-1",
+        "order-1",
+        "return-other-claim",
+        {
+          statementChecked: true,
+          note: "Đã kiểm tra sao kê",
+          expectedClaimVersion: 2,
+        },
         3
       )
     );

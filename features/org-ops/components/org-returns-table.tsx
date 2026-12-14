@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   Banknote,
   CheckCircle2,
   Hand,
@@ -39,16 +40,86 @@ import {
   TableHeader,
   TableRow,
 } from "@/shared/ui/table";
-import { formatDateTime, formatShortId } from "@/shared/lib/utils";
+import { formatDateTime, formatShortId, formatVnd } from "@/shared/lib/utils";
 import { useIsMobile } from "@/shared/hooks/use-mobile";
+
+interface ReturnActionState {
+  isPending: boolean;
+  canReceive: boolean;
+  isAwaitingManualRefund: boolean;
+  isClaimed: boolean;
+  isClaimedByMe: boolean;
+  isClaimedByOther: boolean;
+  isOverdue: boolean;
+  mustUseClaimProtocol: boolean;
+  canClaim: boolean;
+  canConfirm: boolean;
+  canTakeover: boolean;
+  canRetry: boolean;
+}
+
+function resolveReturnActions(
+  r: OrgReturnItem,
+  opts: {
+    isOwner: boolean;
+    currentUserId?: string;
+    manualRefundClaimEnabled: boolean;
+    nowMs: number;
+  }
+): ReturnActionState {
+  const isPending = r.status === "REQUESTED";
+  const canReceive = r.status === "APPROVED" && r.returnType === "REFUND";
+  const isAwaitingManualRefund =
+    r.status === "APPROVED_PENDING_MANUAL_REFUND" ||
+    r.status === "REFUND_FAILED";
+  const isClaimed = r.refundStatus === "PROCESSING_MANUAL";
+  const isClaimedByMe =
+    isClaimed &&
+    (!opts.currentUserId || r.claimedByProfileId === opts.currentUserId);
+  const isClaimedByOther =
+    isClaimed &&
+    Boolean(opts.currentUserId) &&
+    r.claimedByProfileId !== opts.currentUserId;
+  const isOverdue =
+    isClaimed &&
+    Boolean(r.claimExpiresAt) &&
+    Date.parse(r.claimExpiresAt as string) < opts.nowMs;
+  const mustUseClaimProtocol = opts.manualRefundClaimEnabled || isClaimed;
+
+  return {
+    isPending,
+    canReceive,
+    isAwaitingManualRefund,
+    isClaimed,
+    isClaimedByMe,
+    isClaimedByOther,
+    isOverdue,
+    mustUseClaimProtocol,
+    canClaim:
+      opts.isOwner &&
+      isAwaitingManualRefund &&
+      !isClaimed &&
+      opts.manualRefundClaimEnabled,
+    canConfirm:
+      opts.isOwner &&
+      isAwaitingManualRefund &&
+      (!mustUseClaimProtocol || isClaimedByMe),
+    canTakeover: opts.isOwner && isAwaitingManualRefund && isClaimedByOther,
+    canRetry: r.status === "REFUND_FAILED",
+  };
+}
 
 export function OrgReturnsTable({
   organizationId,
   currentUserRole,
+  currentUserId,
+  manualRefundClaimEnabled = false,
   initialReturns,
 }: {
   organizationId: string;
   currentUserRole?: OrganizationMemberRole;
+  currentUserId?: string;
+  manualRefundClaimEnabled?: boolean;
   initialReturns: OrgReturnItem[];
 }) {
   const router = useRouter();
@@ -56,6 +127,8 @@ export function OrgReturnsTable({
   const isOwner =
     currentUserRole === "ORG_OWNER" || currentUserRole === "OWNER";
   const [rows, setRows] = React.useState<OrgReturnItem[]>(initialReturns);
+  const [nowMs] = React.useState(() => Date.now());
+
   const [target, setTarget] = React.useState<{
     item: OrgReturnItem;
     action: "APPROVE" | "REJECT";
@@ -73,12 +146,14 @@ export function OrgReturnsTable({
   const [proofMediaId, setProofMediaId] = React.useState<string | null>(null);
   const [proofFileName, setProofFileName] = React.useState<string | null>(null);
   const [uploadingProof, setUploadingProof] = React.useState(false);
+  const activeRefundDialogIdRef = React.useRef<string | null>(null);
+  const uploadSeqRef = React.useRef(0);
 
   const [receiveTarget, setReceiveTarget] =
     React.useState<OrgReturnItem | null>(null);
   const [receiveCondition, setReceiveCondition] = React.useState<
-    "RESELLABLE" | "DAMAGED"
-  >("RESELLABLE");
+    "" | "RESELLABLE" | "DAMAGED"
+  >("");
   const [inspectionNote, setInspectionNote] = React.useState("");
 
   const [takeoverTarget, setTakeoverTarget] =
@@ -87,6 +162,39 @@ export function OrgReturnsTable({
   const [takeoverNote, setTakeoverNote] = React.useState("");
 
   const [busyId, setBusyId] = React.useState<string | null>(null);
+
+  function openRefundDialog(r: OrgReturnItem) {
+    activeRefundDialogIdRef.current = r.id;
+    uploadSeqRef.current += 1;
+    setRefundTarget(r);
+    setRefundRef("");
+    setRefundNote("");
+    setRefundMethod("BANK_TRANSFER");
+    setProofMediaId(null);
+    setProofFileName(null);
+    setUploadingProof(false);
+  }
+
+  function closeRefundDialog() {
+    activeRefundDialogIdRef.current = null;
+    uploadSeqRef.current += 1;
+    setRefundTarget(null);
+    setProofMediaId(null);
+    setProofFileName(null);
+    setUploadingProof(false);
+  }
+
+  function openReceiveDialog(r: OrgReturnItem) {
+    setReceiveTarget(r);
+    setReceiveCondition("");
+    setInspectionNote("");
+  }
+
+  function openTakeoverDialog(r: OrgReturnItem) {
+    setTakeoverTarget(r);
+    setStatementChecked(false);
+    setTakeoverNote("");
+  }
 
   async function handleConfirm(e: React.FormEvent) {
     e.preventDefault();
@@ -97,10 +205,7 @@ export function OrgReturnsTable({
         organizationId,
         target.item.orderId,
         target.item.id,
-        {
-          action: target.action,
-          resolutionNote: note,
-        },
+        { action: target.action, resolutionNote: note },
         target.item.version
       );
       setRows((prev) =>
@@ -125,7 +230,7 @@ export function OrgReturnsTable({
 
   async function handleReceiveReturn(e: React.FormEvent) {
     e.preventDefault();
-    if (!receiveTarget) return;
+    if (!receiveTarget || !receiveCondition) return;
     setBusyId(receiveTarget.id);
     try {
       const updated = await orgOpsHttpApi.receiveOrderReturn(
@@ -141,7 +246,7 @@ export function OrgReturnsTable({
       toast.success("Đã ghi nhận nhận hàng hoàn & kiểm tra tình trạng");
       setReceiveTarget(null);
       setInspectionNote("");
-      setReceiveCondition("RESELLABLE");
+      setReceiveCondition("");
       router.refresh();
     } catch (err) {
       toast.error(
@@ -164,7 +269,7 @@ export function OrgReturnsTable({
       setRows((prev) =>
         prev.map((item) => (item.id === r.id ? { ...item, ...updated } : item))
       );
-      toast.success("Đã nhận xử lý hoàn tiền thủ công");
+      toast.success("Đã nhận trách nhiệm xử lý hoàn tiền");
       router.refresh();
     } catch (err) {
       toast.error(
@@ -184,7 +289,11 @@ export function OrgReturnsTable({
         organizationId,
         takeoverTarget.orderId,
         takeoverTarget.id,
-        { statementChecked, note: takeoverNote },
+        {
+          statementChecked,
+          note: takeoverNote,
+          expectedClaimVersion: takeoverTarget.claimVersion ?? 0,
+        },
         takeoverTarget.version
       );
       setRows((prev) =>
@@ -208,7 +317,9 @@ export function OrgReturnsTable({
 
   async function handleProofUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || !refundTarget) return;
+    const targetReturnId = refundTarget.id;
+    const seq = ++uploadSeqRef.current;
     setUploadingProof(true);
     try {
       const uploaded = await uploadMediaFile({
@@ -218,6 +329,12 @@ export function OrgReturnsTable({
         scope: "org",
         documentType: "REFUND_PROOF",
       });
+      if (
+        activeRefundDialogIdRef.current !== targetReturnId ||
+        uploadSeqRef.current !== seq
+      ) {
+        return;
+      }
       if (!uploaded.mediaId) {
         throw new Error("Không nhận được mediaId chứng từ");
       }
@@ -225,22 +342,37 @@ export function OrgReturnsTable({
       setProofFileName(uploaded.fileName || file.name);
       toast.success("Đã tải lên chứng từ hoàn tiền (PRIVATE_EVIDENCE)");
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Không thể tải lên chứng từ"
-      );
+      if (
+        activeRefundDialogIdRef.current === targetReturnId &&
+        uploadSeqRef.current === seq
+      ) {
+        toast.error(
+          err instanceof Error ? err.message : "Không thể tải lên chứng từ"
+        );
+      }
     } finally {
-      setUploadingProof(false);
+      if (
+        activeRefundDialogIdRef.current === targetReturnId &&
+        uploadSeqRef.current === seq
+      ) {
+        setUploadingProof(false);
+      }
     }
   }
 
   async function handleManualRefundConfirm(e: React.FormEvent) {
     e.preventDefault();
     if (!refundTarget) return;
+    const isClaimed = refundTarget.refundStatus === "PROCESSING_MANUAL";
+    const mustUseClaimProtocol = manualRefundClaimEnabled || isClaimed;
+    if (mustUseClaimProtocol && !proofMediaId) {
+      toast.error("Vui lòng tải lên chứng từ hoàn tiền trước khi xác nhận.");
+      return;
+    }
     setBusyId(refundTarget.id);
     try {
-      const isClaimed = refundTarget.refundStatus === "PROCESSING_MANUAL";
       const input =
-        isClaimed || proofMediaId
+        mustUseClaimProtocol || proofMediaId
           ? {
               reference: refundRef,
               note: refundNote,
@@ -262,11 +394,9 @@ export function OrgReturnsTable({
         prev.map((r) => (r.id === refundTarget.id ? { ...r, ...updated } : r))
       );
       toast.success("Đã xác nhận hoàn tiền thủ công");
-      setRefundTarget(null);
+      closeRefundDialog();
       setRefundRef("");
       setRefundNote("");
-      setProofMediaId(null);
-      setProofFileName(null);
       router.refresh();
     } catch (err) {
       toast.error(
@@ -300,20 +430,22 @@ export function OrgReturnsTable({
     }
   }
 
+  const refundTargetRequiresProof =
+    Boolean(refundTarget) &&
+    (manualRefundClaimEnabled ||
+      refundTarget?.refundStatus === "PROCESSING_MANUAL");
+
   return (
     <>
       {isMobile ? (
         <div className="space-y-3" data-testid="returns-mobile-cards">
           {rows.map((r) => {
-            const isPending = r.status === "REQUESTED";
-            const canReceive =
-              r.status === "APPROVED" && r.returnType === "REFUND";
-            const canManualRefund =
-              isOwner &&
-              (r.status === "APPROVED_PENDING_MANUAL_REFUND" ||
-                r.status === "REFUND_FAILED");
-            const isClaimed = r.refundStatus === "PROCESSING_MANUAL";
-            const canRetry = r.status === "REFUND_FAILED";
+            const act = resolveReturnActions(r, {
+              isOwner,
+              currentUserId,
+              manualRefundClaimEnabled,
+              nowMs,
+            });
             return (
               <Card key={r.id} className="space-y-2.5 p-4">
                 <div className="flex items-start justify-between gap-2">
@@ -321,13 +453,40 @@ export function OrgReturnsTable({
                     <p className="font-mono text-xs text-muted-foreground tabular-nums">
                       #{formatShortId(r.id)} · Đơn #{formatShortId(r.orderId)}
                     </p>
-                    <p className="font-semibold text-foreground">{r.buyerName}</p>
+                    <p className="font-semibold text-foreground">
+                      {r.buyerName}
+                    </p>
                     <p className="text-sm text-muted-foreground">
-                      {r.productName} · SL <span className="tabular-nums">{r.quantity}</span>
+                      {r.productName} · SL{" "}
+                      <span className="tabular-nums">{r.quantity}</span>
+                      {r.refundAmount != null
+                        ? ` · ${formatVnd(r.refundAmount)}`
+                        : ""}
                     </p>
                   </div>
-                  <StatusBadge status={r.status} domain="return" />
+                  <div className="flex flex-col items-end gap-1">
+                    <StatusBadge status={r.status} domain="return" />
+                    {act.isOverdue ? (
+                      <Badge variant="destructive" className="text-[10px]">
+                        OVERDUE
+                      </Badge>
+                    ) : null}
+                  </div>
                 </div>
+                {r.refundReference || act.isClaimed ? (
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                    {r.refundReference ? (
+                      <span className="font-mono">{r.refundReference}</span>
+                    ) : null}
+                    {act.isClaimed ? (
+                      <Badge variant="outline" className="text-[10px]">
+                        {act.isClaimedByMe
+                          ? `Bạn đang xử lý (v${r.claimVersion ?? 1})`
+                          : `Người khác giữ claim (v${r.claimVersion ?? 1})`}
+                      </Badge>
+                    ) : null}
+                  </div>
+                ) : null}
                 <p className="text-xs text-muted-foreground line-clamp-2">
                   {r.reason}
                 </p>
@@ -335,65 +494,47 @@ export function OrgReturnsTable({
                   <span className="text-xs text-muted-foreground tabular-nums">
                     {formatDateTime(r.createdAt)}
                   </span>
-                  {canReceive ? (
+                  {act.canReceive ? (
                     <Button
                       size="sm"
                       variant="outline"
                       disabled={busyId === r.id}
-                      onClick={() => {
-                        setReceiveTarget(r);
-                        setReceiveCondition("RESELLABLE");
-                        setInspectionNote("");
-                      }}
+                      onClick={() => openReceiveDialog(r)}
                     >
                       <PackageCheck className="h-3.5 w-3.5" />
                       Nhận hàng hoàn
                     </Button>
-                  ) : canManualRefund ? (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {!isClaimed ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={busyId === r.id}
-                          onClick={() => handleClaimManualRefund(r)}
-                        >
-                          <Hand className="h-3.5 w-3.5" />
-                          Nhận xử lý
-                        </Button>
-                      ) : (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={busyId === r.id}
-                          onClick={() => {
-                            setTakeoverTarget(r);
-                            setStatementChecked(false);
-                            setTakeoverNote("");
-                          }}
-                        >
-                          <ShieldAlert className="h-3.5 w-3.5" />
-                          Tiếp quản
-                        </Button>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busyId === r.id}
-                        onClick={() => {
-                          setRefundTarget(r);
-                          setRefundRef("");
-                          setRefundNote("");
-                          setRefundMethod("BANK_TRANSFER");
-                          setProofMediaId(null);
-                          setProofFileName(null);
-                        }}
-                      >
-                        <Banknote className="h-3.5 w-3.5" />
-                        Xác nhận hoàn tiền
-                      </Button>
-                    </div>
-                  ) : isPending ? (
+                  ) : act.canClaim ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busyId === r.id}
+                      onClick={() => handleClaimManualRefund(r)}
+                    >
+                      <Hand className="h-3.5 w-3.5" />
+                      Nhận trách nhiệm
+                    </Button>
+                  ) : act.canConfirm ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busyId === r.id}
+                      onClick={() => openRefundDialog(r)}
+                    >
+                      <Banknote className="h-3.5 w-3.5" />
+                      Xác nhận hoàn tiền
+                    </Button>
+                  ) : act.canTakeover ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busyId === r.id}
+                      onClick={() => openTakeoverDialog(r)}
+                    >
+                      <ShieldAlert className="h-3.5 w-3.5" />
+                      Kiểm tra & Tiếp quản
+                    </Button>
+                  ) : act.isPending ? (
                     <div className="flex items-center gap-1.5">
                       <Button
                         size="sm"
@@ -421,7 +562,7 @@ export function OrgReturnsTable({
                         Từ chối
                       </Button>
                     </div>
-                  ) : canRetry ? (
+                  ) : act.canRetry ? (
                     <Button
                       size="sm"
                       variant="outline"
@@ -439,166 +580,176 @@ export function OrgReturnsTable({
         </div>
       ) : (
         <Card className="overflow-hidden">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Mã YC</TableHead>
-              <TableHead>Đơn hàng</TableHead>
-              <TableHead>Khách hàng</TableHead>
-              <TableHead>Sản phẩm</TableHead>
-              <TableHead>SL</TableHead>
-              <TableHead>Loại</TableHead>
-              <TableHead>Lý do</TableHead>
-              <TableHead>Ngày tạo</TableHead>
-              <TableHead>Trạng thái</TableHead>
-              <TableHead className="text-right">Thao tác</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((r) => {
-              const isPending = r.status === "REQUESTED";
-              const canReceive =
-                r.status === "APPROVED" && r.returnType === "REFUND";
-              const canManualRefund =
-                isOwner &&
-                (r.status === "APPROVED_PENDING_MANUAL_REFUND" ||
-                  r.status === "REFUND_FAILED");
-              const isClaimed = r.refundStatus === "PROCESSING_MANUAL";
-              const canRetry = r.status === "REFUND_FAILED";
-              return (
-                <TableRow key={r.id}>
-                  <TableCell className="font-mono text-xs" title={r.id}>
-                    #{formatShortId(r.id)}
-                  </TableCell>
-                  <TableCell className="font-mono text-xs" title={r.orderId}>
-                    #{formatShortId(r.orderId)}
-                  </TableCell>
-                  <TableCell className="font-medium">{r.buyerName}</TableCell>
-                  <TableCell>{r.productName}</TableCell>
-                  <TableCell>{r.quantity}</TableCell>
-                  <TableCell>
-                    <Badge variant="outline">{r.returnType}</Badge>
-                  </TableCell>
-                  <TableCell className="max-w-xs truncate text-xs text-muted-foreground">
-                    {r.reason}
-                  </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
-                    {formatDateTime(r.createdAt)}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-col gap-1">
-                      <StatusBadge status={r.status} domain="return" />
-                      {r.refundReference ? (
-                        <span className="font-mono text-[11px] text-muted-foreground">
-                          {r.refundReference}
-                        </span>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Mã YC</TableHead>
+                <TableHead>Đơn hàng</TableHead>
+                <TableHead>Khách hàng</TableHead>
+                <TableHead>Sản phẩm</TableHead>
+                <TableHead>SL</TableHead>
+                <TableHead>Loại</TableHead>
+                <TableHead>Lý do</TableHead>
+                <TableHead>Ngày tạo</TableHead>
+                <TableHead>Trạng thái</TableHead>
+                <TableHead className="text-right">Thao tác</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((r) => {
+                const act = resolveReturnActions(r, {
+                  isOwner,
+                  currentUserId,
+                  manualRefundClaimEnabled,
+                  nowMs,
+                });
+                const hasAnyAction =
+                  act.isPending ||
+                  act.canReceive ||
+                  act.canClaim ||
+                  act.canConfirm ||
+                  act.canTakeover ||
+                  act.canRetry;
+                return (
+                  <TableRow key={r.id}>
+                    <TableCell className="font-mono text-xs" title={r.id}>
+                      #{formatShortId(r.id)}
+                    </TableCell>
+                    <TableCell className="font-mono text-xs" title={r.orderId}>
+                      #{formatShortId(r.orderId)}
+                    </TableCell>
+                    <TableCell className="font-medium">{r.buyerName}</TableCell>
+                    <TableCell>
+                      <div>{r.productName}</div>
+                      {r.refundAmount != null ? (
+                        <div className="text-xs font-medium text-muted-foreground tabular-nums">
+                          Hoàn: {formatVnd(r.refundAmount)}
+                        </div>
                       ) : null}
-                      {isClaimed ? (
-                        <Badge variant="outline" className="w-fit text-[10px]">
-                          Đang xử lý (v{r.claimVersion ?? 1})
-                        </Badge>
-                      ) : null}
-                    </div>
-                  </TableCell>
-                  <TableCell className="w-[1%] whitespace-nowrap text-right">
-                    {!isPending && !canReceive && !canManualRefund && !canRetry ? (
-                      <span className="text-xs text-muted-foreground">—</span>
-                    ) : (
-                      <RowActionsMenu
-                        ariaLabel={`Thao tác cho yêu cầu trả hàng #${formatShortId(r.id)}`}
-                        disabled={busyId === r.id}
-                        primaryAction={
-                          canReceive
-                            ? {
-                                label: "Nhận hàng hoàn",
-                                icon: PackageCheck,
-                                onClick: () => {
-                                  setReceiveTarget(r);
-                                  setReceiveCondition("RESELLABLE");
-                                  setInspectionNote("");
-                                },
-                              }
-                            : canManualRefund
+                    </TableCell>
+                    <TableCell>{r.quantity}</TableCell>
+                    <TableCell>
+                      <Badge variant="outline">{r.returnType}</Badge>
+                    </TableCell>
+                    <TableCell className="max-w-xs truncate text-xs text-muted-foreground">
+                      {r.reason}
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {formatDateTime(r.createdAt)}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-col gap-1">
+                        <StatusBadge status={r.status} domain="return" />
+                        {r.refundReference ? (
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {r.refundReference}
+                          </span>
+                        ) : null}
+                        {act.isClaimed ? (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <Badge variant="outline" className="w-fit text-[10px]">
+                              {act.isClaimedByMe
+                                ? `Bạn giữ claim (v${r.claimVersion ?? 1})`
+                                : `Claim: ${r.claimedByProfileId} (v${r.claimVersion ?? 1})`}
+                            </Badge>
+                            {act.isOverdue ? (
+                              <Badge
+                                variant="destructive"
+                                className="w-fit text-[10px]"
+                              >
+                                <AlertTriangle className="mr-0.5 h-2.5 w-2.5" />
+                                OVERDUE
+                              </Badge>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                    <TableCell className="w-[1%] whitespace-nowrap text-right">
+                      {!hasAnyAction ? (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      ) : (
+                        <RowActionsMenu
+                          ariaLabel={`Thao tác cho yêu cầu trả hàng #${formatShortId(r.id)}`}
+                          disabled={busyId === r.id}
+                          primaryAction={
+                            act.canReceive
                               ? {
-                                  label: "Xác nhận hoàn tiền",
-                                  icon: Banknote,
-                                  onClick: () => {
-                                    setRefundTarget(r);
-                                    setRefundRef("");
-                                    setRefundNote("");
-                                    setRefundMethod("BANK_TRANSFER");
-                                    setProofMediaId(null);
-                                    setProofFileName(null);
-                                  },
+                                  label: "Nhận hàng hoàn",
+                                  icon: PackageCheck,
+                                  onClick: () => openReceiveDialog(r),
                                 }
-                              : isPending
+                              : act.canClaim
                                 ? {
-                                    label: "Duyệt",
-                                    icon: CheckCircle2,
-                                    onClick: () => {
-                                      setTarget({ item: r, action: "APPROVE" });
-                                      setNote("");
-                                    },
+                                    label: "Nhận trách nhiệm",
+                                    icon: Hand,
+                                    onClick: () => handleClaimManualRefund(r),
                                   }
-                                : null
-                        }
-                        groups={[
-                          {
-                            id: "actions",
-                            items: [
-                              {
-                                id: "claim",
-                                label: "Nhận xử lý hoàn tiền",
-                                icon: Hand,
-                                hidden: !canManualRefund || isClaimed,
-                                onSelect: () => handleClaimManualRefund(r),
-                              },
-                              {
-                                id: "takeover",
-                                label: "Tiếp quản hoàn tiền",
-                                icon: ShieldAlert,
-                                hidden: !canManualRefund || !isClaimed,
-                                onSelect: () => {
-                                  setTakeoverTarget(r);
-                                  setStatementChecked(false);
-                                  setTakeoverNote("");
+                                : act.canConfirm
+                                  ? {
+                                      label: "Xác nhận hoàn tiền",
+                                      icon: Banknote,
+                                      onClick: () => openRefundDialog(r),
+                                    }
+                                  : act.canTakeover
+                                    ? {
+                                        label: "Kiểm tra & Tiếp quản",
+                                        icon: ShieldAlert,
+                                        onClick: () => openTakeoverDialog(r),
+                                      }
+                                    : act.isPending
+                                      ? {
+                                          label: "Duyệt",
+                                          icon: CheckCircle2,
+                                          onClick: () => {
+                                            setTarget({
+                                              item: r,
+                                              action: "APPROVE",
+                                            });
+                                            setNote("");
+                                          },
+                                        }
+                                      : null
+                          }
+                          groups={[
+                            {
+                              id: "actions",
+                              items: [
+                                {
+                                  id: "retry",
+                                  label: "Thử lại hoàn tiền",
+                                  icon: RefreshCw,
+                                  hidden: !act.canRetry,
+                                  onSelect: () => handleRetryRefund(r),
                                 },
-                              },
-                              {
-                                id: "retry",
-                                label: "Thử lại hoàn tiền",
-                                icon: RefreshCw,
-                                hidden: !canRetry,
-                                onSelect: () => handleRetryRefund(r),
-                              },
-                            ],
-                          },
-                          {
-                            id: "danger",
-                            items: [
-                              {
-                                id: "reject",
-                                label: "Từ chối yêu cầu",
-                                icon: XCircle,
-                                destructive: true,
-                                hidden: !isPending,
-                                onSelect: () => {
-                                  setTarget({ item: r, action: "REJECT" });
-                                  setNote("");
+                              ],
+                            },
+                            {
+                              id: "danger",
+                              items: [
+                                {
+                                  id: "reject",
+                                  label: "Từ chối yêu cầu",
+                                  icon: XCircle,
+                                  destructive: true,
+                                  hidden: !act.isPending,
+                                  onSelect: () => {
+                                    setTarget({ item: r, action: "REJECT" });
+                                    setNote("");
+                                  },
                                 },
-                              },
-                            ],
-                          },
-                        ]}
-                      />
-                    )}
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </Card>
+                              ],
+                            },
+                          ]}
+                        />
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </Card>
       )}
 
       <Dialog
@@ -665,7 +816,7 @@ export function OrgReturnsTable({
       <Dialog
         open={Boolean(refundTarget)}
         onOpenChange={(open) => {
-          if (!open) setRefundTarget(null);
+          if (!open) closeRefundDialog();
         }}
       >
         <DialogContent>
@@ -673,13 +824,39 @@ export function OrgReturnsTable({
             <DialogTitle>Xác nhận đã hoàn tiền thủ công</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleManualRefundConfirm} className="space-y-4">
-            <p className="text-sm text-muted-foreground">
-              Chỉ Chủ sở hữu tổ chức mới được xác nhận hoàn tiền cho đơn{" "}
-              <strong className="text-foreground">
-                #{formatShortId(refundTarget?.orderId ?? "")}
-              </strong>
-              .
-            </p>
+            <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs space-y-1">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Đơn hàng</span>
+                <span className="font-mono font-medium">
+                  #{formatShortId(refundTarget?.orderId ?? "")}
+                </span>
+              </div>
+              {refundTarget?.refundAmount != null ? (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Số tiền cần hoàn</span>
+                  <span className="font-semibold text-foreground tabular-nums">
+                    {formatVnd(refundTarget.refundAmount)}
+                  </span>
+                </div>
+              ) : null}
+              {refundTarget?.refundReference ? (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Mã tham chiếu</span>
+                  <span className="font-mono font-medium">
+                    {refundTarget.refundReference}
+                  </span>
+                </div>
+              ) : null}
+              {refundTarget?.claimedByProfileId ? (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Người giữ claim</span>
+                  <span className="font-medium">
+                    {refundTarget.claimedByProfileId} (v
+                    {refundTarget.claimVersion ?? 1})
+                  </span>
+                </div>
+              ) : null}
+            </div>
             <div className="space-y-1.5">
               <Label htmlFor="manual-refund-method">Phương thức hoàn tiền</Label>
               <NativeSelect
@@ -703,10 +880,10 @@ export function OrgReturnsTable({
                 required={refundMethod === "BANK_TRANSFER"}
               />
             </div>
-            {refundTarget?.refundStatus === "PROCESSING_MANUAL" ? (
+            {refundTargetRequiresProof ? (
               <div className="space-y-1.5">
                 <Label htmlFor="manual-refund-proof">
-                  Chứng từ hoàn tiền (PRIVATE_EVIDENCE)
+                  Chứng từ hoàn tiền (PRIVATE_EVIDENCE — bắt buộc)
                 </Label>
                 <div className="flex items-center gap-2">
                   <Input
@@ -724,7 +901,11 @@ export function OrgReturnsTable({
                   <p className="text-xs text-primary">
                     Đã đính kèm: {proofFileName}
                   </p>
-                ) : null}
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Tải lên ảnh chuyển khoản hoặc biên nhận tiền mặt trước khi xác nhận.
+                  </p>
+                )}
               </div>
             ) : null}
             <div className="space-y-1.5">
@@ -740,13 +921,17 @@ export function OrgReturnsTable({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setRefundTarget(null)}
+                onClick={closeRefundDialog}
               >
                 Hủy
               </Button>
               <Button
                 type="submit"
-                disabled={Boolean(busyId) || uploadingProof}
+                disabled={
+                  Boolean(busyId) ||
+                  uploadingProof ||
+                  (refundTargetRequiresProof && !proofMediaId)
+                }
               >
                 {busyId ? "Đang xử lý..." : "Xác nhận"}
               </Button>
@@ -767,16 +952,20 @@ export function OrgReturnsTable({
           </DialogHeader>
           <form onSubmit={handleReceiveReturn} className="space-y-4">
             <div className="space-y-1.5">
-              <Label htmlFor="return-receive-condition">Tình trạng hàng nhận lại</Label>
+              <Label htmlFor="return-receive-condition">
+                Tình trạng hàng nhận lại (bắt buộc kiểm tra thực tế)
+              </Label>
               <NativeSelect
                 id="return-receive-condition"
                 value={receiveCondition}
                 onChange={(e) =>
                   setReceiveCondition(
-                    e.target.value as "RESELLABLE" | "DAMAGED"
+                    e.target.value as "" | "RESELLABLE" | "DAMAGED"
                   )
                 }
+                required
               >
+                <option value="">-- Chọn tình trạng thực tế --</option>
                 <option value="RESELLABLE">
                   RESELLABLE — Còn bán lại được (cộng tồn kho)
                 </option>
@@ -802,7 +991,10 @@ export function OrgReturnsTable({
               >
                 Hủy
               </Button>
-              <Button type="submit" disabled={Boolean(busyId)}>
+              <Button
+                type="submit"
+                disabled={Boolean(busyId) || !receiveCondition}
+              >
                 {busyId ? "Đang xử lý..." : "Xác nhận nhận hàng"}
               </Button>
             </div>
@@ -818,9 +1010,25 @@ export function OrgReturnsTable({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Tiếp quản xử lý hoàn tiền</DialogTitle>
+            <DialogTitle>Kiểm tra & Tiếp quản xử lý hoàn tiền</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleTakeoverManualRefund} className="space-y-4">
+            <div className="rounded-lg border border-warning/40 bg-warning-bg/40 p-3 text-xs space-y-1">
+              <p className="font-medium text-foreground">
+                Đã có người nhận xử lý hoàn tiền ({takeoverTarget?.claimedByProfileId} · v{takeoverTarget?.claimVersion ?? 1}).
+              </p>
+              {takeoverTarget?.refundAmount != null ? (
+                <p>Số tiền hoàn: {formatVnd(takeoverTarget.refundAmount)}</p>
+              ) : null}
+              {takeoverTarget?.refundReference ? (
+                <p className="font-mono">
+                  Mã tham chiếu: {takeoverTarget.refundReference}
+                </p>
+              ) : null}
+              <p className="text-muted-foreground">
+                Kiểm tra sao kê trước khi tiếp quản để tránh chuyển tiền hai lần.
+              </p>
+            </div>
             <label className="flex items-start gap-2 text-sm">
               <input
                 type="checkbox"
