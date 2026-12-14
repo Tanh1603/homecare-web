@@ -75,7 +75,8 @@ function resolveReturnActions(
   const isClaimed = r.refundStatus === "PROCESSING_MANUAL";
   const isClaimedByMe =
     isClaimed &&
-    (!opts.currentUserId || r.claimedByProfileId === opts.currentUserId);
+    Boolean(opts.currentUserId) &&
+    r.claimedByProfileId === opts.currentUserId;
   const isClaimedByOther =
     isClaimed &&
     Boolean(opts.currentUserId) &&

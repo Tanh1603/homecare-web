@@ -179,4 +179,24 @@ describe("OrgReturnsTable manual refund", () => {
       )
     );
   });
+
+  it("fails closed and hides confirm when currentUserId is missing on a claimed refund", () => {
+    const claimed = {
+      ...pendingRefund,
+      id: "return-claimed-no-identity",
+      refundStatus: "PROCESSING_MANUAL",
+      claimedByProfileId: "owner-A",
+      claimVersion: 1,
+    };
+
+    render(
+      <OrgReturnsTable
+        organizationId="org-1"
+        currentUserRole="ORG_OWNER"
+        initialReturns={[claimed]}
+      />
+    );
+
+    expect(screen.queryByRole("button", { name: /xác nhận hoàn tiền/i })).toBeNull();
+  });
 });
