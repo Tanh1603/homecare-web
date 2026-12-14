@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Eye, Truck } from "lucide-react";
+import { Banknote, Eye, PackageCheck, RotateCcw, Truck } from "lucide-react";
 import { toast } from "sonner";
 import type { OrgOrderItem } from "../api/org-ops.adapter";
 import { orgOpsHttpApi } from "../api/org-ops.http";
@@ -10,7 +10,15 @@ import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
 import { ContextInspector } from "@/shared/ui/context-inspector";
-import { RowActionsMenu } from "@/shared/ui/row-actions-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/shared/ui/dialog";
+import { Input } from "@/shared/ui/input";
+import { Label } from "@/shared/ui/label";
+import { NativeSelect } from "@/shared/ui/native-select";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import {
   Table,
@@ -36,9 +44,89 @@ export function OrgOrdersTable({
   const [selectedOrder, setSelectedOrder] =
     React.useState<OrgOrderItem | null>(null);
   const [busyLineId, setBusyLineId] = React.useState<string | null>(null);
+  const [busyOrderAction, setBusyOrderAction] = React.useState(false);
+  const [failedReturnOrder, setFailedReturnOrder] =
+    React.useState<OrgOrderItem | null>(null);
+  const [failedCondition, setFailedCondition] = React.useState<
+    "RESELLABLE" | "DAMAGED"
+  >("RESELLABLE");
+  const [failedReason, setFailedReason] = React.useState("");
   const [partialQtyByLine, setPartialQtyByLine] = React.useState<
     Record<string, string>
   >({});
+
+  function mergeUpdatedOrder(orderId: string, updated: OrgOrderItem) {
+    setOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, ...updated } : o))
+    );
+    setSelectedOrder((prev) =>
+      prev && prev.id === orderId ? { ...prev, ...updated } : prev
+    );
+  }
+
+  async function handleDispatchCod(orderId: string) {
+    setBusyOrderAction(true);
+    try {
+      const updated = await orgOpsHttpApi.dispatchCodOrder(
+        organizationId,
+        orderId
+      );
+      mergeUpdatedOrder(orderId, updated);
+      toast.success("Đã xuất hàng cho đơn COD");
+      router.refresh();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Không thể xuất hàng đơn COD"
+      );
+    } finally {
+      setBusyOrderAction(false);
+    }
+  }
+
+  async function handleDeliverCod(order: OrgOrderItem) {
+    setBusyOrderAction(true);
+    try {
+      const updated = await orgOpsHttpApi.deliverCodOrder(
+        organizationId,
+        order.id,
+        { collectedAmount: order.totalAmount }
+      );
+      mergeUpdatedOrder(order.id, updated);
+      toast.success("Đã xác nhận giao đủ hàng & thu đủ tiền COD");
+      router.refresh();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Không thể xác nhận giao & thu COD"
+      );
+    } finally {
+      setBusyOrderAction(false);
+    }
+  }
+
+  async function handleFailedDeliveryReturn(e: React.FormEvent) {
+    e.preventDefault();
+    if (!failedReturnOrder) return;
+    setBusyOrderAction(true);
+    try {
+      const updated = await orgOpsHttpApi.recordCodDeliveryFailedReturn(
+        organizationId,
+        failedReturnOrder.id,
+        { condition: failedCondition, reason: failedReason }
+      );
+      mergeUpdatedOrder(failedReturnOrder.id, updated);
+      toast.success("Đã ghi nhận giao thất bại & nhận hàng hoàn");
+      setFailedReturnOrder(null);
+      setFailedReason("");
+      setFailedCondition("RESELLABLE");
+      router.refresh();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Không thể ghi nhận giao thất bại"
+      );
+    } finally {
+      setBusyOrderAction(false);
+    }
+  }
 
   async function handleFulfill(
     orderId: string,
@@ -101,6 +189,11 @@ export function OrgOrdersTable({
                   <span className="font-semibold tabular-nums text-foreground">
                     {formatVnd(o.totalAmount)}
                   </span>
+                  <Badge
+                    variant={o.paymentMethod === "COD" ? "outline" : "secondary"}
+                  >
+                    {o.paymentMethod === "COD" ? "COD" : "VNPAY"}
+                  </Badge>
                   {o.paymentStatus ? <StatusBadge status={o.paymentStatus} /> : null}
                   <Badge variant={o.warrantyActivated ? "success" : "secondary"}>
                     {o.warrantyActivated ? "Đã kích hoạt BH" : "Chưa kích hoạt BH"}
@@ -145,11 +238,20 @@ export function OrgOrdersTable({
                 <TableCell>{o.quantity}</TableCell>
                 <TableCell>{formatVnd(o.totalAmount)}</TableCell>
                 <TableCell>
-                  {o.paymentStatus ? (
-                    <StatusBadge status={o.paymentStatus} />
-                  ) : (
-                    "—"
-                  )}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge
+                      variant={
+                        o.paymentMethod === "COD" ? "outline" : "secondary"
+                      }
+                    >
+                      {o.paymentMethod === "COD" ? "COD" : "VNPAY"}
+                    </Badge>
+                    {o.paymentStatus ? (
+                      <StatusBadge status={o.paymentStatus} />
+                    ) : (
+                      "—"
+                    )}
+                  </div>
                 </TableCell>
                 <TableCell>
                   <Badge
@@ -162,22 +264,14 @@ export function OrgOrdersTable({
                   <StatusBadge status={o.status} />
                 </TableCell>
                 <TableCell className="w-[1%] whitespace-nowrap text-right">
-                  <RowActionsMenu
-                    ariaLabel={`Thao tác cho đơn hàng #${formatShortId(o.id)}`}
-                    groups={[
-                      {
-                        id: "view",
-                        items: [
-                          {
-                            id: "detail",
-                            label: "Xem chi tiết đơn",
-                            icon: Eye,
-                            onSelect: () => setSelectedOrder(o),
-                          },
-                        ],
-                      },
-                    ]}
-                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setSelectedOrder(o)}
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    Chi tiết
+                  </Button>
                 </TableCell>
               </TableRow>
             ))}
@@ -237,6 +331,64 @@ export function OrgOrdersTable({
               </div>
             </div>
 
+            {selectedOrder.paymentMethod === "COD" ? (
+              <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-medium">
+                    <Badge variant="outline">COD</Badge>
+                    <span>
+                      Tổng thu: {formatVnd(selectedOrder.totalAmount)}
+                    </span>
+                  </div>
+                  <StatusBadge status={selectedOrder.status} />
+                </div>
+                {selectedOrder.status === "CONFIRMED" &&
+                selectedOrder.paymentStatus === "UNPAID" ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!selectedOrder.dispatchedAt ? (
+                      <Button
+                        size="sm"
+                        disabled={busyOrderAction}
+                        onClick={() => handleDispatchCod(selectedOrder.id)}
+                      >
+                        <Truck className="h-3.5 w-3.5" />
+                        Xuất hàng (COD)
+                      </Button>
+                    ) : (
+                      <>
+                        <Button
+                          size="sm"
+                          disabled={busyOrderAction}
+                          onClick={() => handleDeliverCod(selectedOrder)}
+                        >
+                          <Banknote className="h-3.5 w-3.5" />
+                          Giao đủ & Thu COD
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busyOrderAction}
+                          onClick={() => {
+                            setFailedReturnOrder(selectedOrder);
+                            setFailedCondition("RESELLABLE");
+                            setFailedReason("");
+                          }}
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          Giao thất bại (Nhận hoàn)
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                ) : selectedOrder.codCollectedAt ? (
+                  <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                    <PackageCheck className="h-3.5 w-3.5 text-primary" />
+                    Đã giao đủ & thu {formatVnd(selectedOrder.codCollectedAmount ?? selectedOrder.totalAmount)}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
             <div className="rounded-lg border border-border overflow-hidden">
               <Table>
                 <TableHeader>
@@ -255,6 +407,7 @@ export function OrgOrdersTable({
                       line.quantity - (line.deliveredQuantity ?? 0)
                     );
                     const canFulfill =
+                      selectedOrder.paymentMethod !== "COD" &&
                       selectedOrder.paymentStatus === "PAID" &&
                       remaining > 0 &&
                       line.fulfillmentStatus !== "DELIVERED" &&
@@ -334,6 +487,66 @@ export function OrgOrdersTable({
           </div>
         ) : null}
       </ContextInspector>
+
+      <Dialog
+        open={Boolean(failedReturnOrder)}
+        onOpenChange={(open) => {
+          if (!open) setFailedReturnOrder(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Ghi nhận giao COD thất bại & nhận hàng hoàn</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleFailedDeliveryReturn} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="cod-failed-condition">Tình trạng hàng hoàn về</Label>
+              <NativeSelect
+                id="cod-failed-condition"
+                value={failedCondition}
+                onChange={(e) =>
+                  setFailedCondition(
+                    e.target.value as "RESELLABLE" | "DAMAGED"
+                  )
+                }
+              >
+                <option value="RESELLABLE">
+                  RESELLABLE — Còn nguyên vẹn (cộng lại tồn kho)
+                </option>
+                <option value="DAMAGED">
+                  DAMAGED — Hư hỏng (không cộng lại tồn kho)
+                </option>
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="cod-failed-reason">Lý do giao thất bại</Label>
+              <Input
+                id="cod-failed-reason"
+                value={failedReason}
+                onChange={(e) => setFailedReason(e.target.value)}
+                placeholder="VD: Khách không nghe máy / từ chối nhận..."
+                required
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setFailedReturnOrder(null)}
+              >
+                Hủy
+              </Button>
+              <Button
+                type="submit"
+                variant="destructive"
+                disabled={busyOrderAction}
+              >
+                {busyOrderAction ? "Đang xử lý..." : "Xác nhận nhận hoàn"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

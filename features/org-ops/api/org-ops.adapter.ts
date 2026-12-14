@@ -64,6 +64,12 @@ export interface OrgOrderItem {
   totalAmount: number;
   status: string;
   paymentStatus?: string;
+  paymentMethod?: string;
+  dispatchedAt?: string | null;
+  codCollectedAmount?: number | null;
+  codCollectedAt?: string | null;
+  deliveryFailureReason?: string | null;
+  deliveryFailureCondition?: string | null;
   shippingAddress?: string;
   shippingAddressSnapshot?: AddressSnapshotDto | null;
   warrantyActivated: boolean;
@@ -252,6 +258,19 @@ export interface OrgReturnItem {
   createdAt: string;
   resolvedAt?: string | null;
   version?: number;
+  receivedAt?: string | null;
+  receivedCondition?: string | null;
+  inspectionNote?: string | null;
+  refundReference?: string | null;
+  refundStatus?: string | null;
+  refundMethod?: string | null;
+  claimVersion?: number | null;
+  claimedByProfileId?: string | null;
+  claimedAt?: string | null;
+  claimExpiresAt?: string | null;
+  proofMediaId?: string | null;
+  proofObjectKey?: string | null;
+  completedAt?: string | null;
 }
 
 interface BackendBooking {
@@ -300,6 +319,12 @@ interface BackendOrder {
   totalAmount: number;
   status: string;
   paymentStatus: string;
+  paymentMethod?: string;
+  dispatchedAt?: string | null;
+  codCollectedAmount?: number | null;
+  codCollectedAt?: string | null;
+  deliveryFailureReason?: string | null;
+  deliveryFailureCondition?: string | null;
   version?: number;
   lines?: BackendOrderLine[];
 }
@@ -387,6 +412,19 @@ interface BackendOrderReturn {
   createdAt: string;
   resolvedAt?: string | null;
   version?: number;
+  receivedAt?: string | null;
+  receivedCondition?: string | null;
+  inspectionNote?: string | null;
+  refundReference?: string | null;
+  refundStatus?: string | null;
+  refundMethod?: string | null;
+  claimVersion?: number | null;
+  claimedByProfileId?: string | null;
+  claimedAt?: string | null;
+  claimExpiresAt?: string | null;
+  proofMediaId?: string | null;
+  proofObjectKey?: string | null;
+  completedAt?: string | null;
 }
 
 export function mapBooking(b: BackendBooking): OrgBookingItem {
@@ -437,6 +475,12 @@ export function mapOrder(o: BackendOrder): OrgOrderItem {
     totalAmount: o.totalAmount ?? 0,
     status: o.status,
     paymentStatus: o.paymentStatus,
+    paymentMethod: o.paymentMethod ?? "VNPAY",
+    dispatchedAt: o.dispatchedAt ?? null,
+    codCollectedAmount: o.codCollectedAmount ?? null,
+    codCollectedAt: o.codCollectedAt ?? null,
+    deliveryFailureReason: o.deliveryFailureReason ?? null,
+    deliveryFailureCondition: o.deliveryFailureCondition ?? null,
     shippingAddress: o.shippingAddress,
     shippingAddressSnapshot: o.shippingAddressSnapshot ?? null,
     warrantyActivated,
@@ -795,6 +839,19 @@ export const orgOpsApi = {
         createdAt: r.createdAt,
         resolvedAt: r.resolvedAt,
         version: r.version,
+        receivedAt: r.receivedAt ?? null,
+        receivedCondition: r.receivedCondition ?? null,
+        inspectionNote: r.inspectionNote ?? null,
+        refundReference: r.refundReference ?? null,
+        refundStatus: r.refundStatus ?? null,
+        refundMethod: r.refundMethod ?? null,
+        claimVersion: r.claimVersion ?? null,
+        claimedByProfileId: r.claimedByProfileId ?? null,
+        claimedAt: r.claimedAt ?? null,
+        claimExpiresAt: r.claimExpiresAt ?? null,
+        proofMediaId: r.proofMediaId ?? null,
+        proofObjectKey: r.proofObjectKey ?? null,
+        completedAt: r.completedAt ?? null,
       })),
       pagination: extractPaginationMeta(data, page, size),
     };
