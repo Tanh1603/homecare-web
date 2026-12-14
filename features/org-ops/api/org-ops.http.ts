@@ -587,6 +587,49 @@ export const orgOpsHttpApi = {
     });
   },
 
+  async dispatchCodOrder(
+    organizationId: string,
+    orderId: string
+  ): Promise<OrgOrderItem> {
+    return requestGateway<OrgOrderItem>({
+      url: `/orders/${encodeURIComponent(orderId)}/dispatch`,
+      method: "POST",
+      headers: gatewayHeaders({ organizationId }),
+    });
+  },
+
+  async deliverCodOrder(
+    organizationId: string,
+    orderId: string,
+    input: { collectedAmount: number; note?: string }
+  ): Promise<OrgOrderItem> {
+    return requestGateway<OrgOrderItem>({
+      url: `/orders/${encodeURIComponent(orderId)}/cod-deliver`,
+      method: "POST",
+      headers: gatewayHeaders({ organizationId }),
+      data: {
+        collectedAmount: input.collectedAmount,
+        note: input.note?.trim() || undefined,
+      },
+    });
+  },
+
+  async recordCodDeliveryFailedReturn(
+    organizationId: string,
+    orderId: string,
+    input: { condition: "RESELLABLE" | "DAMAGED"; reason: string }
+  ): Promise<OrgOrderItem> {
+    return requestGateway<OrgOrderItem>({
+      url: `/orders/${encodeURIComponent(orderId)}/delivery-failed-return`,
+      method: "POST",
+      headers: gatewayHeaders({ organizationId }),
+      data: {
+        condition: input.condition,
+        reason: input.reason.trim(),
+      },
+    });
+  },
+
   async fulfillOrderLine(
     organizationId: string,
     orderId: string,
@@ -619,19 +662,79 @@ export const orgOpsHttpApi = {
     });
   },
 
+  async receiveOrderReturn(
+    organizationId: string,
+    orderId: string,
+    returnId: string,
+    input: { condition: "RESELLABLE" | "DAMAGED"; inspectionNote?: string },
+    version?: number
+  ): Promise<OrgReturnItem> {
+    return requestGateway<OrgReturnItem>({
+      url: `/orders/${encodeURIComponent(orderId)}/returns/${encodeURIComponent(returnId)}/receive`,
+      method: "POST",
+      headers: gatewayHeaders({ organizationId, version }),
+      data: {
+        condition: input.condition,
+        inspectionNote: input.inspectionNote?.trim() || undefined,
+      },
+    });
+  },
+
+  async claimManualRefund(
+    organizationId: string,
+    orderId: string,
+    returnId: string,
+    version?: number
+  ): Promise<OrgReturnItem> {
+    return requestGateway<OrgReturnItem>({
+      url: `/orders/${encodeURIComponent(orderId)}/returns/${encodeURIComponent(returnId)}/claim-manual-refund`,
+      method: "POST",
+      headers: gatewayHeaders({ organizationId, version }),
+    });
+  },
+
+  async takeoverManualRefund(
+    organizationId: string,
+    orderId: string,
+    returnId: string,
+    input: { statementChecked: boolean; note: string },
+    version?: number
+  ): Promise<OrgReturnItem> {
+    return requestGateway<OrgReturnItem>({
+      url: `/orders/${encodeURIComponent(orderId)}/returns/${encodeURIComponent(returnId)}/takeover-manual-refund`,
+      method: "POST",
+      headers: gatewayHeaders({ organizationId, version }),
+      data: {
+        statementChecked: input.statementChecked,
+        note: input.note.trim(),
+      },
+    });
+  },
+
   async confirmManualRefund(
     organizationId: string,
     orderId: string,
     returnId: string,
-    input: string | { reference: string; note?: string },
+    input:
+      | string
+      | {
+          reference?: string;
+          note?: string;
+          refundMethod?: "BANK_TRANSFER" | "CASH";
+          proofMediaId?: string;
+          claimVersion?: number;
+        },
     version?: number
   ): Promise<OrgReturnItem> {
     const payload =
       typeof input === "string"
         ? { reference: input.trim() }
         : {
-            reference: input.reference.trim(),
+            reference: input.reference?.trim() || undefined,
             note: input.note?.trim() || undefined,
+            refundMethod: input.refundMethod,
+            proofMediaId: input.proofMediaId,
+            claimVersion: input.claimVersion,
           };
     return requestGateway<OrgReturnItem>({
       url: `/orders/${encodeURIComponent(orderId)}/returns/${encodeURIComponent(returnId)}/confirm-manual-refund`,
