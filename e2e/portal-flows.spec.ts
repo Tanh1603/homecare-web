@@ -19,8 +19,13 @@ test.describe("HomeCare Web Portal Live E2E Flows", () => {
     await expect(page).toHaveURL(/\/admin\/users$/);
     await expect(page.locator("main")).toBeVisible();
 
+    // Legacy /admin/technicians redirects to /admin/organizations (technicians are org-scoped)
     await page.goto("/admin/technicians");
-    await expect(page).toHaveURL(/\/admin\/technicians$/);
+    await expect(page).toHaveURL(/\/admin\/organizations$/);
+    await expect(page.locator("main")).toBeVisible();
+
+    await page.goto("/admin/disputes");
+    await expect(page).toHaveURL(/\/admin\/disputes$/);
     await expect(page.locator("main")).toBeVisible();
 
     await page.goto("/admin/catalog");
