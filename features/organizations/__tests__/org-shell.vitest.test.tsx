@@ -86,6 +86,7 @@ describe("OrgShell domain-grouped navigation", () => {
       "/org/workforce",
       "/org/services",
       "/org/warranties",
+      "/org/reviews",
       "/org/settings",
     ]);
     expect(hrefs).not.toContain("/org/commerce");
