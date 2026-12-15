@@ -148,10 +148,24 @@ export function AdminReviewsPanel({
   const resyncMutation = useMutation({
     mutationFn: (providerId?: string) => reviewsHttpApi.adminResyncRating(providerId),
     onSuccess: (result) => {
-      toast.success(`Đã phát tín hiệu đồng bộ cho ${result.resyncedProviders} đối tác.`);
+      toast.success(
+        `Đã đưa vào hàng đợi đồng bộ cho ${result.resyncedProviders} đối tác (${result.deliveryStatus ?? "ENQUEUED"}).`
+      );
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Đồng bộ điểm thất bại.");
+    },
+  });
+
+  const resyncProductMutation = useMutation({
+    mutationFn: (productId?: string) => reviewsHttpApi.adminResyncProductRating(productId),
+    onSuccess: (result) => {
+      toast.success(
+        `Đã đưa vào hàng đợi đồng bộ cho ${result.resyncedProducts} sản phẩm (${result.deliveryStatus ?? "ENQUEUED"}).`
+      );
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Đồng bộ điểm sản phẩm thất bại.");
     },
   });
 
@@ -393,6 +407,19 @@ export function AdminReviewsPanel({
             >
               <RefreshCw className={`h-3.5 w-3.5 ${resyncing ? "animate-spin" : ""}`} />
               Resync Rating
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={resyncProductMutation.isPending}
+              onClick={() => resyncProductMutation.mutate(undefined)}
+              className="flex-1 min-w-fit"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${resyncProductMutation.isPending ? "animate-spin" : ""}`}
+              />
+              Resync Product
             </Button>
           </div>
           <Input
