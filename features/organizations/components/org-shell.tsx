@@ -9,6 +9,7 @@ import {
   Settings,
   ShieldCheck,
   ShoppingBag,
+  Star,
   Users,
   Wrench,
 } from "lucide-react";
@@ -106,6 +107,11 @@ export function buildOrgNavGroups(orgType?: string | null): NavGroup[] {
           href: "/org/warranties",
           label: "Bảo hành điện tử",
           icon: ShieldCheck,
+        },
+        {
+          href: "/org/reviews",
+          label: "Đánh giá khách hàng",
+          icon: Star,
         },
       ],
     },
