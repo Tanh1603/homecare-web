@@ -19,7 +19,16 @@ test.describe("Deep Web Portal E2E Flows (Live Backend + Supabase)", () => {
     await page.goto("/org/services");
     await page.getByRole("button", { name: "Thêm dịch vụ" }).click();
     await page.locator("#svc-name").fill(serviceName);
-    await page.locator("#svc-cat").fill("AC");
+    await expect(page.locator("#svc-cat option")).not.toHaveCount(0, { timeout: 10_000 });
+    const svcCatSelect = page.locator("#svc-cat");
+    const firstNonEmpty = await svcCatSelect.evaluate((el) => {
+      const sel = el as HTMLSelectElement;
+      const opt = Array.from(sel.options).find((o) => o.value && !o.disabled);
+      return opt ? opt.value : "";
+    });
+    if (firstNonEmpty) {
+      await svcCatSelect.selectOption(firstNonEmpty);
+    }
     await page.locator("#svc-price").fill("320000");
     await page.locator("#svc-dur").fill("60");
     await page.getByRole("button", { name: "Tạo dịch vụ" }).click();
