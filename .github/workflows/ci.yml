@@ -56,7 +56,7 @@ jobs:
           cp -R .next/static .next/standalone/.next/static
           cp -R public .next/standalone/public
           tar -czf homecare-web-standalone.tar.gz -C .next/standalone .
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: web-standalone-ci-${{ github.sha }}
           path: homecare-web-standalone.tar.gz
