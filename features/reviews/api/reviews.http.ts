@@ -233,8 +233,8 @@ export const reviewsHttpApi = {
     const data = await requestGateway<PageResponse<OrgProductOption> | OrgProductOption[]>({
       method: "GET",
       url: "/products",
-      params: { includeInactive: "true", page: "1", size: "100" },
-      headers: gatewayHeaders({ organizationId }),
+      params: { merchantId: organizationId, includeInactive: "true", page: "1", size: "100" },
+      headers: gatewayHeaders({ scope: "organization", organizationId }),
     });
     return extractPageItems(data);
   },
