@@ -97,7 +97,7 @@ function createServiceFormSchema(
   return z
     .object({
       name: z.string().trim().min(1, "Vui lòng nhập tên dịch vụ"),
-      category: z.string().trim().min(1, "Vui lòng nhập danh mục"),
+      category: z.string().trim().min(1, "Vui lòng chọn danh mục"),
       basePrice: z.string(),
       priceType: z.enum(["FIXED", "QUOTE_REQUIRED"]),
       inspectionFee: z.string(),
@@ -213,7 +213,7 @@ const locationHeaders = gatewayHeaders({ personal: true });
 
 const DEFAULT_SERVICE_FORM: ServiceFormValues = {
   name: "",
-  category: "AC_CLEANING_MAINTENANCE",
+  category: "",
   basePrice: "",
   priceType: "FIXED",
   inspectionFee: "",
@@ -1083,6 +1083,11 @@ export function OrgServicesPanel({
                 onChange={(e) => handleCategoryChange(e.target.value)}
                 required
               >
+                {!currentCategory ? (
+                  <NativeSelectOption value="" disabled>
+                    -- Chọn danh mục --
+                  </NativeSelectOption>
+                ) : null}
                 {editTarget &&
                 !categoriesQuery.isPending &&
                 activeCategories.length > 0 &&
