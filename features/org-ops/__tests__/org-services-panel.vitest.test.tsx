@@ -266,6 +266,9 @@ describe("OrgServicesPanel", () => {
     renderWithQuery(<OrgServicesPanel organizationId="org-1" initialServices={[]} />);
     fireEvent.click(screen.getByRole("button", { name: /Thêm dịch vụ/i }));
     await screen.findByRole("option", { name: /Vệ sinh & Bảo dưỡng máy lạnh/i });
+    fireEvent.change(screen.getByLabelText(/Danh mục/i), {
+      target: { value: "AC_CLEANING_MAINTENANCE" },
+    });
 
     fireEvent.change(screen.getByLabelText(/Tên dịch vụ/i), {
       target: { value: "Sửa ống nước gia đình" },
@@ -374,6 +377,9 @@ describe("OrgServicesPanel", () => {
     renderWithQuery(<OrgServicesPanel organizationId="org-1" initialServices={[]} />);
     fireEvent.click(screen.getByRole("button", { name: "Thêm dịch vụ" }));
     await screen.findByRole("option", { name: /Vệ sinh & Bảo dưỡng máy lạnh/i });
+    fireEvent.change(screen.getByLabelText(/Danh mục/i), {
+      target: { value: "AC_CLEANING_MAINTENANCE" },
+    });
     fireEvent.change(screen.getByLabelText(/Tên dịch vụ/i), {
       target: { value: sampleService.name },
     });
@@ -425,5 +431,26 @@ describe("OrgServicesPanel", () => {
     await waitFor(() => expect(replaceCovMock).toHaveBeenCalledWith("org-1", "svc-1", []));
     expect(updateMock).toHaveBeenCalledWith("org-1", "svc-1", expect.objectContaining({ active: false }));
     expect(updateMock).toHaveBeenCalledBefore(replaceCovMock);
+  });
+
+  it("defaults category to empty string when no active categories exist instead of hardcoding", async () => {
+    vi.mocked(orgOpsHttpApi.listCurrentEligibility).mockResolvedValue([]);
+    const reqMock = vi.mocked(requestGateway);
+    const origImpl = reqMock.getMockImplementation();
+    reqMock.mockImplementation(async (cfg: { url?: string }) => {
+      if (cfg.url === "/service-categories") return [];
+      return origImpl ? origImpl(cfg as never) : [];
+    });
+
+    try {
+      renderWithQuery(<OrgServicesPanel organizationId="org-1" initialServices={[]} />);
+      fireEvent.click(screen.getByRole("button", { name: /Thêm dịch vụ/i }));
+
+      const catSelect = screen.getByLabelText(/Danh mục/i) as HTMLSelectElement;
+      expect(catSelect.value).toBe("");
+      expect(screen.getByRole("option", { name: /Chọn danh mục/i })).toBeDisabled();
+    } finally {
+      if (origImpl) reqMock.mockImplementation(origImpl);
+    }
   });
 });
