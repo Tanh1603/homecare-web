@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
 import { extractRolesFromJwt } from "../shared/auth/roles";
@@ -8,7 +8,7 @@ test.skip(process.env.HOMECARE_E2E_LIVE !== "true", "Requires approved Supabase 
 
 async function login(page: Page, portal: "org" | "admin") {
   const read = (file: string) => readFileSync(file, "utf8");
-  const web = parseEnv(read(".env.local"));
+  const web = parseEnv(read(existsSync(".env.local") ? ".env.local" : ".env"));
   const dev = parseEnv(read("../homecare-api/seed/.env.dev"));
   const seed = JSON.parse(read("../homecare-api/seed/reports/resolved-dev-seed.json"));
   const binding = seed.targetBinding;
