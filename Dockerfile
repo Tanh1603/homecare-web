@@ -25,7 +25,8 @@ WORKDIR /app
 
 COPY . .
 
-ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    NEXT_BUILD_STANDALONE=true
 
 RUN --mount=type=secret,id=next_env,target=/app/.env.production.local,required=true \
     pnpm build
