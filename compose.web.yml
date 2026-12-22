@@ -1,0 +1,37 @@
+# Add with: docker compose -f compose.app.yml -f compose.ai.yml -f compose.web.yml config
+# Requires ../homecare-web/.env.production.local (passed as BuildKit secret next_env)
+name: homecare-web
+services:
+  web:
+    container_name: homecare-web
+    build:
+      context: ../homecare-web
+      dockerfile: Dockerfile
+      secrets:
+        - next_env
+    image: homecare/web:dev
+    env_file:
+      - path: .env
+        required: true
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+      INTERNAL_API_BASE_URL: http://gateway:8080/api/v1
+    ports:
+      - "3000:3000"
+    depends_on:
+      gateway:
+        condition: service_started
+    restart: unless-stopped
+    networks:
+      - shared
+
+secrets:
+  next_env:
+    file: ../homecare-web/.env.production.local
+
+networks:
+  shared:
+    external: true
+    name: homecare-shared
