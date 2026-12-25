@@ -16,6 +16,20 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+## Local Docker Compose
+
+Ensure the shared external Docker network exists before starting `compose.web.yml`:
+
+```powershell
+docker network inspect homecare-shared 2>$null
+if ($LASTEXITCODE -ne 0) {
+    docker network create homecare-shared
+}
+docker compose -f compose.web.yml up -d --build
+```
+
+For live Playwright E2E tests (`HOMECARE_E2E_LIVE=true`), set `E2E_ADMIN_EMAIL`, `E2E_ORG_EMAIL`, and `E2E_DEMO_PASSWORD` in your environment.
+
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.

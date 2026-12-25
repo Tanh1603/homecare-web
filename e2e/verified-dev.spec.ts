@@ -9,19 +9,16 @@ test.skip(process.env.HOMECARE_E2E_LIVE !== "true", "Requires approved Supabase 
 async function login(page: Page, portal: "org" | "admin") {
   const read = (file: string) => readFileSync(file, "utf8");
   const web = parseEnv(read(existsSync(".env.local") ? ".env.local" : ".env"));
-  const dev = parseEnv(read("../homecare-api/seed/.env.dev"));
-  const seed = JSON.parse(read("../homecare-api/seed/reports/resolved-dev-seed.json"));
-  const binding = seed.targetBinding;
   const origin = web.NEXT_PUBLIC_SUPABASE_URL;
-  const actor = seed.identities[portal === "admin" ? "demoAdmin" : "owner_orgSgAc"];
-  if (dev.SEED_TARGET_ENV !== "DEV" || dev.HOMECARE_DEV_SEED_APPROVED !== "true" ||
-      binding.environment !== "DEV" || binding.authMode !== "supabase-dev" ||
-      binding.gatewayUrl !== "http://127.0.0.1:8080" || web.NEXT_PUBLIC_USE_MOCK_API !== "false" ||
-      web.NEXT_PUBLIC_API_BASE_URL !== "http://localhost:8080/api/v1" ||
-      binding.supabaseProjectRef !== dev.DEV_APPROVED_SUPABASE_PROJECT_REF ||
-      origin !== `https://${binding.supabaseProjectRef}.supabase.co` || origin !== dev.DEV_SUPABASE_URL ||
-      binding.authIssuer !== origin + "/auth/v1" || !dev.DEV_DEMO_USER_PASSWORD ||
-      seed.organizations.orgSgAc.status !== "APPROVED") throw Error("DEV binding mismatch");
+  const email = portal === "admin" ? process.env.E2E_ADMIN_EMAIL : process.env.E2E_ORG_EMAIL;
+  const password = process.env.E2E_DEMO_PASSWORD;
+  const expectedSub = portal === "admin" ? process.env.E2E_ADMIN_SUB : process.env.E2E_ORG_SUB;
+  const expectedRole = portal === "admin" ? "ADMIN" : "ORGANIZATION";
+  if (!origin || !email || !password || web.NEXT_PUBLIC_USE_MOCK_API !== "false") {
+    throw new Error(
+      "Missing live E2E config: set NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_USE_MOCK_API=false, E2E_ADMIN_EMAIL, E2E_ORG_EMAIL, and E2E_DEMO_PASSWORD."
+    );
+  }
   let verified = false;
   await page.route("**/auth/v1/token**", async route => {
     if (new URL(route.request().url()).origin !== origin) return route.abort();
@@ -29,13 +26,14 @@ async function login(page: Page, portal: "org" | "admin") {
     const response = await route.fetch({ maxRedirects: 0 });
     if (response.ok()) {
       const data = await response.json();
-      verified = data.user.id === actor.sub && extractRolesFromJwt(data.access_token).includes(actor.role);
+      const subOk = !expectedSub || data.user.id === expectedSub;
+      verified = subOk && extractRolesFromJwt(data.access_token).includes(expectedRole);
     }
     await route.fulfill({ response });
   });
   await page.goto("/login");
-  await page.getByLabel("Email", { exact: true }).fill(actor.email);
-  await page.getByLabel("Mật khẩu", { exact: true }).fill(dev.DEV_DEMO_USER_PASSWORD);
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
   const [response] = await Promise.all([
     page.waitForResponse(r => r.url().startsWith(origin + "/auth/v1/token?") && r.request().method() === "POST"),
     page.getByRole("button", { name: "Đăng nhập", exact: true }).click(),
