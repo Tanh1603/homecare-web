@@ -8,11 +8,15 @@ test.skip(process.env.HOMECARE_E2E_LIVE !== "true", "Requires approved Supabase 
 
 async function login(page: Page, portal: "org" | "admin") {
   const read = (file: string) => readFileSync(file, "utf8");
-  const web = parseEnv(read(existsSync(".env.local") ? ".env.local" : ".env"));
+  const web: Record<string, string | undefined> = {
+    ...(existsSync(".env") ? parseEnv(read(".env")) : {}),
+    ...(existsSync(".env.local") ? parseEnv(read(".env.local")) : {}),
+    ...process.env,
+  };
   const origin = web.NEXT_PUBLIC_SUPABASE_URL;
-  const email = portal === "admin" ? process.env.E2E_ADMIN_EMAIL : process.env.E2E_ORG_EMAIL;
-  const password = process.env.E2E_DEMO_PASSWORD;
-  const expectedSub = portal === "admin" ? process.env.E2E_ADMIN_SUB : process.env.E2E_ORG_SUB;
+  const email = portal === "admin" ? web.E2E_ADMIN_EMAIL : web.E2E_ORG_EMAIL;
+  const password = web.E2E_DEMO_PASSWORD;
+  const expectedSub = portal === "admin" ? web.E2E_ADMIN_SUB : web.E2E_ORG_SUB;
   const expectedRole = portal === "admin" ? "ADMIN" : "ORGANIZATION";
   if (!origin || !email || !password || web.NEXT_PUBLIC_USE_MOCK_API !== "false") {
     throw new Error(
