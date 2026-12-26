@@ -1,9 +1,20 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { extractRolesFromJwt, isAdminRole } from "@/shared/auth/roles";
+import { extractRolesFromJwt, isAdminRole, isTechnicianRole } from "@/shared/auth/roles";
 import { resolveAuthRedirect } from "@/shared/auth/redirect";
 
-const PROTECTED_PREFIXES = ["/admin", "/org"];
+const PROTECTED_PREFIXES = [
+  "/admin",
+  "/org",
+  "/technician",
+  "/cart",
+  "/checkout",
+  "/bookings",
+  "/orders",
+  "/appliances",
+  "/ai",
+  "/account",
+];
 
 function isProtectedPath(pathname: string): boolean {
   return PROTECTED_PREFIXES.some(
@@ -21,7 +32,7 @@ export async function updateSession(request: NextRequest) {
     if (isProtectedPath(request.nextUrl.pathname)) {
       const loginUrl = request.nextUrl.clone();
       loginUrl.pathname = "/login";
-      loginUrl.searchParams.set("next", request.nextUrl.pathname);
+      loginUrl.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search);
       return NextResponse.redirect(loginUrl);
     }
     return response;
@@ -53,7 +64,7 @@ export async function updateSession(request: NextRequest) {
   if (!user && isProtectedPath(pathname)) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
-    loginUrl.searchParams.set("next", pathname);
+    loginUrl.searchParams.set("next", pathname + request.nextUrl.search);
     return NextResponse.redirect(loginUrl);
   }
 
@@ -62,7 +73,9 @@ export async function updateSession(request: NextRequest) {
     (pathname === "/login" ||
       pathname === "/register/org" ||
       pathname === "/admin" ||
-      pathname.startsWith("/admin/"))
+      pathname.startsWith("/admin/") ||
+      pathname === "/technician" ||
+      pathname.startsWith("/technician/"))
   ) {
     const {
       data: { session },
@@ -73,9 +86,14 @@ export async function updateSession(request: NextRequest) {
       : [];
     const roles = Array.from(new Set([...jwtRoles, ...appRoles]));
     const admin = isAdminRole(roles);
+    const tech = isTechnicianRole(roles);
 
     if ((pathname === "/admin" || pathname.startsWith("/admin/")) && !admin) {
       return NextResponse.redirect(new URL("/unauthorized", request.url));
+    }
+
+    if ((pathname === "/technician" || pathname.startsWith("/technician/")) && !tech) {
+      return NextResponse.redirect(new URL("/unauthorized?reason=technician_required", request.url));
     }
 
     if (pathname === "/login") {
