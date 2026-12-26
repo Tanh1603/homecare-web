@@ -1,9 +1,11 @@
 "use client";
 
-import * as React from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Cpu, Plus, RefreshCw } from "lucide-react";
+import { useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { z } from "zod";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
 import { Button } from "@/shared/ui/button";
 import {
@@ -21,6 +23,22 @@ import { Label } from "@/shared/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
 import { Skeleton } from "@/shared/ui/skeleton";
 
+const createApplianceSchema = z.object({
+  name: z.string().trim().min(1, "Vui lòng nhập tên thiết bị").max(120, "Tên thiết bị tối đa 120 ký tự"),
+  deviceType: z.enum([
+    "AIR_CONDITIONER",
+    "WASHING_MACHINE",
+    "REFRIGERATOR",
+    "WATER_HEATER",
+    "WATER_FILTER",
+    "OTHER",
+  ]),
+  brand: z.string().trim().max(80, "Tên hãng tối đa 80 ký tự").optional(),
+  model: z.string().trim().max(80, "Model tối đa 80 ký tự").optional(),
+});
+
+type CreateApplianceFormValues = z.infer<typeof createApplianceSchema>;
+
 export function CustomerAppliancesView() {
   const queryClient = useQueryClient();
   const { data: devices = [], isLoading, isError, refetch, isFetching } = useQuery({
@@ -29,96 +47,109 @@ export function CustomerAppliancesView() {
     refetchOnWindowFocus: true,
   });
 
-  const [name, setName] = React.useState("");
-  const [deviceType, setDeviceType] = React.useState("AIR_CONDITIONER");
-  const [brand, setBrand] = React.useState("");
-  const [model, setModel] = React.useState("");
+  const form = useForm<CreateApplianceFormValues>({
+    resolver: zodResolver(createApplianceSchema),
+    defaultValues: {
+      name: "",
+      deviceType: "AIR_CONDITIONER",
+      brand: "",
+      model: "",
+    },
+  });
 
   const createMut = useMutation({
-    mutationFn: () => {
-      if (!name.trim()) {
-        throw new Error("Vui lòng nhập tên thiết bị");
-      }
-      return customerClientApi.createDevice({
-        name: name.trim(),
-        deviceType: deviceType.trim() || "OTHER",
-        brand: brand.trim() || undefined,
-        model: model.trim() || undefined,
-      });
-    },
+    mutationFn: (values: CreateApplianceFormValues) =>
+      customerClientApi.createDevice({
+        name: values.name,
+        deviceType: values.deviceType,
+        brand: values.brand || undefined,
+        model: values.model || undefined,
+      }),
     onSuccess: () => {
       toast.success("Đã thêm thiết bị gia đình");
-      setName("");
-      setBrand("");
-      setModel("");
+      form.reset({
+        name: "",
+        deviceType: "AIR_CONDITIONER",
+        brand: "",
+        model: "",
+      });
       void queryClient.invalidateQueries({ queryKey: ["customer-devices"] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Không thể thêm thiết bị"),
   });
 
+  const { errors } = form.formState;
+
   return (
     <div className="flex flex-col gap-6">
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Plus className="size-4 text-primary" aria-hidden="true" />
-            Thêm thiết bị (không bắt buộc)
-          </CardTitle>
-          <CardDescription>
-            Bạn vẫn có thể đặt dịch vụ hoặc mua sản phẩm mà không cần khai báo thiết bị.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="dev-name">Tên thiết bị</Label>
-              <Input
-                id="dev-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="VD: Máy lạnh phòng khách"
-              />
+        <form onSubmit={form.handleSubmit((values) => createMut.mutate(values))} noValidate>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Plus className="size-4 text-primary" aria-hidden="true" />
+              Thêm thiết bị (không bắt buộc)
+            </CardTitle>
+            <CardDescription>
+              Bạn vẫn có thể đặt dịch vụ hoặc mua sản phẩm mà không cần khai báo thiết bị.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="dev-name">Tên thiết bị</Label>
+                <Input
+                  id="dev-name"
+                  placeholder="VD: Máy lạnh phòng khách"
+                  aria-invalid={Boolean(errors.name)}
+                  {...form.register("name")}
+                />
+                {errors.name ? (
+                  <p className="text-xs text-destructive">{errors.name.message}</p>
+                ) : null}
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="dev-type">Loại thiết bị</Label>
+                <NativeSelect id="dev-type" {...form.register("deviceType")}>
+                  <NativeSelectOption value="AIR_CONDITIONER">Điều hòa / Máy lạnh</NativeSelectOption>
+                  <NativeSelectOption value="WASHING_MACHINE">Máy giặt</NativeSelectOption>
+                  <NativeSelectOption value="REFRIGERATOR">Tủ lạnh</NativeSelectOption>
+                  <NativeSelectOption value="WATER_HEATER">Bình nóng lạnh</NativeSelectOption>
+                  <NativeSelectOption value="WATER_FILTER">Máy lọc nước</NativeSelectOption>
+                  <NativeSelectOption value="OTHER">Khác</NativeSelectOption>
+                </NativeSelect>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="dev-brand">Hãng sản xuất</Label>
+                <Input
+                  id="dev-brand"
+                  placeholder="VD: Daikin"
+                  aria-invalid={Boolean(errors.brand)}
+                  {...form.register("brand")}
+                />
+                {errors.brand ? (
+                  <p className="text-xs text-destructive">{errors.brand.message}</p>
+                ) : null}
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="dev-model">Model</Label>
+                <Input
+                  id="dev-model"
+                  placeholder="Tùy chọn"
+                  aria-invalid={Boolean(errors.model)}
+                  {...form.register("model")}
+                />
+                {errors.model ? (
+                  <p className="text-xs text-destructive">{errors.model.message}</p>
+                ) : null}
+              </div>
             </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="dev-type">Loại thiết bị</Label>
-              <NativeSelect
-                id="dev-type"
-                value={deviceType}
-                onChange={(e) => setDeviceType(e.target.value)}
-              >
-                <NativeSelectOption value="AIR_CONDITIONER">Điều hòa / Máy lạnh</NativeSelectOption>
-                <NativeSelectOption value="WASHING_MACHINE">Máy giặt</NativeSelectOption>
-                <NativeSelectOption value="REFRIGERATOR">Tủ lạnh</NativeSelectOption>
-                <NativeSelectOption value="WATER_HEATER">Bình nóng lạnh</NativeSelectOption>
-                <NativeSelectOption value="WATER_FILTER">Máy lọc nước</NativeSelectOption>
-                <NativeSelectOption value="OTHER">Khác</NativeSelectOption>
-              </NativeSelect>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="dev-brand">Hãng sản xuất</Label>
-              <Input
-                id="dev-brand"
-                value={brand}
-                onChange={(e) => setBrand(e.target.value)}
-                placeholder="VD: Daikin"
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="dev-model">Model</Label>
-              <Input
-                id="dev-model"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                placeholder="Tùy chọn"
-              />
-            </div>
-          </div>
-        </CardContent>
-        <CardFooter>
-          <Button size="sm" onClick={() => createMut.mutate()} disabled={createMut.isPending}>
-            {createMut.isPending ? "Đang lưu..." : "Lưu thiết bị"}
-          </Button>
-        </CardFooter>
+          </CardContent>
+          <CardFooter>
+            <Button type="submit" size="sm" loading={createMut.isPending}>
+              {createMut.isPending ? "Đang lưu..." : "Lưu thiết bị"}
+            </Button>
+          </CardFooter>
+        </form>
       </Card>
 
       <div className="flex justify-end">

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Award, User } from "lucide-react";
 import { technicianClientApi } from "@/features/storefront/api/storefront.client";
 import { Badge } from "@/shared/ui/badge";
+import { StatusBadge } from "@/shared/ui/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { Skeleton } from "@/shared/ui/skeleton";
@@ -36,7 +37,7 @@ export function TechnicianProfileView({ email }: { email: string }) {
             <Skeleton className="h-6 w-48" />
           ) : profile ? (
             <div className="flex flex-wrap gap-2 text-xs">
-              {profile.status ? <Badge variant="secondary">{profile.status}</Badge> : null}
+              {profile.status ? <StatusBadge status={profile.status} /> : null}
               <Badge variant="outline">
                 {profile.isOnline ? "Đang trực tuyến" : "Ngoại tuyến"}
               </Badge>
@@ -69,7 +70,7 @@ export function TechnicianProfileView({ email }: { email: string }) {
               {credentials.map((c) => (
                 <li key={c.id} className="flex items-center justify-between gap-4 py-3 text-sm">
                   <span>{c.typeName || `Chứng chỉ #${c.id.slice(0, 8)}`}</span>
-                  <Badge variant="secondary">{c.status}</Badge>
+                  <StatusBadge status={c.status} />
                 </li>
               ))}
             </ul>

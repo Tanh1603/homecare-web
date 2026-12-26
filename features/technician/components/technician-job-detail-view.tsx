@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ImagePlus, PauseCircle, Play, RefreshCw, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { technicianClientApi } from "@/features/storefront/api/storefront.client";
-import { Badge } from "@/shared/ui/badge";
+import { StatusBadge } from "@/shared/ui/status-badge";
 import { Button } from "@/shared/ui/button";
 import {
   Card,
@@ -182,9 +182,9 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
         <CardContent className="flex flex-wrap items-center justify-between gap-3 py-5">
           <div className="flex flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="secondary">{job.status}</Badge>
+              <StatusBadge status={job.status} domain="booking" />
               {job.assignmentStatus ? (
-                <Badge variant="outline">{job.assignmentStatus}</Badge>
+                <StatusBadge status={job.assignmentStatus} />
               ) : null}
               <span className="font-mono text-xs text-muted-foreground">
                 {job.bookingCode || job.id}

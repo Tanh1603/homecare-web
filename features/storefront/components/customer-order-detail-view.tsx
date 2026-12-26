@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
 import { formatVnd } from "@/features/storefront/lib/format";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
-import { Badge } from "@/shared/ui/badge";
+import { StatusBadge } from "@/shared/ui/status-badge";
 import { Button } from "@/shared/ui/button";
 import {
   Card,
@@ -96,8 +96,8 @@ export function CustomerOrderDetailView({
         <CardContent className="flex flex-wrap items-center justify-between gap-3 py-5">
           <div className="flex flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="secondary">{order.status}</Badge>
-              {order.paymentStatus ? <Badge variant="outline">{order.paymentStatus}</Badge> : null}
+              <StatusBadge status={order.status} />
+              {order.paymentStatus ? <StatusBadge status={order.paymentStatus} /> : null}
             </div>
             <p className="text-sm text-muted-foreground">
               Mã đơn: <span className="font-mono text-foreground">{order.orderCode || order.id}</span>

@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Package, RefreshCw } from "lucide-react";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
 import { formatVnd } from "@/features/storefront/lib/format";
-import { Badge } from "@/shared/ui/badge";
+import { StatusBadge } from "@/shared/ui/status-badge";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent } from "@/shared/ui/card";
 import { EmptyState } from "@/shared/ui/empty-state";
@@ -66,9 +66,9 @@ export function CustomerOrdersView() {
                 <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex flex-col gap-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant="secondary">{order.status}</Badge>
+                      <StatusBadge status={order.status} />
                       {order.paymentStatus ? (
-                        <Badge variant="outline">{order.paymentStatus}</Badge>
+                        <StatusBadge status={order.paymentStatus} />
                       ) : null}
                       <span className="font-mono text-xs text-muted-foreground">
                         {order.orderCode || order.id.slice(0, 8)}
