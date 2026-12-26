@@ -52,14 +52,17 @@ export function CheckoutClientView() {
     [affiliatedServices, cart?.installationOfferingId]
   );
 
-  // Authoritative resolution: explicit 0 VND from backend is valid; missing offering or null price is unresolved.
+  // Authoritative resolution: explicit 0 VND from backend is valid; missing offering,
+  // QUOTE_REQUIRED, or null/negative basePrice is unresolved.
   const installPricingResolved =
     !hasInstallation ||
     (!installLoading &&
       !installError &&
       selectedInstallService !== null &&
+      selectedInstallService.pricingMode !== "QUOTE_REQUIRED" &&
       typeof selectedInstallService.basePrice === "number" &&
-      Number.isFinite(selectedInstallService.basePrice));
+      Number.isFinite(selectedInstallService.basePrice) &&
+      selectedInstallService.basePrice >= 0);
 
   const offeringConsentKey = selectedInstallService
     ? `${selectedInstallService.id}:${selectedInstallService.providerId}:${selectedInstallService.basePrice}`
@@ -87,9 +90,10 @@ export function CheckoutClientView() {
   const effectivePaymentMethod: "COD" | "VNPAY" = hasInstallation ? "VNPAY" : paymentMethod;
   const effectiveAddressId =
     selectedAddressId || (addresses.find((a) => a.isDefault) ?? addresses[0])?.id || "";
-  const resolvedInstallFee =
-    hasInstallation && installPricingResolved && selectedInstallService?.basePrice != null
-      ? selectedInstallService.basePrice
+  const resolvedInstallFee = !hasInstallation
+    ? 0
+    : installPricingResolved
+      ? (selectedInstallService?.basePrice ?? null)
       : null;
   const grandTotal =
     resolvedInstallFee !== null ? (cart?.subtotal ?? 0) + resolvedInstallFee : null;
