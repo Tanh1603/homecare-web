@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/shared/lib/supabase/server";
 import {
+  canAccessCustomerPortal,
   extractRolesFromJwt,
   hasOrgPortalRole,
   isAdminRole,
@@ -81,6 +82,7 @@ export async function requireAdmin(): Promise<AuthContext> {
 export async function requireCustomer(nextPath = "/cart"): Promise<AuthContext> {
   const ctx = await getServerAuthContext();
   if (!ctx) redirect(`/login?next=${encodeURIComponent(nextPath)}`);
+  if (!canAccessCustomerPortal(ctx.roles)) redirect("/unauthorized?reason=customer_required");
   return ctx;
 }
 

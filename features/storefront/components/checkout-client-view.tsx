@@ -7,8 +7,17 @@ import { LoaderCircle, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
 import { formatVnd } from "@/features/storefront/lib/format";
-import { Button } from "@/shared/ui/button";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
+import { Button } from "@/shared/ui/button";
+import {
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/shared/ui/card";
+import { Separator } from "@/shared/ui/separator";
+import { Skeleton } from "@/shared/ui/skeleton";
 
 export function CheckoutClientView() {
   const router = useRouter();
@@ -26,6 +35,8 @@ export function CheckoutClientView() {
   const [paymentMethod, setPaymentMethod] = React.useState<"COD" | "VNPAY">("COD");
   const [submitting, setSubmitting] = React.useState(false);
 
+  const hasInstallation = Boolean(cart?.installationOfferingId);
+  const effectivePaymentMethod: "COD" | "VNPAY" = hasInstallation ? "VNPAY" : paymentMethod;
   const effectiveAddressId =
     selectedAddressId || (addresses.find((a) => a.isDefault) ?? addresses[0])?.id || "";
 
@@ -48,15 +59,22 @@ export function CheckoutClientView() {
           targetDeviceId: i.targetDeviceId ?? null,
         })),
         shippingAddressId: effectiveAddressId,
-        paymentMethod,
+        paymentMethod: effectivePaymentMethod,
         installOfferingId: cart.installationOfferingId,
+        serviceAddressId: hasInstallation ? effectiveAddressId : null,
+        installConsentAccepted: hasInstallation ? true : undefined,
         idempotencyKey,
       });
       await queryClient.invalidateQueries({ queryKey: ["customer-cart"] });
       await queryClient.invalidateQueries({ queryKey: ["customer-orders"] });
 
-      if (paymentMethod === "VNPAY") {
-        const attempt = await customerClientApi.createPaymentAttempt(order.id, `web-pay-${crypto.randomUUID()}`);
+      if (effectivePaymentMethod === "VNPAY") {
+        const returnUrl = `${window.location.origin}/orders/${encodeURIComponent(order.id)}?paymentReturn=1`;
+        const attempt = await customerClientApi.createPaymentAttempt(
+          order.id,
+          `web-pay-${crypto.randomUUID()}`,
+          returnUrl
+        );
         if (attempt.paymentUrl) {
           window.location.assign(attempt.paymentUrl);
           return;
@@ -72,93 +90,156 @@ export function CheckoutClientView() {
   }
 
   if (cartLoading || addrLoading) {
-    return <p className="text-sm text-muted-foreground">Đang tải thông tin thanh toán…</p>;
+    return (
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-32 w-full rounded-xl" />
+        <Skeleton className="h-32 w-full rounded-xl" />
+      </div>
+    );
   }
 
   if (!cart || cart.items.length === 0) {
     return (
       <Alert>
         <AlertCircle />
-        <AlertDescription>Giỏ hàng của bạn đang trống. Vui lòng thêm sản phẩm trước khi thanh toán.</AlertDescription>
+        <AlertDescription>
+          Giỏ hàng của bạn đang trống. Vui lòng thêm sản phẩm trước khi thanh toán.
+        </AlertDescription>
       </Alert>
     );
   }
 
   return (
     <div className="grid gap-6 lg:grid-cols-3">
-      <div className="space-y-6 lg:col-span-2">
-        <section className="rounded-xl border border-border bg-surface p-5">
-          <h2 className="text-base font-semibold">Địa chỉ giao hàng</h2>
-          {addresses.length === 0 ? (
-            <p className="mt-2 text-sm text-muted-foreground">Chưa có địa chỉ nào. Vui lòng thêm địa chỉ trong trang Tài khoản.</p>
-          ) : (
-            <div className="mt-3 space-y-2">
-              {addresses.map((addr) => (
-                <label
-                  key={addr.id}
-                  className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm ${
-                    effectiveAddressId === addr.id ? "border-primary bg-accent/40" : "border-border"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="address"
-                    checked={effectiveAddressId === addr.id}
-                    onChange={() => setSelectedAddressId(addr.id)}
-                    className="mt-1"
-                  />
-                  <div>
-                    <p className="font-medium">{addr.recipientName || addr.label || "Địa chỉ nhận hàng"}</p>
-                    <p className="text-xs text-muted-foreground">{addr.formattedAddress}</p>
-                  </div>
-                </label>
-              ))}
-            </div>
-          )}
-        </section>
+      <div className="flex flex-col gap-6 lg:col-span-2">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">
+              {hasInstallation ? "Địa chỉ giao hàng & lắp đặt" : "Địa chỉ giao hàng"}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            {addresses.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Chưa có địa chỉ nào. Vui lòng thêm địa chỉ trong trang Tài khoản.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {addresses.map((addr) => (
+                  <label
+                    key={addr.id}
+                    className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm ${
+                      effectiveAddressId === addr.id ? "border-primary bg-accent/40" : "border-border"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="address"
+                      checked={effectiveAddressId === addr.id}
+                      onChange={() => setSelectedAddressId(addr.id)}
+                      className="mt-1"
+                    />
+                    <div>
+                      <p className="font-medium">
+                        {addr.recipientName || addr.label || "Địa chỉ nhận hàng"}
+                      </p>
+                      <p className="text-xs text-muted-foreground">{addr.formattedAddress}</p>
+                    </div>
+                  </label>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
-        <section className="rounded-xl border border-border bg-surface p-5">
-          <h2 className="text-base font-semibold">Phương thức thanh toán</h2>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            {(["COD", "VNPAY"] as const).map((m) => (
-              <label
-                key={m}
-                className={`flex cursor-pointer items-center gap-2 rounded-lg border p-3 text-sm font-medium ${
-                  paymentMethod === m ? "border-primary bg-accent/40" : "border-border"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="paymentMethod"
-                  checked={paymentMethod === m}
-                  onChange={() => setPaymentMethod(m)}
-                />
-                <span>{m === "COD" ? "Thanh toán khi nhận hàng (COD)" : "Thanh toán trực tuyến VNPay"}</span>
-              </label>
-            ))}
-          </div>
-        </section>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Phương thức thanh toán</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            {hasInstallation ? (
+              <Alert>
+                <AlertCircle />
+                <AlertDescription>
+                  Đơn hàng có dịch vụ lắp đặt bắt buộc thanh toán trực tuyến qua VNPay.
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            <div className="grid gap-2 sm:grid-cols-2">
+              {(["COD", "VNPAY"] as const).map((m) => {
+                const disabled = hasInstallation && m === "COD";
+                return (
+                  <label
+                    key={m}
+                    className={`flex items-center gap-2 rounded-lg border p-3 text-sm font-medium ${
+                      disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"
+                    } ${
+                      effectivePaymentMethod === m ? "border-primary bg-accent/40" : "border-border"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      disabled={disabled}
+                      checked={effectivePaymentMethod === m}
+                      onChange={() => setPaymentMethod(m)}
+                    />
+                    <span>
+                      {m === "COD"
+                        ? "Thanh toán khi nhận hàng (COD)"
+                        : "Thanh toán trực tuyến VNPay"}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
-      <aside className="h-fit rounded-xl border border-border bg-surface p-6">
-        <h2 className="text-base font-semibold">Xác nhận đơn hàng</h2>
-        <ul className="mt-3 space-y-2 text-xs text-muted-foreground">
-          {cart.items.map((item) => (
-            <li key={item.id} className="flex justify-between gap-2">
-              <span className="truncate">{item.name} × {item.quantity}</span>
-              <span className="shrink-0 font-medium text-foreground">{formatVnd(item.lineSubtotal)}</span>
-            </li>
-          ))}
-        </ul>
-        <div className="mt-4 flex justify-between border-t border-border-subtle pt-3 text-base font-bold">
-          <span>Tổng cộng</span>
-          <span className="text-primary">{formatVnd(cart.subtotal)}</span>
-        </div>
-        <Button className="mt-5 w-full gap-2" onClick={handleSubmit} disabled={submitting || !effectiveAddressId}>
-          {submitting ? <LoaderCircle className="size-4 animate-spin" /> : null}
-          <span>{paymentMethod === "COD" ? "Đặt hàng (COD)" : "Thanh toán qua VNPay"}</span>
-        </Button>
-      </aside>
+      <Card className="h-fit">
+        <CardHeader>
+          <CardTitle className="text-base">Xác nhận đơn hàng</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          <ul className="flex flex-col gap-2 text-xs text-muted-foreground">
+            {cart.items.map((item) => (
+              <li key={item.id} className="flex justify-between gap-2">
+                <span className="truncate">
+                  {item.name} × {item.quantity}
+                </span>
+                <span className="shrink-0 font-medium text-foreground">
+                  {formatVnd(item.lineSubtotal)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {hasInstallation ? (
+            <p className="text-xs text-muted-foreground">
+              Đã kèm dịch vụ lắp đặt (đồng ý điều khoản lắp đặt khi đặt hàng).
+            </p>
+          ) : null}
+          <Separator />
+          <div className="flex justify-between text-base font-bold">
+            <span>Tổng tạm tính</span>
+            <span className="text-primary">{formatVnd(cart.subtotal)}</span>
+          </div>
+        </CardContent>
+        <CardFooter>
+          <Button
+            className="w-full"
+            onClick={handleSubmit}
+            disabled={submitting || !effectiveAddressId}
+          >
+            {submitting ? (
+              <LoaderCircle className="animate-spin" data-icon="inline-start" aria-hidden="true" />
+            ) : null}
+            <span>
+              {effectivePaymentMethod === "COD" ? "Đặt hàng (COD)" : "Thanh toán qua VNPay"}
+            </span>
+          </Button>
+        </CardFooter>
+      </Card>
     </div>
   );
 }

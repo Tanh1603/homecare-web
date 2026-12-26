@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, PauseCircle, Play, RefreshCw, XCircle } from "lucide-react";
+import { CheckCircle2, ImagePlus, PauseCircle, Play, RefreshCw, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { technicianClientApi } from "@/features/storefront/api/storefront.client";
 import { Badge } from "@/shared/ui/badge";
@@ -20,10 +20,17 @@ import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { Skeleton } from "@/shared/ui/skeleton";
 
+interface UploadedEvidence {
+  id: string;
+  name: string;
+  previewUrl: string;
+}
+
 export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
   const queryClient = useQueryClient();
   const [reasonNote, setReasonNote] = React.useState("");
   const [workSummary, setWorkSummary] = React.useState("");
+  const [uploadedEvidence, setUploadedEvidence] = React.useState<UploadedEvidence[]>([]);
 
   const { data: job, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ["technician-job", jobId],
@@ -42,6 +49,23 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
   function onTransitionError(err: unknown) {
     toast.error(err instanceof Error ? err.message : "Không thể cập nhật trạng thái công việc");
   }
+
+  const uploadMut = useMutation({
+    mutationFn: async (file: File) => {
+      const res = await technicianClientApi.uploadWorkEvidence(jobId, file);
+      return {
+        id: res.id,
+        name: file.name,
+        previewUrl: res.readUrl || res.url || URL.createObjectURL(file),
+      };
+    },
+    onSuccess: (item) => {
+      setUploadedEvidence((prev) => [...prev, item]);
+      toast.success("Đã tải lên ảnh bằng chứng công việc");
+    },
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : "Không thể tải lên ảnh bằng chứng"),
+  });
 
   const acceptOfferMut = useMutation({
     mutationFn: () => technicianClientApi.acceptOffer(jobId, job?.version),
@@ -94,13 +118,25 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
       if (!workSummary.trim()) {
         throw new Error("Vui lòng nhập tóm tắt công việc đã hoàn thành");
       }
-      return technicianClientApi.submitCompletion(jobId, workSummary.trim(), job?.version);
+      if (uploadedEvidence.length === 0) {
+        throw new Error("Vui lòng tải lên ít nhất 1 ảnh nghiệm thu trước khi gửi hoàn tất");
+      }
+      return technicianClientApi.submitCompletion(
+        jobId,
+        workSummary.trim(),
+        uploadedEvidence.map((e) => e.id),
+        job?.version
+      );
     },
-    onSuccess: () => onTransitionSuccess("Đã gửi hoàn tất để khách hàng nghiệm thu"),
+    onSuccess: () => {
+      setUploadedEvidence([]);
+      onTransitionSuccess("Đã gửi hoàn tất để khách hàng nghiệm thu");
+    },
     onError: onTransitionError,
   });
 
   const isBusy =
+    uploadMut.isPending ||
     acceptOfferMut.isPending ||
     declineOfferMut.isPending ||
     startWorkMut.isPending ||
@@ -127,8 +163,16 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
     );
   }
 
-  const canAcceptOrDecline = ["OFFERED", "ASSIGNED", "PENDING"].includes(job.status);
-  const canStartWork = job.status === "ACCEPTED";
+  // Matches BookingLifecycleService.java state machine:
+  // ASSIGNED + non-COMMITTED assignment -> accept/decline offer
+  // ASSIGNED + COMMITTED -> start work (work-updates kind=STARTED)
+  // IN_PROGRESS -> upload work-evidence + complete OR waiting-for-parts
+  // WAITING_FOR_PARTS -> resume-from-parts
+  const isCommitted = job.assignmentStatus === "COMMITTED";
+  const canAcceptOrDecline =
+    (job.status === "ASSIGNED" && !isCommitted) ||
+    ["OFFERED", "PENDING"].includes(job.assignmentStatus ?? "");
+  const canStartWork = job.status === "ASSIGNED" && isCommitted;
   const canWaitOrComplete = job.status === "IN_PROGRESS";
   const canResumeParts = job.status === "WAITING_FOR_PARTS";
 
@@ -137,8 +181,11 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
       <Card>
         <CardContent className="flex flex-wrap items-center justify-between gap-3 py-5">
           <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Badge variant="secondary">{job.status}</Badge>
+              {job.assignmentStatus ? (
+                <Badge variant="outline">{job.assignmentStatus}</Badge>
+              ) : null}
               <span className="font-mono text-xs text-muted-foreground">
                 {job.bookingCode || job.id}
               </span>
@@ -174,7 +221,7 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
           <CardHeader>
             <CardTitle className="text-base">Cập nhật trạng thái</CardTitle>
             <CardDescription>
-              Chỉ hiển thị các thao tác hợp lệ theo trạng thái hiện tại của công việc.
+              Chỉ hiển thị các thao tác hợp lệ theo trạng thái công việc và phân công hiện tại.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
@@ -189,15 +236,62 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
             </div>
 
             {canWaitOrComplete ? (
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="tech-summary">Tóm tắt hoàn thành (bắt buộc khi gửi nghiệm thu)</Label>
-                <Input
-                  id="tech-summary"
-                  value={workSummary}
-                  onChange={(e) => setWorkSummary(e.target.value)}
-                  placeholder="VD: Đã vệ sinh và thay tụ điều hòa, chạy kiểm tra ổn định..."
-                />
-              </div>
+              <>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="tech-evidence">Ảnh bằng chứng nghiệm thu (bắt buộc ≥ 1 ảnh)</Label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      id="tech-evidence"
+                      type="file"
+                      accept="image/*"
+                      disabled={isBusy}
+                      className="max-w-xs"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          uploadMut.mutate(file);
+                          e.target.value = "";
+                        }
+                      }}
+                    />
+                    {uploadMut.isPending ? (
+                      <span className="text-xs text-muted-foreground">Đang tải ảnh lên...</span>
+                    ) : null}
+                  </div>
+                  {uploadedEvidence.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {uploadedEvidence.map((ev) => (
+                        <div
+                          key={ev.id}
+                          className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-xs"
+                        >
+                          <ImagePlus className="size-3.5 text-primary" aria-hidden="true" />
+                          <span className="max-w-36 truncate">{ev.name}</span>
+                          <button
+                            type="button"
+                            className="text-destructive hover:underline"
+                            onClick={() =>
+                              setUploadedEvidence((prev) => prev.filter((item) => item.id !== ev.id))
+                            }
+                          >
+                            Xóa
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="tech-summary">Tóm tắt hoàn thành (bắt buộc khi gửi nghiệm thu)</Label>
+                  <Input
+                    id="tech-summary"
+                    value={workSummary}
+                    onChange={(e) => setWorkSummary(e.target.value)}
+                    placeholder="VD: Đã vệ sinh và thay tụ điều hòa, chạy kiểm tra ổn định..."
+                  />
+                </div>
+              </>
             ) : null}
 
             <div className="flex flex-wrap gap-2.5">
@@ -227,7 +321,10 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
 
               {canWaitOrComplete ? (
                 <>
-                  <Button onClick={() => completeMut.mutate()} disabled={isBusy}>
+                  <Button
+                    onClick={() => completeMut.mutate()}
+                    disabled={isBusy || uploadedEvidence.length === 0 || !workSummary.trim()}
+                  >
                     <CheckCircle2 data-icon="inline-start" />
                     Gửi hoàn tất nghiệm thu
                   </Button>
@@ -253,7 +350,8 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
         </Card>
       ) : (
         <p className="text-xs text-muted-foreground">
-          Không có thao tác chuyển trạng thái nào khả dụng ở trạng thái hiện tại ({job.status}).
+          Không có thao tác chuyển trạng thái nào khả dụng ở trạng thái hiện tại ({job.status}
+          {job.assignmentStatus ? ` / ${job.assignmentStatus}` : ""}).
         </p>
       )}
 

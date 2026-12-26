@@ -218,7 +218,7 @@ export function CustomerBookingsView({ initialServiceId }: { initialServiceId?: 
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {bk.status === "COMPLETION_SUBMITTED" ? (
+                  {bk.status === "COMPLETED_PENDING_ACCEPTANCE" ? (
                     <Button
                       size="sm"
                       onClick={() => acceptMut.mutate({ id: bk.id, version: bk.version })}

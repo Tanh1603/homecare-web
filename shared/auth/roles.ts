@@ -80,6 +80,15 @@ export function isCustomerRole(roles: string[]): boolean {
   return roles.includes(CUSTOMER_ROLE);
 }
 
+/**
+ * Matches backend Cart/Customer RBAC: allows explicit CUSTOMER (including multi-role)
+ * and fresh default signups with no roles assigned yet; rejects Technician-only,
+ * Admin-only, and Organization-only accounts.
+ */
+export function canAccessCustomerPortal(roles: string[]): boolean {
+  return roles.length === 0 || isCustomerRole(roles);
+}
+
 export function isTechnicianRole(roles: string[]): boolean {
   return roles.includes(TECHNICIAN_ROLE);
 }
