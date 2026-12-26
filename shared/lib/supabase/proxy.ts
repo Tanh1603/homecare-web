@@ -1,12 +1,14 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { extractRolesFromJwt, isAdminRole, isTechnicianRole } from "@/shared/auth/roles";
+import {
+  canAccessCustomerPortal,
+  extractRolesFromJwt,
+  isAdminRole,
+  isTechnicianRole,
+} from "@/shared/auth/roles";
 import { resolveAuthRedirect } from "@/shared/auth/redirect";
 
-const PROTECTED_PREFIXES = [
-  "/admin",
-  "/org",
-  "/technician",
+const CUSTOMER_ONLY_PREFIXES = [
   "/cart",
   "/checkout",
   "/bookings",
@@ -15,6 +17,19 @@ const PROTECTED_PREFIXES = [
   "/ai",
   "/account",
 ];
+
+const PROTECTED_PREFIXES = [
+  "/admin",
+  "/org",
+  "/technician",
+  ...CUSTOMER_ONLY_PREFIXES,
+];
+
+function isCustomerOnlyPath(pathname: string): boolean {
+  return CUSTOMER_ONLY_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
 
 function isProtectedPath(pathname: string): boolean {
   return PROTECTED_PREFIXES.some(
@@ -75,7 +90,8 @@ export async function updateSession(request: NextRequest) {
       pathname === "/admin" ||
       pathname.startsWith("/admin/") ||
       pathname === "/technician" ||
-      pathname.startsWith("/technician/"))
+      pathname.startsWith("/technician/") ||
+      isCustomerOnlyPath(pathname))
   ) {
     const {
       data: { session },
@@ -94,6 +110,10 @@ export async function updateSession(request: NextRequest) {
 
     if ((pathname === "/technician" || pathname.startsWith("/technician/")) && !tech) {
       return NextResponse.redirect(new URL("/unauthorized?reason=technician_required", request.url));
+    }
+
+    if (isCustomerOnlyPath(pathname) && !canAccessCustomerPortal(roles)) {
+      return NextResponse.redirect(new URL("/unauthorized?reason=customer_required", request.url));
     }
 
     if (pathname === "/login") {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  canAccessCustomerPortal,
   getAvailablePortals,
   hasOrgPortalRole,
   isAdminRole,
@@ -8,7 +9,7 @@ import {
   isTechnicianRole,
 } from "@/shared/auth/roles";
 import { resolveAuthRedirect } from "@/shared/auth/redirect";
-import { requireOrgContext, requireTechnician } from "@/shared/auth/guards";
+import { requireCustomer, requireOrgContext, requireTechnician } from "@/shared/auth/guards";
 
 const mocks = vi.hoisted(() => ({
   createSupabaseServerClient: vi.fn(),
@@ -77,6 +78,33 @@ describe("Web role routing & guards (Customer & Technician portals)", () => {
     mockAuthenticatedUser(["TECHNICIAN"]);
     const ctx = await requireTechnician("/technician");
     expect(ctx.roles).toContain("TECHNICIAN");
+  });
+
+  it("enforces Customer portal RBAC (allows CUSTOMER, empty roles, multi-role; rejects tech/admin/org-only)", async () => {
+    expect(canAccessCustomerPortal(["CUSTOMER"])).toBe(true);
+    expect(canAccessCustomerPortal([])).toBe(true);
+    expect(canAccessCustomerPortal(["CUSTOMER", "ORGANIZATION"])).toBe(true);
+    expect(canAccessCustomerPortal(["TECHNICIAN"])).toBe(false);
+    expect(canAccessCustomerPortal(["ADMIN"])).toBe(false);
+    expect(canAccessCustomerPortal(["ORGANIZATION"])).toBe(false);
+
+    mockAuthenticatedUser(["TECHNICIAN"]);
+    await expect(requireCustomer("/cart")).rejects.toThrow(
+      "NEXT_REDIRECT:/unauthorized?reason=customer_required"
+    );
+
+    mockAuthenticatedUser(["ADMIN"]);
+    await expect(requireCustomer("/cart")).rejects.toThrow(
+      "NEXT_REDIRECT:/unauthorized?reason=customer_required"
+    );
+
+    mockAuthenticatedUser(["CUSTOMER", "ORGANIZATION"]);
+    const multi = await requireCustomer("/cart");
+    expect(multi.roles).toContain("CUSTOMER");
+
+    mockAuthenticatedUser([]);
+    const fresh = await requireCustomer("/cart");
+    expect(fresh.roles).toEqual([]);
   });
 
   it("redirects global ADMIN with 0 org memberships to /admin", async () => {

@@ -9,6 +9,8 @@ export interface BookingSummary {
   providerId?: string | null;
   providerName?: string | null;
   status: string;
+  assignmentStatus?: string | null;
+  assignmentGeneration?: number | null;
   preferredStart?: string | null;
   preferredEnd?: string | null;
   quotedAmount?: number | null;
@@ -115,12 +117,33 @@ export const customerClientApi = {
       headers: gatewayHeaders({ personal: true }),
     }),
 
-  clearCart: () =>
+  clearCart: (expectedVersion?: number) =>
     requestGateway<CartDto>({
-      url: "/cart",
+      url: `/cart${expectedVersion !== undefined ? `?expectedVersion=${expectedVersion}` : ""}`,
       method: "DELETE",
       headers: gatewayHeaders({ personal: true }),
     }),
+
+  setCartInstallation: (body: {
+    offeringId: string;
+    productId: string;
+    expectedVersion?: number;
+  }) =>
+    requestGateway<CartDto>({
+      url: "/cart/installation",
+      method: "PUT",
+      data: body,
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  listAffiliatedServices: async (merchantOrgId: string) =>
+    itemsOf(
+      await requestGateway<ServiceItem[] | PageEnvelope<ServiceItem>>({
+        url: `/services/affiliated?merchantOrgId=${encodeURIComponent(merchantOrgId)}`,
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
 
   clearCartInstallation: (expectedVersion?: number) =>
     requestGateway<CartDto>({
@@ -244,6 +267,8 @@ export const customerClientApi = {
     shippingAddressId: string;
     paymentMethod: "COD" | "VNPAY";
     installOfferingId?: string | null;
+    serviceAddressId?: string | null;
+    installConsentAccepted?: boolean;
     idempotencyKey: string;
   }) =>
     requestGateway<OrderSummary>({
@@ -254,6 +279,8 @@ export const customerClientApi = {
         shippingAddressId: body.shippingAddressId,
         paymentMethod: body.paymentMethod,
         installOfferingId: body.installOfferingId ?? undefined,
+        serviceAddressId: body.serviceAddressId ?? undefined,
+        installConsentAccepted: body.installConsentAccepted ?? undefined,
       },
       headers: {
         ...gatewayHeaders({ personal: true }),
@@ -307,6 +334,46 @@ export const customerClientApi = {
     requestGateway<{ id: string; title?: string | null }>({
       url: "/ai/conversations",
       method: "POST",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  listAiMessages: async (conversationId: string) =>
+    itemsOf(
+      await requestGateway<
+        Array<{ id: string; role: string; content?: string | null; text?: string | null; createdAt?: string | null }> |
+        PageEnvelope<{ id: string; role: string; content?: string | null; text?: string | null; createdAt?: string | null }>
+      >({
+        url: `/ai/conversations/${encodeURIComponent(conversationId)}/messages?limit=50`,
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
+
+  createAiRun: (conversationId: string, message: string) =>
+    requestGateway<{
+      run_id?: string;
+      runId?: string;
+      id?: string;
+      status?: string;
+      assistant_message?: string | null;
+      message?: string | null;
+    }>({
+      url: `/ai/conversations/${encodeURIComponent(conversationId)}/runs`,
+      method: "POST",
+      data: { message, content: message },
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  getAiRun: (conversationId: string, runId: string) =>
+    requestGateway<{
+      run_id?: string;
+      runId?: string;
+      status?: string;
+      assistant_message?: string | null;
+      message?: string | null;
+    }>({
+      url: `/ai/conversations/${encodeURIComponent(conversationId)}/runs/${encodeURIComponent(runId)}`,
+      method: "GET",
       headers: gatewayHeaders({ personal: true }),
     }),
 };
@@ -401,11 +468,22 @@ export const technicianClientApi = {
       headers: gatewayHeaders({ personal: true, version }),
     }),
 
-  submitCompletion: (id: string, workSummary: string, version?: number) =>
+  uploadWorkEvidence: (bookingId: string, file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return requestGateway<{ id: string; url?: string | null; readUrl?: string | null }>({
+      url: `/bookings/${encodeURIComponent(bookingId)}/work-evidence`,
+      method: "POST",
+      data: formData,
+      headers: gatewayHeaders({ personal: true }),
+    });
+  },
+
+  submitCompletion: (id: string, workSummary: string, evidenceIds: string[], version?: number) =>
     requestGateway<BookingSummary>({
       url: `/bookings/${encodeURIComponent(id)}/complete`,
       method: "POST",
-      data: { workSummary, evidenceIds: [] },
+      data: { workSummary, evidenceIds },
       headers: gatewayHeaders({ personal: true, version }),
     }),
 
