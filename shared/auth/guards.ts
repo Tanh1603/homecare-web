@@ -5,7 +5,7 @@ import {
   extractRolesFromJwt,
   hasOrgPortalRole,
   isAdminRole,
-  isMobileOnlyRole,
+  isTechnicianRole,
 } from "@/shared/auth/roles";
 import {
   type OrganizationMembership,
@@ -78,6 +78,19 @@ export async function requireAdmin(): Promise<AuthContext> {
   return ctx;
 }
 
+export async function requireCustomer(nextPath = "/cart"): Promise<AuthContext> {
+  const ctx = await getServerAuthContext();
+  if (!ctx) redirect(`/login?next=${encodeURIComponent(nextPath)}`);
+  return ctx;
+}
+
+export async function requireTechnician(nextPath = "/technician"): Promise<AuthContext> {
+  const ctx = await getServerAuthContext();
+  if (!ctx) redirect(`/login?next=${encodeURIComponent(nextPath)}`);
+  if (!isTechnicianRole(ctx.roles)) redirect("/unauthorized?reason=technician_required");
+  return ctx;
+}
+
 export async function getUserMemberships(): Promise<OrganizationMembership[]> {
   return organizationsServerApi.listMyMemberships();
 }
@@ -90,9 +103,6 @@ export async function requireOrgContext(): Promise<OrgContext> {
   if (memberships.length === 0) {
     if (isAdminRole(ctx.roles)) {
       redirect("/admin");
-    }
-    if (isMobileOnlyRole(ctx.roles)) {
-      redirect("/unauthorized?reason=mobile_only");
     }
     if (!hasOrgPortalRole(ctx.roles)) {
       redirect("/register/org");

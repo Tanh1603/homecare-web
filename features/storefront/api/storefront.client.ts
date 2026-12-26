@@ -1,0 +1,365 @@
+import { gatewayHeaders, requestGateway } from "@/shared/api/http-client";
+import type { CartDto, ProductItem, ServiceItem } from "./storefront.server";
+
+export interface BookingSummary {
+  id: string;
+  bookingCode?: string | null;
+  serviceId?: string | null;
+  serviceName?: string | null;
+  providerId?: string | null;
+  providerName?: string | null;
+  status: string;
+  preferredStart?: string | null;
+  preferredEnd?: string | null;
+  quotedAmount?: number | null;
+  totalAmount?: number | null;
+  notes?: string | null;
+  createdAt?: string | null;
+  version?: number;
+}
+
+export interface OrderSummary {
+  id: string;
+  orderCode?: string | null;
+  merchantId?: string | null;
+  merchantName?: string | null;
+  status: string;
+  paymentStatus?: string | null;
+  paymentMethod?: string | null;
+  totalAmount: number;
+  createdAt?: string | null;
+  version?: number;
+  lines?: Array<{
+    id: string;
+    productId: string;
+    productName?: string | null;
+    quantity: number;
+    unitPrice: number;
+  }>;
+}
+
+export interface AddressSummary {
+  id: string;
+  label?: string | null;
+  recipientName?: string | null;
+  phoneNumber?: string | null;
+  formattedAddress?: string | null;
+  provinceName?: string | null;
+  wardName?: string | null;
+  isDefault?: boolean;
+}
+
+export interface DeviceSummary {
+  id: string;
+  name?: string | null;
+  deviceType?: string | null;
+  brand?: string | null;
+  model?: string | null;
+  serialNumber?: string | null;
+}
+
+export interface NotificationItem {
+  id: string;
+  title?: string | null;
+  message?: string | null;
+  type?: string | null;
+  read?: boolean;
+  createdAt?: string | null;
+}
+
+interface PageEnvelope<T> {
+  items?: T[];
+  content?: T[];
+}
+
+function itemsOf<T>(raw: T[] | PageEnvelope<T> | null | undefined): T[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  return raw.items ?? raw.content ?? [];
+}
+
+export const customerClientApi = {
+  getCart: () =>
+    requestGateway<CartDto>({
+      url: "/cart",
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  addCartItem: (body: {
+    productId: string;
+    quantity: number;
+    targetDeviceId?: string | null;
+    expectedVersion?: number;
+    replaceMerchant?: boolean;
+  }) =>
+    requestGateway<CartDto>({
+      url: "/cart/items",
+      method: "POST",
+      data: body,
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  updateCartItem: (itemId: string, body: { quantity: number; expectedVersion?: number }) =>
+    requestGateway<CartDto>({
+      url: `/cart/items/${encodeURIComponent(itemId)}`,
+      method: "PATCH",
+      data: body,
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  removeCartItem: (itemId: string, expectedVersion?: number) =>
+    requestGateway<CartDto>({
+      url: `/cart/items/${encodeURIComponent(itemId)}${expectedVersion !== undefined ? `?expectedVersion=${expectedVersion}` : ""}`,
+      method: "DELETE",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  clearCart: () =>
+    requestGateway<CartDto>({
+      url: "/cart",
+      method: "DELETE",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  clearCartInstallation: (expectedVersion?: number) =>
+    requestGateway<CartDto>({
+      url: `/cart/installation${expectedVersion !== undefined ? `?expectedVersion=${expectedVersion}` : ""}`,
+      method: "DELETE",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  listServices: async (q?: string) =>
+    itemsOf(
+      await requestGateway<ServiceItem[] | PageEnvelope<ServiceItem>>({
+        url: `/services?size=24${q ? `&q=${encodeURIComponent(q)}` : ""}`,
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
+
+  listProducts: async (q?: string) =>
+    itemsOf(
+      await requestGateway<ProductItem[] | PageEnvelope<ProductItem>>({
+        url: `/products?size=24${q ? `&q=${encodeURIComponent(q)}` : ""}`,
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
+
+  listAddresses: async () =>
+    itemsOf(
+      await requestGateway<AddressSummary[] | PageEnvelope<AddressSummary>>({
+        url: "/addresses?size=20",
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
+
+  listDevices: async () =>
+    itemsOf(
+      await requestGateway<DeviceSummary[] | PageEnvelope<DeviceSummary>>({
+        url: "/devices?size=50",
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
+
+  createDevice: (body: { name: string; deviceType: string; brand?: string; model?: string }) =>
+    requestGateway<DeviceSummary>({
+      url: "/devices",
+      method: "POST",
+      data: body,
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  listBookings: async () =>
+    itemsOf(
+      await requestGateway<BookingSummary[] | PageEnvelope<BookingSummary>>({
+        url: "/bookings?size=30",
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
+
+  getBooking: (id: string) =>
+    requestGateway<BookingSummary>({
+      url: `/bookings/${encodeURIComponent(id)}`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  createBooking: (body: {
+    serviceId: string;
+    serviceAddressId: string;
+    preferredStart: string;
+    preferredEnd: string;
+    deviceId?: string | null;
+    notes?: string;
+    clientRequestId: string;
+  }) =>
+    requestGateway<BookingSummary>({
+      url: "/bookings",
+      method: "POST",
+      data: body,
+      headers: {
+        ...gatewayHeaders({ personal: true }),
+        "Idempotency-Key": body.clientRequestId,
+      },
+    }),
+
+  cancelBooking: (id: string, reason: string, version?: number) =>
+    requestGateway<BookingSummary>({
+      url: `/bookings/${encodeURIComponent(id)}/cancel`,
+      method: "POST",
+      data: { reason },
+      headers: gatewayHeaders({ personal: true, version }),
+    }),
+
+  acceptCompletion: (id: string, version?: number) =>
+    requestGateway<BookingSummary>({
+      url: `/bookings/${encodeURIComponent(id)}/accept-completion`,
+      method: "POST",
+      headers: gatewayHeaders({ personal: true, version }),
+    }),
+
+  listOrders: async () =>
+    itemsOf(
+      await requestGateway<OrderSummary[] | PageEnvelope<OrderSummary>>({
+        url: "/orders?size=30",
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
+
+  getOrder: (id: string) =>
+    requestGateway<OrderSummary>({
+      url: `/orders/${encodeURIComponent(id)}`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  createOrder: (body: {
+    items: Array<{ productId: string; quantity: number; targetDeviceId?: string | null }>;
+    shippingAddressId: string;
+    paymentMethod: "COD" | "VNPAY";
+    installOfferingId?: string | null;
+    idempotencyKey: string;
+  }) =>
+    requestGateway<OrderSummary>({
+      url: "/orders",
+      method: "POST",
+      data: {
+        items: body.items,
+        shippingAddressId: body.shippingAddressId,
+        paymentMethod: body.paymentMethod,
+        installOfferingId: body.installOfferingId ?? undefined,
+      },
+      headers: {
+        ...gatewayHeaders({ personal: true }),
+        "Idempotency-Key": body.idempotencyKey,
+      },
+    }),
+
+  createPaymentAttempt: (orderId: string, idempotencyKey: string) =>
+    requestGateway<{ paymentUrl?: string | null; attemptId?: string | null }>({
+      url: `/orders/${encodeURIComponent(orderId)}/payment-attempts`,
+      method: "POST",
+      data: { provider: "VNPAY" },
+      headers: {
+        ...gatewayHeaders({ personal: true }),
+        "Idempotency-Key": idempotencyKey,
+      },
+    }),
+
+  listNotifications: async () =>
+    itemsOf(
+      await requestGateway<NotificationItem[] | PageEnvelope<NotificationItem>>({
+        url: "/notifications?size=30",
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
+
+  markNotificationRead: (id: string) =>
+    requestGateway<void>({
+      url: `/notifications/${encodeURIComponent(id)}/read`,
+      method: "PATCH",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  listAiConversations: async () =>
+    itemsOf(
+      await requestGateway<Array<{ id: string; title?: string | null; createdAt?: string | null }> | PageEnvelope<{ id: string; title?: string | null; createdAt?: string | null }>>({
+        url: "/ai/conversations",
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
+
+  createAiConversation: () =>
+    requestGateway<{ id: string; title?: string | null }>({
+      url: "/ai/conversations",
+      method: "POST",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+};
+
+export const technicianClientApi = {
+  getProfile: () =>
+    requestGateway<{
+      id: string;
+      fullName?: string | null;
+      status?: string | null;
+      isOnline?: boolean;
+      ratingAvg?: number | null;
+      specialties?: string[];
+      experienceYears?: number;
+    }>({
+      url: "/technicians/me",
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  listJobs: async () =>
+    itemsOf(
+      await requestGateway<BookingSummary[] | PageEnvelope<BookingSummary>>({
+        url: "/bookings?size=30",
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
+
+  getJob: (id: string) =>
+    requestGateway<BookingSummary>({
+      url: `/bookings/${encodeURIComponent(id)}`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  transitionJob: (id: string, action: "accept" | "decline" | "start-work" | "complete", body?: Record<string, unknown>, version?: number) =>
+    requestGateway<BookingSummary>({
+      url: `/bookings/${encodeURIComponent(id)}/${action}`,
+      method: "POST",
+      data: body ?? {},
+      headers: gatewayHeaders({ personal: true, version }),
+    }),
+
+  listScheduleRequests: async () =>
+    itemsOf(
+      await requestGateway<Array<{ id: string; status: string; reason?: string | null; createdAt?: string | null }> | PageEnvelope<{ id: string; status: string; reason?: string | null; createdAt?: string | null }>>({
+        url: "/technicians/me/schedule-requests",
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
+
+  listCredentials: async () =>
+    itemsOf(
+      await requestGateway<Array<{ id: string; status: string; typeName?: string | null; createdAt?: string | null }> | PageEnvelope<{ id: string; status: string; typeName?: string | null; createdAt?: string | null }>>({
+        url: "/technicians/me/credentials",
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
+};
