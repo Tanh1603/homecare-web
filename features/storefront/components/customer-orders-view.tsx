@@ -7,6 +7,10 @@ import { customerClientApi } from "@/features/storefront/api/storefront.client";
 import { formatVnd } from "@/features/storefront/lib/format";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
+import { Card, CardContent } from "@/shared/ui/card";
+import { EmptyState } from "@/shared/ui/empty-state";
+import { ErrorState } from "@/shared/ui/error-state";
+import { Skeleton } from "@/shared/ui/skeleton";
 
 export function CustomerOrdersView() {
   const { data: orders = [], isLoading, isError, refetch, isFetching } = useQuery({
@@ -16,71 +20,78 @@ export function CustomerOrdersView() {
   });
 
   if (isLoading) {
-    return <p className="text-sm text-muted-foreground">Đang tải danh sách đơn hàng…</p>;
-  }
-
-  if (isError) {
     return (
-      <div className="rounded-xl border border-destructive/40 bg-surface p-6 text-center space-y-3">
-        <p className="text-sm text-destructive">Không thể tải đơn hàng. Vui lòng thử lại.</p>
-        <Button size="sm" variant="outline" onClick={() => refetch()}>
-          Thử lại
-        </Button>
+      <div className="flex flex-col gap-3">
+        <Skeleton className="h-24 w-full rounded-xl" />
+        <Skeleton className="h-24 w-full rounded-xl" />
       </div>
     );
   }
 
+  if (isError) {
+    return (
+      <ErrorState
+        title="Không thể tải đơn hàng"
+        message="Vui lòng kiểm tra kết nối và thử lại."
+        onRetry={() => refetch()}
+      />
+    );
+  }
+
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <div className="flex justify-end">
         <Button size="sm" variant="outline" onClick={() => refetch()} disabled={isFetching}>
-          <RefreshCw className={`size-3.5 ${isFetching ? "animate-spin" : ""}`} />
+          <RefreshCw data-icon="inline-start" className={isFetching ? "animate-spin" : undefined} />
           Làm mới
         </Button>
       </div>
 
       {orders.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-surface p-10 text-center space-y-3">
-          <Package className="mx-auto size-8 text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">Bạn chưa có đơn hàng nào.</p>
-          <Button asChild size="sm">
-            <Link href="/products">Khám phá sản phẩm</Link>
-          </Button>
-        </div>
+        <EmptyState
+          icon={Package}
+          title="Chưa có đơn hàng nào"
+          description="Khám phá linh kiện và thiết bị gia đình chính hãng trên HomeCare."
+          action={
+            <Button asChild size="sm">
+              <Link href="/products">Khám phá sản phẩm</Link>
+            </Button>
+          }
+        />
       ) : (
-        <div className="space-y-3">
+        <div className="flex flex-col gap-3">
           {orders.map((order) => (
-            <Link
-              key={order.id}
-              href={`/orders/${order.id}`}
-              className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 transition-colors hover:border-primary/50 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="secondary">{order.status}</Badge>
-                  {order.paymentStatus ? (
-                    <Badge variant="outline">{order.paymentStatus}</Badge>
-                  ) : null}
-                  <span className="text-xs text-muted-foreground">
-                    {order.orderCode || order.id.slice(0, 8)}
-                  </span>
-                </div>
-                <p className="mt-2 font-semibold">
-                  {order.merchantName || "Cửa hàng HomeCare"}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {order.createdAt
-                    ? new Date(order.createdAt).toLocaleString("vi-VN")
-                    : "Vừa tạo"}
-                  {order.paymentMethod ? ` · ${order.paymentMethod}` : ""}
-                </p>
-              </div>
-              <div className="text-right">
-                <p className="text-base font-bold text-primary">
-                  {formatVnd(order.totalAmount)}
-                </p>
-                <p className="text-xs text-muted-foreground">Xem chi tiết →</p>
-              </div>
+            <Link key={order.id} href={`/orders/${order.id}`} className="block">
+              <Card className="transition-colors hover:border-primary/50">
+                <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="secondary">{order.status}</Badge>
+                      {order.paymentStatus ? (
+                        <Badge variant="outline">{order.paymentStatus}</Badge>
+                      ) : null}
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {order.orderCode || order.id.slice(0, 8)}
+                      </span>
+                    </div>
+                    <p className="font-semibold">
+                      {order.merchantName || "Cửa hàng HomeCare"}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {order.createdAt
+                        ? new Date(order.createdAt).toLocaleString("vi-VN")
+                        : "Vừa tạo"}
+                      {order.paymentMethod ? ` · ${order.paymentMethod}` : ""}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-base font-bold text-primary">
+                      {formatVnd(order.totalAmount)}
+                    </p>
+                    <p className="text-xs text-muted-foreground">Xem chi tiết →</p>
+                  </div>
+                </CardContent>
+              </Card>
             </Link>
           ))}
         </div>

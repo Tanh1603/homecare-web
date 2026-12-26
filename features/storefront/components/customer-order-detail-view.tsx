@@ -2,12 +2,24 @@
 
 import Link from "next/link";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { CreditCard, RefreshCw, AlertCircle } from "lucide-react";
+import { AlertCircle, CreditCard, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
 import { formatVnd } from "@/features/storefront/lib/format";
+import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/shared/ui/card";
+import { ErrorState } from "@/shared/ui/error-state";
+import { Separator } from "@/shared/ui/separator";
+import { Skeleton } from "@/shared/ui/skeleton";
 
 export function CustomerOrderDetailView({
   orderId,
@@ -23,8 +35,14 @@ export function CustomerOrderDetailView({
   });
 
   const retryPaymentMut = useMutation({
-    mutationFn: () =>
-      customerClientApi.createPaymentAttempt(orderId, `web-pay-${crypto.randomUUID()}`),
+    mutationFn: () => {
+      const returnUrl = `${window.location.origin}/orders/${encodeURIComponent(orderId)}?paymentReturn=1`;
+      return customerClientApi.createPaymentAttempt(
+        orderId,
+        `web-pay-${crypto.randomUUID()}`,
+        returnUrl
+      );
+    },
     onSuccess: (res) => {
       if (res.paymentUrl) {
         window.location.assign(res.paymentUrl);
@@ -38,22 +56,21 @@ export function CustomerOrderDetailView({
   });
 
   if (isLoading) {
-    return <p className="text-sm text-muted-foreground">Đang tải chi tiết đơn hàng…</p>;
+    return (
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-28 w-full rounded-xl" />
+        <Skeleton className="h-48 w-full rounded-xl" />
+      </div>
+    );
   }
 
   if (isError || !order) {
     return (
-      <div className="rounded-xl border border-destructive/40 bg-surface p-6 text-center space-y-3">
-        <p className="text-sm text-destructive">Không tìm thấy đơn hàng hoặc bạn không có quyền xem.</p>
-        <div className="flex justify-center gap-2">
-          <Button size="sm" variant="outline" onClick={() => refetch()}>
-            Thử lại
-          </Button>
-          <Button asChild size="sm">
-            <Link href="/orders">Quay lại danh sách</Link>
-          </Button>
-        </div>
-      </div>
+      <ErrorState
+        title="Không tìm thấy đơn hàng"
+        message="Đơn hàng không tồn tại hoặc bạn không có quyền xem."
+        onRetry={() => refetch()}
+      />
     );
   }
 
@@ -64,72 +81,86 @@ export function CustomerOrderDetailView({
     !["CANCELLED", "COMPLETED"].includes(order.status);
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       {paymentReturnNotice ? (
-        <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
-          <AlertCircle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-          <p>
+        <Alert>
+          <AlertCircle />
+          <AlertDescription>
             Trạng thái thanh toán đang được đối soát trực tiếp với hệ thống HomeCare.
             Vui lòng không dựa vào tham số chuyển hướng trình duyệt; nhấn &quot;Làm mới&quot; để cập nhật trạng thái mới nhất từ máy chủ.
-          </p>
-        </div>
+          </AlertDescription>
+        </Alert>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-5">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary">{order.status}</Badge>
-            {order.paymentStatus ? <Badge variant="outline">{order.paymentStatus}</Badge> : null}
+      <Card>
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 py-5">
+          <div className="flex flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="secondary">{order.status}</Badge>
+              {order.paymentStatus ? <Badge variant="outline">{order.paymentStatus}</Badge> : null}
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Mã đơn: <span className="font-mono text-foreground">{order.orderCode || order.id}</span>
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Cửa hàng: {order.merchantName || "HomeCare"} · Phương thức: {order.paymentMethod || "—"}
+            </p>
           </div>
-          <p className="text-sm text-muted-foreground">
-            Mã đơn: <span className="font-mono text-foreground">{order.orderCode || order.id}</span>
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Cửa hàng: {order.merchantName || "HomeCare"} · Phương thức: {order.paymentMethod || "—"}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button size="sm" variant="outline" onClick={() => refetch()} disabled={isFetching}>
-            <RefreshCw className={`size-3.5 ${isFetching ? "animate-spin" : ""}`} />
-            Làm mới
-          </Button>
-          {canRetryVnpay ? (
-            <Button
-              size="sm"
-              onClick={() => retryPaymentMut.mutate()}
-              disabled={retryPaymentMut.isPending}
-            >
-              <CreditCard className="size-3.5" />
-              {retryPaymentMut.isPending ? "Đang chuyển hướng..." : "Thanh toán lại VNPay"}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => refetch()} disabled={isFetching}>
+              <RefreshCw data-icon="inline-start" className={isFetching ? "animate-spin" : undefined} />
+              Làm mới
             </Button>
-          ) : null}
-        </div>
-      </div>
+            {canRetryVnpay ? (
+              <Button
+                size="sm"
+                onClick={() => retryPaymentMut.mutate()}
+                disabled={retryPaymentMut.isPending}
+              >
+                <CreditCard data-icon="inline-start" />
+                {retryPaymentMut.isPending ? "Đang chuyển hướng..." : "Thanh toán lại VNPay"}
+              </Button>
+            ) : null}
+          </div>
+        </CardContent>
+      </Card>
 
-      <section className="rounded-xl border border-border bg-surface p-5">
-        <h2 className="text-base font-semibold">Sản phẩm trong đơn</h2>
-        {!order.lines || order.lines.length === 0 ? (
-          <p className="mt-3 text-sm text-muted-foreground">Không có thông tin chi tiết dòng hàng.</p>
-        ) : (
-          <ul className="mt-4 divide-y divide-border">
-            {order.lines.map((line) => (
-              <li key={line.id} className="flex items-center justify-between gap-4 py-3 text-sm">
-                <div>
-                  <p className="font-medium">{line.productName || line.productId}</p>
-                  <p className="text-xs text-muted-foreground">
-                    SL: {line.quantity} × {formatVnd(line.unitPrice)}
-                  </p>
-                </div>
-                <p className="font-semibold">{formatVnd(line.unitPrice * line.quantity)}</p>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="mt-4 flex items-center justify-between border-t border-border pt-4">
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Sản phẩm trong đơn</CardTitle>
+          <CardDescription>Chi tiết từng mặt hàng và tổng thanh toán.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {!order.lines || order.lines.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Không có thông tin chi tiết dòng hàng.</p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {order.lines.map((line) => (
+                <li key={line.id} className="flex items-center justify-between gap-4 py-3 text-sm">
+                  <div>
+                    <p className="font-medium">{line.productName || line.productId}</p>
+                    <p className="text-xs text-muted-foreground">
+                      SL: {line.quantity} × {formatVnd(line.unitPrice)}
+                    </p>
+                  </div>
+                  <p className="font-semibold">{formatVnd(line.unitPrice * line.quantity)}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+        <Separator />
+        <CardFooter className="flex items-center justify-between pt-4">
           <span className="font-medium">Tổng thanh toán</span>
           <span className="text-lg font-bold text-primary">{formatVnd(order.totalAmount)}</span>
-        </div>
-      </section>
+        </CardFooter>
+      </Card>
+
+      <div>
+        <Button asChild size="sm" variant="outline">
+          <Link href="/orders">← Quay lại danh sách đơn hàng</Link>
+        </Button>
+      </div>
     </div>
   );
 }

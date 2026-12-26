@@ -5,8 +5,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, Check, MapPin, RefreshCw, User } from "lucide-react";
 import { toast } from "sonner";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
-import { Button } from "@/shared/ui/button";
 import { Badge } from "@/shared/ui/badge";
+import { Button } from "@/shared/ui/button";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/shared/ui/card";
+import { EmptyState } from "@/shared/ui/empty-state";
+import { Skeleton } from "@/shared/ui/skeleton";
 
 export function CustomerAccountView({
   email,
@@ -41,19 +49,25 @@ export function CustomerAccountView({
   });
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-xl border border-border bg-surface p-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="flex flex-col gap-6">
+      <Card>
+        <CardContent className="flex flex-wrap items-center justify-between gap-4 py-5">
           <div className="flex items-center gap-3">
             <div className="flex size-11 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <User className="size-5" />
+              <User className="size-5" aria-hidden="true" />
             </div>
-            <div>
+            <div className="flex flex-col gap-1">
               <p className="font-semibold">{email || "Khách hàng HomeCare"}</p>
-              <div className="mt-1 flex flex-wrap gap-1.5">
-                {roles.length > 0 ? roles.map((r) => (
-                  <Badge key={r} variant="secondary">{r}</Badge>
-                )) : <Badge variant="secondary">CUSTOMER</Badge>}
+              <div className="flex flex-wrap gap-1.5">
+                {roles.length > 0 ? (
+                  roles.map((r) => (
+                    <Badge key={r} variant="secondary">
+                      {r}
+                    </Badge>
+                  ))
+                ) : (
+                  <Badge variant="secondary">CUSTOMER</Badge>
+                )}
               </div>
             </div>
           </div>
@@ -68,79 +82,92 @@ export function CustomerAccountView({
               <Link href="/appliances">Thiết bị</Link>
             </Button>
           </div>
-        </div>
-      </section>
+        </CardContent>
+      </Card>
 
-      <section className="rounded-xl border border-border bg-surface p-5">
-        <h2 className="flex items-center gap-2 text-base font-semibold">
-          <MapPin className="size-4 text-primary" />
-          Sổ địa chỉ
-        </h2>
-        {addrLoading ? (
-          <p className="mt-3 text-sm text-muted-foreground">Đang tải địa chỉ…</p>
-        ) : addresses.length === 0 ? (
-          <p className="mt-3 text-sm text-muted-foreground">Chưa có địa chỉ được lưu.</p>
-        ) : (
-          <ul className="mt-4 space-y-2.5">
-            {addresses.map((a) => (
-              <li key={a.id} className="rounded-lg border border-border/70 p-3 text-sm">
-                <div className="flex items-center gap-2">
-                  <span className="font-medium">{a.label || a.recipientName || "Địa chỉ"}</span>
-                  {a.isDefault ? <Badge variant="secondary">Mặc định</Badge> : null}
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {a.formattedAddress || `${a.wardName ?? ""} ${a.provinceName ?? ""}`.trim() || a.id}
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <MapPin className="size-4 text-primary" aria-hidden="true" />
+            Sổ địa chỉ
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {addrLoading ? (
+            <Skeleton className="h-20 w-full rounded-lg" />
+          ) : addresses.length === 0 ? (
+            <EmptyState
+              icon={MapPin}
+              title="Chưa có địa chỉ"
+              description="Thêm địa chỉ để đặt dịch vụ và giao hàng nhanh hơn."
+            />
+          ) : (
+            <ul className="flex flex-col gap-2.5">
+              {addresses.map((a) => (
+                <li key={a.id} className="rounded-lg border border-border p-3 text-sm">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">{a.label || a.recipientName || "Địa chỉ"}</span>
+                    {a.isDefault ? <Badge variant="secondary">Mặc định</Badge> : null}
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {a.formattedAddress || `${a.wardName ?? ""} ${a.provinceName ?? ""}`.trim() || a.id}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
 
-      <section className="rounded-xl border border-border bg-surface p-5">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 text-base font-semibold">
-            <Bell className="size-4 text-primary" />
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between gap-2">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Bell className="size-4 text-primary" aria-hidden="true" />
             Thông báo
-          </h2>
+          </CardTitle>
           <Button size="sm" variant="outline" onClick={() => refetchNotif()} disabled={notifFetching}>
-            <RefreshCw className={`size-3.5 ${notifFetching ? "animate-spin" : ""}`} />
+            <RefreshCw data-icon="inline-start" className={notifFetching ? "animate-spin" : undefined} />
             Làm mới
           </Button>
-        </div>
-
-        {notifLoading ? (
-          <p className="mt-3 text-sm text-muted-foreground">Đang tải thông báo…</p>
-        ) : notifications.length === 0 ? (
-          <p className="mt-3 text-sm text-muted-foreground">Chưa có thông báo nào.</p>
-        ) : (
-          <ul className="mt-4 divide-y divide-border">
-            {notifications.map((n) => (
-              <li key={n.id} className="flex items-start justify-between gap-4 py-3 text-sm">
-                <div>
-                  <p className={n.read ? "text-muted-foreground" : "font-semibold"}>
-                    {n.title || "Thông báo HomeCare"}
-                  </p>
-                  {n.message ? (
-                    <p className="mt-0.5 text-xs text-muted-foreground">{n.message}</p>
+        </CardHeader>
+        <CardContent>
+          {notifLoading ? (
+            <Skeleton className="h-24 w-full rounded-lg" />
+          ) : notifications.length === 0 ? (
+            <EmptyState
+              icon={Bell}
+              title="Chưa có thông báo"
+              description="Các cập nhật về đơn hàng và lịch hẹn sẽ hiển thị tại đây."
+            />
+          ) : (
+            <ul className="divide-y divide-border">
+              {notifications.map((n) => (
+                <li key={n.id} className="flex items-start justify-between gap-4 py-3 text-sm">
+                  <div>
+                    <p className={n.read ? "text-muted-foreground" : "font-semibold"}>
+                      {n.title || "Thông báo HomeCare"}
+                    </p>
+                    {n.message ? (
+                      <p className="mt-0.5 text-xs text-muted-foreground">{n.message}</p>
+                    ) : null}
+                  </div>
+                  {!n.read ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => markReadMut.mutate(n.id)}
+                      disabled={markReadMut.isPending}
+                    >
+                      <Check data-icon="inline-start" />
+                      Đã đọc
+                    </Button>
                   ) : null}
-                </div>
-                {!n.read ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => markReadMut.mutate(n.id)}
-                    disabled={markReadMut.isPending}
-                  >
-                    <Check className="size-3.5" />
-                    Đã đọc
-                  </Button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
