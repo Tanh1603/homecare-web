@@ -6,8 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
-import { formatVnd } from "@/features/storefront/lib/format";
-import { cn } from "@/shared/lib/utils";
+import { cn, formatVnd } from "@/shared/lib/utils";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import {

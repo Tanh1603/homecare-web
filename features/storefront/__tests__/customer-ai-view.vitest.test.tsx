@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { CustomerAiView } from "./customer-ai-view";
+import { CustomerAiView } from "../components/customer-ai-view";
 
 const mocks = vi.hoisted(() => ({
   listAiConversations: vi.fn(),

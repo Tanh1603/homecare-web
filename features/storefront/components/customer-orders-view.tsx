@@ -4,13 +4,18 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Package, RefreshCw } from "lucide-react";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
-import { formatVnd } from "@/features/storefront/lib/format";
+import { formatDateTime, formatVnd } from "@/shared/lib/utils";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent } from "@/shared/ui/card";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { ErrorState } from "@/shared/ui/error-state";
 import { Skeleton } from "@/shared/ui/skeleton";
+
+const PAYMENT_METHOD_LABELS: Readonly<Record<string, string>> = {
+  COD: "Thanh toán khi nhận hàng (COD)",
+  VNPAY: "VNPay",
+};
 
 export function CustomerOrdersView() {
   const { data: orders = [], isLoading, isError, refetch, isFetching } = useQuery({
@@ -78,10 +83,10 @@ export function CustomerOrdersView() {
                       {order.merchantName || "Cửa hàng HomeCare"}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {order.createdAt
-                        ? new Date(order.createdAt).toLocaleString("vi-VN")
-                        : "Vừa tạo"}
-                      {order.paymentMethod ? ` · ${order.paymentMethod}` : ""}
+                      {order.createdAt ? formatDateTime(order.createdAt) : "Vừa tạo"}
+                      {order.paymentMethod
+                        ? ` · ${PAYMENT_METHOD_LABELS[order.paymentMethod] ?? order.paymentMethod}`
+                        : ""}
                     </p>
                   </div>
                   <div className="text-right">

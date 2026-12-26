@@ -110,7 +110,7 @@ function extractItems<T>(raw: T[] | PageEnvelope<T> | null | undefined): T[] {
   return raw.items ?? raw.content ?? [];
 }
 
-export { formatVnd } from "@/features/storefront/lib/format";
+export { formatVnd } from "@/shared/lib/utils";
 
 export const storefrontServerApi = {
   async listCategories(): Promise<ServiceCategoryItem[]> {

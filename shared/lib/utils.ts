@@ -5,7 +5,8 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export function formatVnd(amount: number): string {
+export function formatVnd(amount: number | null | undefined): string {
+  if (amount == null || !Number.isFinite(amount)) return "Liên hệ";
   return new Intl.NumberFormat("vi-VN", {
     style: "currency",
     currency: "VND",

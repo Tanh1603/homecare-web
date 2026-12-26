@@ -23,15 +23,47 @@ import { Label } from "@/shared/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
 import { Skeleton } from "@/shared/ui/skeleton";
 
+// Mirrors HOUSEHOLD_DEVICE_CATEGORIES in homecare-mobile HouseholdDeviceSpecs.kt
+// (distinct from provider-service ServiceCategory codes).
+const DEVICE_TYPE_LABELS = {
+  AIR_CONDITIONER: "Điều hòa / Máy lạnh",
+  WASHING_MACHINE: "Máy giặt",
+  REFRIGERATOR: "Tủ lạnh",
+  WATER_PURIFIER: "Máy lọc nước",
+  WATER_HEATER: "Bình nóng lạnh",
+  ELECTRICAL: "Điện dân dụng",
+  PLUMBING: "Nước / Ống nước",
+  OTHER_APPLIANCE: "Thiết bị gia dụng khác",
+} as const;
+
+const LEGACY_DEVICE_TYPE_LABELS: Readonly<Record<string, string>> = {
+  AC: "Điều hòa / Máy lạnh",
+  WATER_FILTER: "Máy lọc nước",
+  MICROWAVE: "Lò vi sóng",
+  OTHER: "Thiết bị gia dụng khác",
+};
+
+function formatDeviceTypeLabel(code?: string | null): string {
+  const normalized = code?.trim().toUpperCase();
+  if (!normalized) return DEVICE_TYPE_LABELS.OTHER_APPLIANCE;
+  return (
+    DEVICE_TYPE_LABELS[normalized as keyof typeof DEVICE_TYPE_LABELS] ??
+    LEGACY_DEVICE_TYPE_LABELS[normalized] ??
+    normalized
+  );
+}
+
 const createApplianceSchema = z.object({
   name: z.string().trim().min(1, "Vui lòng nhập tên thiết bị").max(120, "Tên thiết bị tối đa 120 ký tự"),
   deviceType: z.enum([
     "AIR_CONDITIONER",
     "WASHING_MACHINE",
     "REFRIGERATOR",
+    "WATER_PURIFIER",
     "WATER_HEATER",
-    "WATER_FILTER",
-    "OTHER",
+    "ELECTRICAL",
+    "PLUMBING",
+    "OTHER_APPLIANCE",
   ]),
   brand: z.string().trim().max(80, "Tên hãng tối đa 80 ký tự").optional(),
   model: z.string().trim().max(80, "Model tối đa 80 ký tự").optional(),
@@ -110,12 +142,11 @@ export function CustomerAppliancesView() {
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="dev-type">Loại thiết bị</Label>
                 <NativeSelect id="dev-type" {...form.register("deviceType")}>
-                  <NativeSelectOption value="AIR_CONDITIONER">Điều hòa / Máy lạnh</NativeSelectOption>
-                  <NativeSelectOption value="WASHING_MACHINE">Máy giặt</NativeSelectOption>
-                  <NativeSelectOption value="REFRIGERATOR">Tủ lạnh</NativeSelectOption>
-                  <NativeSelectOption value="WATER_HEATER">Bình nóng lạnh</NativeSelectOption>
-                  <NativeSelectOption value="WATER_FILTER">Máy lọc nước</NativeSelectOption>
-                  <NativeSelectOption value="OTHER">Khác</NativeSelectOption>
+                  {Object.entries(DEVICE_TYPE_LABELS).map(([value, label]) => (
+                    <NativeSelectOption key={value} value={value}>
+                      {label}
+                    </NativeSelectOption>
+                  ))}
                 </NativeSelect>
               </div>
               <div className="flex flex-col gap-1.5">
@@ -183,7 +214,7 @@ export function CustomerAppliancesView() {
               <CardHeader>
                 <CardTitle className="text-sm">{d.name || "Thiết bị gia đình"}</CardTitle>
                 <CardDescription>
-                  {d.deviceType || "OTHER"}
+                  {formatDeviceTypeLabel(d.deviceType)}
                   {d.brand ? ` · ${d.brand}` : ""}
                   {d.model ? ` ${d.model}` : ""}
                 </CardDescription>

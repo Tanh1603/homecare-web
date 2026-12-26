@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { AlertCircle, CreditCard, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
-import { formatVnd } from "@/features/storefront/lib/format";
+import { formatVnd } from "@/shared/lib/utils";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { Button } from "@/shared/ui/button";
@@ -20,6 +20,11 @@ import {
 import { ErrorState } from "@/shared/ui/error-state";
 import { Separator } from "@/shared/ui/separator";
 import { Skeleton } from "@/shared/ui/skeleton";
+
+const PAYMENT_METHOD_LABELS: Readonly<Record<string, string>> = {
+  COD: "Thanh toán khi nhận hàng (COD)",
+  VNPAY: "VNPay",
+};
 
 export function CustomerOrderDetailView({
   orderId,
@@ -103,7 +108,10 @@ export function CustomerOrderDetailView({
               Mã đơn: <span className="font-mono text-foreground">{order.orderCode || order.id}</span>
             </p>
             <p className="text-xs text-muted-foreground">
-              Cửa hàng: {order.merchantName || "HomeCare"} · Phương thức: {order.paymentMethod || "—"}
+              Cửa hàng: {order.merchantName || "HomeCare"} · Phương thức:{" "}
+              {order.paymentMethod
+                ? (PAYMENT_METHOD_LABELS[order.paymentMethod] ?? order.paymentMethod)
+                : "—"}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

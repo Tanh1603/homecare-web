@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { AddToCartButton } from "./add-to-cart-button";
+import { AddToCartButton } from "../components/add-to-cart-button";
 
 const mocks = vi.hoisted(() => ({
   push: vi.fn(),

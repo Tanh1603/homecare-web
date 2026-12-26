@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, Search, Star, Wrench, Package } from "lucide-react";
+import { resolveServiceCategoryName } from "@/shared/api/service-category-lookup";
 import { getServerAuthContext } from "@/shared/auth/guards";
 import {
   formatVnd,
@@ -24,6 +25,10 @@ export default async function HomePage() {
     storefrontServerApi.listServices({ size: 6 }).catch((): ServiceItem[] => []),
     storefrontServerApi.listProducts({ size: 6 }).catch((): ProductItem[] => []),
   ]);
+
+  const categoryNameByCode = new Map(
+    categories.map((cat) => [cat.code.trim().toUpperCase(), cat.name])
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
@@ -110,7 +115,9 @@ export default async function HomePage() {
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <Badge variant="secondary" className="text-[11px] font-medium">
-                        {svc.categoryName || svc.category}
+                        {svc.categoryName ||
+                          categoryNameByCode.get(svc.category.trim().toUpperCase()) ||
+                          resolveServiceCategoryName(svc.category)}
                       </Badge>
                       {svc.ratingAvg != null && svc.ratingAvg > 0 ? (
                         <span className="inline-flex items-center gap-1 text-xs font-medium text-foreground">

@@ -7,6 +7,19 @@ export const WEB_ORG_ROLES = [
 export const CUSTOMER_ROLE = "CUSTOMER" as const;
 export const TECHNICIAN_ROLE = "TECHNICIAN" as const;
 
+export const ROLE_LABELS: Readonly<Record<string, string>> = {
+  CUSTOMER: "Khách hàng",
+  TECHNICIAN: "Kỹ thuật viên",
+  ORGANIZATION: "Đối tác",
+  PROVIDER: "Nhà cung cấp dịch vụ",
+  MERCHANT: "Cửa hàng thiết bị",
+  ADMIN: "Quản trị viên",
+};
+
+export function formatRoleLabel(role: string): string {
+  return ROLE_LABELS[role.trim().toUpperCase()] ?? role;
+}
+
 export type WebRole =
   | typeof WEB_ADMIN_ROLE
   | (typeof WEB_ORG_ROLES)[number]

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, Check, MapPin, RefreshCw, User } from "lucide-react";
 import { toast } from "sonner";
+import { formatRoleLabel } from "@/shared/auth/roles";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
@@ -62,11 +63,11 @@ export function CustomerAccountView({
                 {roles.length > 0 ? (
                   roles.map((r) => (
                     <Badge key={r} variant="secondary">
-                      {r}
+                      {formatRoleLabel(r)}
                     </Badge>
                   ))
                 ) : (
-                  <Badge variant="secondary">CUSTOMER</Badge>
+                  <Badge variant="secondary">{formatRoleLabel("CUSTOMER")}</Badge>
                 )}
               </div>
             </div>

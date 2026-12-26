@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Search, Star } from "lucide-react";
+import { resolveServiceCategoryName } from "@/shared/api/service-category-lookup";
 import { getServerAuthContext } from "@/shared/auth/guards";
 import { formatVnd, storefrontServerApi } from "@/features/storefront/api/storefront.server";
 import { SiteHeader } from "@/features/storefront/components/site-header";
@@ -21,6 +22,10 @@ export default async function ServicesCatalogPage({
     storefrontServerApi.listCategories().catch(() => []),
     storefrontServerApi.listServices({ q, category, size: 24 }).catch(() => []),
   ]);
+
+  const categoryNameByCode = new Map(
+    categories.map((cat) => [cat.code.trim().toUpperCase(), cat.name])
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
@@ -78,7 +83,11 @@ export default async function ServicesCatalogPage({
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
-                    <Badge variant="secondary" className="text-[11px]">{svc.categoryName || svc.category}</Badge>
+                    <Badge variant="secondary" className="text-[11px]">
+                      {svc.categoryName ||
+                        categoryNameByCode.get(svc.category.trim().toUpperCase()) ||
+                        resolveServiceCategoryName(svc.category)}
+                    </Badge>
                     {svc.ratingAvg != null && svc.ratingAvg > 0 ? (
                       <span className="inline-flex items-center gap-1 text-xs font-medium">
                         <Star className="size-3.5 fill-amber-400 text-amber-400" />

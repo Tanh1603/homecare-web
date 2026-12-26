@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, Check, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
-import { customerClientApi } from "@/features/storefront/api/storefront.client";
+import { technicianClientApi } from "@/features/technician/api/technician.http";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent } from "@/shared/ui/card";
 import { EmptyState } from "@/shared/ui/empty-state";
@@ -14,11 +14,11 @@ export function TechnicianNotificationsView() {
   const queryClient = useQueryClient();
   const { data: notifications = [], isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ["technician-notifications"],
-    queryFn: () => customerClientApi.listNotifications(),
+    queryFn: () => technicianClientApi.listNotifications(),
   });
 
   const markReadMut = useMutation({
-    mutationFn: (id: string) => customerClientApi.markNotificationRead(id),
+    mutationFn: (id: string) => technicianClientApi.markNotificationRead(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["technician-notifications"] });
     },
