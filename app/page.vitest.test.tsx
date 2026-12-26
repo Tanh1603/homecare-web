@@ -1,153 +1,96 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import type { OrganizationMembership } from "@/features/organizations/contracts/organization";
-import { GatewayApiError } from "@/shared/api/api-envelope";
 import HomePage from "@/app/page";
 
 const mocks = vi.hoisted(() => ({
   getServerAuthContext: vi.fn(),
-  listMyMemberships: vi.fn(),
-  redirect: vi.fn((path: string): never => {
-    throw new Error(`NEXT_REDIRECT:${path}`);
-  }),
+  listCategories: vi.fn(),
+  listServices: vi.fn(),
+  listProducts: vi.fn(),
 }));
 
 vi.mock("@/shared/auth/guards", () => ({
   getServerAuthContext: mocks.getServerAuthContext,
 }));
-vi.mock("@/features/organizations/api/organizations.server", () => ({
-  organizationsServerApi: { listMyMemberships: mocks.listMyMemberships },
+vi.mock("@/features/storefront/api/storefront.server", () => ({
+  storefrontServerApi: {
+    listCategories: mocks.listCategories,
+    listServices: mocks.listServices,
+    listProducts: mocks.listProducts,
+  },
+  formatVnd: (amount?: number | null) =>
+    amount == null ? "Liên hệ" : `${amount.toLocaleString("vi-VN")} ₫`,
 }));
-vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("@/shared/ui/theme-toggle", () => ({
   ThemeToggle: () => <button type="button">Theme</button>,
 }));
-
-const auth = (roles: string[] = []) => ({
-  userId: "user-1",
-  email: "person@example.com",
-  roles,
-});
-
-function membership(
-  organizationStatus: OrganizationMembership["organizationStatus"]
-): OrganizationMembership {
-  return {
-    organizationId: "org-1",
-    organizationName: "HomeCare Partner",
-    organizationStatus,
-    role: "ORG_OWNER",
-    memberRole: "ORG_OWNER",
-  };
-}
 
 async function renderHome() {
   const page = await HomePage();
   render(page);
 }
 
-describe("role-aware home entry", () => {
-  beforeEach(() => vi.clearAllMocks());
+describe("Consumer Storefront home entry (/)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.listCategories.mockResolvedValue([
+      { id: "cat-1", code: "COOLING", name: "Điện lạnh" },
+    ]);
+    mocks.listServices.mockResolvedValue([
+      {
+        id: "srv-1",
+        name: "Vệ sinh điều hòa",
+        category: "COOLING",
+        basePrice: 250000,
+      },
+    ]);
+    mocks.listProducts.mockResolvedValue([
+      {
+        id: "prd-1",
+        name: "Tụ điều hòa Daikin",
+        brand: "Daikin",
+        category: "PARTS",
+        unitPrice: 185000,
+        availableQty: 5,
+      },
+    ]);
+  });
   afterEach(() => cleanup());
 
-  it("keeps the public landing page for a guest without requesting memberships", async () => {
+  it("renders the clean consumer storefront for guests without requiring auth", async () => {
     mocks.getServerAuthContext.mockResolvedValue(null);
 
     await renderHome();
 
-    expect(screen.getByRole("link", { name: /Đăng nhập/i })).toHaveAttribute(
-      "href",
-      "/login"
-    );
-    expect(screen.getByRole("link", { name: /Đăng ký đối tác/i })).toHaveAttribute(
-      "href",
-      "/login?mode=signup&next=/register/org"
-    );
-    expect(mocks.listMyMemberships).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: /Đăng nhập/i })).toHaveAttribute("href", "/login");
+    expect(screen.getByRole("link", { name: /Dành cho đối tác/i })).toHaveAttribute("href", "/org");
+    expect(screen.getByText("Vệ sinh điều hòa")).toBeInTheDocument();
+    expect(screen.getByText("Tụ điều hòa Daikin")).toBeInTheDocument();
   });
 
-  it("prioritizes Admin over an Organization and skips membership lookup", async () => {
-    mocks.getServerAuthContext.mockResolvedValue(auth(["ADMIN"]));
-    mocks.listMyMemberships.mockResolvedValue([membership("APPROVED")]);
-
-    await expect(HomePage()).rejects.toThrow("NEXT_REDIRECT:/admin");
-
-    expect(mocks.listMyMemberships).not.toHaveBeenCalled();
-  });
-
-  it.each(["APPROVED", "PENDING", "REJECTED", "SUSPENDED", "BANNED"] as const)(
-    "sends an Organization with %s status to /org for centralized status routing",
-    async (status) => {
-      mocks.getServerAuthContext.mockResolvedValue(auth(["CUSTOMER"]));
-      mocks.listMyMemberships.mockResolvedValue([membership(status)]);
-
-      await expect(HomePage()).rejects.toThrow("NEXT_REDIRECT:/org");
-      expect(mocks.listMyMemberships).toHaveBeenCalledOnce();
-    }
-  );
-
-  it("shows only the registration invitation and an accessible sign-out action for an authenticated user without Organizations", async () => {
-    mocks.getServerAuthContext.mockResolvedValue(auth(["CUSTOMER"]));
-    mocks.listMyMemberships.mockResolvedValue([]);
+  it("shows portal switcher for authenticated multi-role users", async () => {
+    mocks.getServerAuthContext.mockResolvedValue({
+      userId: "user-1",
+      email: "multi@example.com",
+      roles: ["CUSTOMER", "TECHNICIAN"],
+    });
 
     await renderHome();
 
-    expect(screen.getByRole("link", { name: /Đăng ký tổ chức/i })).toHaveAttribute(
-      "href",
-      "/register/org"
-    );
-    expect(screen.getByRole("button", { name: /Đăng xuất/i })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Đăng nhập/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /quản trị/i })).not.toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /Đăng ký tổ chức/i })).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: /Tài khoản/i })[0]).toHaveAttribute("href", "/account");
+    expect(screen.getAllByRole("link", { name: /Kỹ thuật viên/i })[0]).toHaveAttribute("href", "/technician");
   });
 
-  it.each([
-    [401, "Phiên đăng nhập đã hết hạn"],
-    [403, "không có quyền xem thông tin tổ chức"],
-    [502, "Không thể kết nối"],
-    [500, "máy chủ HomeCare đang gặp sự cố"],
-  ])("does not invite registration when membership lookup returns HTTP %i", async (status, message) => {
-    mocks.getServerAuthContext.mockResolvedValue(auth(["CUSTOMER"]));
-    mocks.listMyMemberships.mockRejectedValue(
-      new GatewayApiError({ message: "membership request failed", status })
-    );
+  it("renders gracefully when backend catalog endpoints return empty", async () => {
+    mocks.getServerAuthContext.mockResolvedValue(null);
+    mocks.listCategories.mockResolvedValue([]);
+    mocks.listServices.mockResolvedValue([]);
+    mocks.listProducts.mockResolvedValue([]);
 
     await renderHome();
 
-    expect(screen.getByText(new RegExp(message, "i"))).toBeInTheDocument();
-    if (status === 401) {
-      expect(screen.getByRole("link", { name: /Đăng nhập lại/i })).toHaveAttribute("href", "/login");
-    }
-    expect(screen.queryByRole("link", { name: /Đăng ký tổ chức/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /Dịch vụ/i })[0]).toHaveAttribute("href", "/services");
+    expect(screen.getAllByRole("link", { name: /Sản phẩm/i })[0]).toHaveAttribute("href", "/products");
   });
-
-  it("shows a retryable error for a network failure instead of an empty-membership invitation", async () => {
-    mocks.getServerAuthContext.mockResolvedValue(auth(["CUSTOMER"]));
-    mocks.listMyMemberships.mockRejectedValue(new TypeError("fetch failed"));
-
-    await renderHome();
-
-    expect(screen.getByText(/Không thể kết nối/i)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Thử lại/i })).toHaveAttribute("href", "/");
-    expect(screen.queryByRole("link", { name: /Đăng ký tổ chức/i })).not.toBeInTheDocument();
-  });
-
-  it("surfaces an expired auth session instead of treating it as a guest or empty membership", async () => {
-    mocks.getServerAuthContext.mockRejectedValue(
-      Object.assign(new Error("Session expired"), {
-        name: "AuthApiError",
-        status: 400,
-        code: "session_expired",
-      })
-    );
-
-    await renderHome();
-
-    expect(screen.getByText(/Phiên đăng nhập đã hết hạn/i)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Đăng nhập lại/i })).toHaveAttribute("href", "/login");
-    expect(screen.queryByRole("link", { name: /Đăng ký đối tác/i })).not.toBeInTheDocument();
-    expect(mocks.listMyMemberships).not.toHaveBeenCalled();
-  });
-
 });

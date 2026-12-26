@@ -1,0 +1,31 @@
+import Link from "next/link";
+import { requireCustomer } from "@/shared/auth/guards";
+import { SiteHeader } from "@/features/storefront/components/site-header";
+import { SiteFooter } from "@/features/storefront/components/site-footer";
+import { CustomerBookingsView } from "@/features/storefront/components/customer-bookings-view";
+
+export const dynamic = "force-dynamic";
+
+export default async function BookingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ serviceId?: string }>;
+}) {
+  const { serviceId } = await searchParams;
+  const auth = await requireCustomer("/bookings");
+  return (
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
+      <SiteHeader authenticated email={auth.email} roles={auth.roles} />
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
+        <div className="mb-6 flex items-center justify-between gap-4">
+          <h1 className="text-2xl font-bold tracking-tight">Lịch hẹn dịch vụ</h1>
+          <Link href="/orders" className="text-sm font-medium text-primary hover:underline">
+            Xem đơn hàng →
+          </Link>
+        </div>
+        <CustomerBookingsView initialServiceId={serviceId} />
+      </main>
+      <SiteFooter />
+    </div>
+  );
+}

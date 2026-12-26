@@ -4,9 +4,33 @@ export const WEB_ORG_ROLES = [
   "PROVIDER",
   "MERCHANT",
 ] as const;
-export const MOBILE_ONLY_ROLES = ["CUSTOMER", "TECHNICIAN"] as const;
+export const CUSTOMER_ROLE = "CUSTOMER" as const;
+export const TECHNICIAN_ROLE = "TECHNICIAN" as const;
 
-export type WebRole = typeof WEB_ADMIN_ROLE | (typeof WEB_ORG_ROLES)[number];
+export const ROLE_LABELS: Readonly<Record<string, string>> = {
+  CUSTOMER: "Khách hàng",
+  TECHNICIAN: "Kỹ thuật viên",
+  ORGANIZATION: "Đối tác",
+  PROVIDER: "Nhà cung cấp dịch vụ",
+  MERCHANT: "Cửa hàng thiết bị",
+  ADMIN: "Quản trị viên",
+};
+
+export function formatRoleLabel(role: string): string {
+  return ROLE_LABELS[role.trim().toUpperCase()] ?? role;
+}
+
+export type WebRole =
+  | typeof WEB_ADMIN_ROLE
+  | (typeof WEB_ORG_ROLES)[number]
+  | typeof CUSTOMER_ROLE
+  | typeof TECHNICIAN_ROLE;
+
+export interface PortalOption {
+  id: "customer" | "technician" | "org" | "admin";
+  label: string;
+  href: string;
+}
 
 interface JwtPayload {
   sub?: string;
@@ -65,9 +89,48 @@ export function hasOrgPortalRole(roles: string[]): boolean {
   );
 }
 
-export function isMobileOnlyRole(roles: string[]): boolean {
-  if (isAdminRole(roles) || hasOrgPortalRole(roles)) return false;
-  return roles.some((r) =>
-    (MOBILE_ONLY_ROLES as readonly string[]).includes(r)
-  );
+export function isCustomerRole(roles: string[]): boolean {
+  return roles.includes(CUSTOMER_ROLE);
+}
+
+/**
+ * Matches backend Cart/Customer RBAC: allows explicit CUSTOMER (including multi-role)
+ * and fresh default signups with no roles assigned yet; rejects Technician-only,
+ * Admin-only, and Organization-only accounts.
+ */
+export function canAccessCustomerPortal(roles: string[]): boolean {
+  return roles.length === 0 || isCustomerRole(roles);
+}
+
+export function isTechnicianRole(roles: string[]): boolean {
+  return roles.includes(TECHNICIAN_ROLE);
+}
+
+export function getAvailablePortals(roles: string[]): PortalOption[] {
+  const portals: PortalOption[] = [];
+  if (isCustomerRole(roles)) {
+    portals.push({ id: "customer", label: "Khách hàng", href: "/" });
+  }
+  if (isTechnicianRole(roles)) {
+    portals.push({ id: "technician", label: "Kỹ thuật viên", href: "/technician" });
+  }
+  if (hasOrgPortalRole(roles)) {
+    portals.push({ id: "org", label: "Đối tác", href: "/org" });
+  }
+  if (isAdminRole(roles)) {
+    portals.push({ id: "admin", label: "Quản trị", href: "/admin" });
+  }
+  if (portals.length === 0) {
+    portals.push({ id: "customer", label: "Khách hàng", href: "/" });
+  }
+  return portals;
+}
+
+/**
+ * Retained for backward compatibility with callers checking non-admin/non-org roles.
+ * CUSTOMER and TECHNICIAN are now supported directly on Web.
+ */
+export function isMobileOnlyRole(_roles: string[]): boolean {
+  void _roles;
+  return false;
 }

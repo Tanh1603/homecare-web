@@ -29,6 +29,7 @@ import {
   InputOTPSlot,
 } from "@/shared/ui/input-otp";
 import { Label } from "@/shared/ui/label";
+import { Separator } from "@/shared/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { Skeleton } from "@/shared/ui/skeleton";
 
@@ -90,6 +91,7 @@ function LoginFormCard() {
   const mode = requestedMode === "signup" || recoveryMode ? "signup" : "login";
 
   const [submitting, setSubmitting] = React.useState(false);
+  const [oauthPending, setOauthPending] = React.useState(false);
   const [redirecting, setRedirecting] = React.useState(false);
   const [showPassword, setShowPassword] = React.useState(false);
   const [authError, setAuthError] = React.useState<string | null>(null);
@@ -172,6 +174,37 @@ function LoginFormCard() {
     setAuthError(null);
     setResendCooldown(0);
     updateVerification({ email: email.data, next: verificationNext });
+  }
+
+  async function handleGoogleLogin() {
+    setOauthPending(true);
+    setAuthError(null);
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const callbackUrl = new URL("/auth/callback", window.location.origin);
+      if (nextParam) {
+        callbackUrl.searchParams.set("next", nextParam);
+      }
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: callbackUrl.toString(),
+        },
+      });
+      if (error) {
+        setAuthError(error.message);
+        toast.error(error.message);
+        setOauthPending(false);
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Không thể khởi tạo đăng nhập Google";
+      setAuthError(msg);
+      toast.error(msg);
+      setOauthPending(false);
+    }
   }
 
   async function onLoginSubmit(values: LoginForm) {
@@ -361,8 +394,8 @@ function LoginFormCard() {
           {showingVerification
             ? "Xác thực email để hoàn tất đăng ký tài khoản HomeCare."
             : mode === "login"
-              ? "Đăng nhập để quản trị hoặc nộp hồ sơ đăng ký đối tác."
-              : "Tạo tài khoản chủ sở hữu để tiếp tục đăng ký đối tác hoặc đăng nhập."}
+              ? "Đăng nhập cho Khách hàng, Kỹ thuật viên, Đối tác và Quản trị."
+              : "Tạo tài khoản HomeCare mới để đặt dịch vụ, mua sắm hoặc đăng ký đối tác."}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -438,8 +471,27 @@ function LoginFormCard() {
                 ) : null}
               </div>
 
-              <Button type="submit" className="w-full" disabled={submitting}>
+              <Button type="submit" className="w-full" disabled={submitting || oauthPending}>
                 {submitting ? "Đang xác thực..." : "Đăng nhập"}
+              </Button>
+
+              <div className="flex items-center gap-3">
+                <Separator className="flex-1" />
+                <span className="text-xs text-muted-foreground">hoặc</span>
+                <Separator className="flex-1" />
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                disabled={submitting || oauthPending}
+                onClick={handleGoogleLogin}
+              >
+                {oauthPending ? (
+                  <LoaderCircle className="animate-spin" data-icon="inline-start" aria-hidden="true" />
+                ) : null}
+                Tiếp tục với Google
               </Button>
             </form>
           </TabsContent>

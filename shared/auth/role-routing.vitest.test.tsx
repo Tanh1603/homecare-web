@@ -1,7 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { hasOrgPortalRole, isAdminRole, isMobileOnlyRole } from "@/shared/auth/roles";
+import {
+  canAccessCustomerPortal,
+  getAvailablePortals,
+  hasOrgPortalRole,
+  isAdminRole,
+  isCustomerRole,
+  isMobileOnlyRole,
+  isTechnicianRole,
+} from "@/shared/auth/roles";
 import { resolveAuthRedirect } from "@/shared/auth/redirect";
-import { requireOrgContext } from "@/shared/auth/guards";
+import { requireCustomer, requireOrgContext, requireTechnician } from "@/shared/auth/guards";
 
 const mocks = vi.hoisted(() => ({
   createSupabaseServerClient: vi.fn(),
@@ -34,32 +42,69 @@ function mockAuthenticatedUser(roles: string[]) {
   });
 }
 
-describe("Web role routing & guards (V2-04)", () => {
+describe("Web role routing & guards (Customer & Technician portals)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "public-key");
   });
 
-  it("identifies mobile-only CUSTOMER and TECHNICIAN roles accurately", () => {
-    expect(isMobileOnlyRole(["CUSTOMER"])).toBe(true);
-    expect(isMobileOnlyRole(["TECHNICIAN"])).toBe(true);
-    expect(isMobileOnlyRole(["CUSTOMER", "TECHNICIAN"])).toBe(true);
-    expect(isMobileOnlyRole(["ORGANIZATION", "CUSTOMER"])).toBe(false);
-    expect(isMobileOnlyRole(["ADMIN", "CUSTOMER"])).toBe(false);
-    expect(isMobileOnlyRole([])).toBe(false);
+  it("supports CUSTOMER and TECHNICIAN directly on Web instead of marking them mobile-only", () => {
+    expect(isMobileOnlyRole(["CUSTOMER"])).toBe(false);
+    expect(isMobileOnlyRole(["TECHNICIAN"])).toBe(false);
+    expect(isCustomerRole(["CUSTOMER"])).toBe(true);
+    expect(isTechnicianRole(["TECHNICIAN"])).toBe(true);
     expect(hasOrgPortalRole(["ORGANIZATION"])).toBe(true);
     expect(isAdminRole(["ADMIN"])).toBe(true);
   });
 
-  it("redirects mobile-only CUSTOMER and TECHNICIAN with 0 memberships to /unauthorized?reason=mobile_only instead of /register/org", async () => {
-    mockAuthenticatedUser(["TECHNICIAN"]);
-    mocks.listMyMemberships.mockResolvedValue([]);
-    await expect(requireOrgContext()).rejects.toThrow("NEXT_REDIRECT:/unauthorized?reason=mobile_only");
+  it("builds minimal accurate portal options without redundant Customer option for single-role tech/admin", () => {
+    expect(getAvailablePortals(["CUSTOMER"]).map((p) => p.href)).toEqual(["/"]);
+    expect(getAvailablePortals(["TECHNICIAN"]).map((p) => p.href)).toEqual(["/technician"]);
+    expect(getAvailablePortals(["ADMIN"]).map((p) => p.href)).toEqual(["/admin"]);
+    expect(getAvailablePortals(["CUSTOMER", "TECHNICIAN"]).map((p) => p.href)).toEqual([
+      "/",
+      "/technician",
+    ]);
+    expect(getAvailablePortals([]).map((p) => p.href)).toEqual(["/"]);
+  });
 
+  it("guards /technician strictly to TECHNICIAN role", async () => {
     mockAuthenticatedUser(["CUSTOMER"]);
-    mocks.listMyMemberships.mockResolvedValue([]);
-    await expect(requireOrgContext()).rejects.toThrow("NEXT_REDIRECT:/unauthorized?reason=mobile_only");
+    await expect(requireTechnician("/technician")).rejects.toThrow(
+      "NEXT_REDIRECT:/unauthorized?reason=technician_required"
+    );
+
+    mockAuthenticatedUser(["TECHNICIAN"]);
+    const ctx = await requireTechnician("/technician");
+    expect(ctx.roles).toContain("TECHNICIAN");
+  });
+
+  it("enforces Customer portal RBAC (allows CUSTOMER, empty roles, multi-role; rejects tech/admin/org-only)", async () => {
+    expect(canAccessCustomerPortal(["CUSTOMER"])).toBe(true);
+    expect(canAccessCustomerPortal([])).toBe(true);
+    expect(canAccessCustomerPortal(["CUSTOMER", "ORGANIZATION"])).toBe(true);
+    expect(canAccessCustomerPortal(["TECHNICIAN"])).toBe(false);
+    expect(canAccessCustomerPortal(["ADMIN"])).toBe(false);
+    expect(canAccessCustomerPortal(["ORGANIZATION"])).toBe(false);
+
+    mockAuthenticatedUser(["TECHNICIAN"]);
+    await expect(requireCustomer("/cart")).rejects.toThrow(
+      "NEXT_REDIRECT:/unauthorized?reason=customer_required"
+    );
+
+    mockAuthenticatedUser(["ADMIN"]);
+    await expect(requireCustomer("/cart")).rejects.toThrow(
+      "NEXT_REDIRECT:/unauthorized?reason=customer_required"
+    );
+
+    mockAuthenticatedUser(["CUSTOMER", "ORGANIZATION"]);
+    const multi = await requireCustomer("/cart");
+    expect(multi.roles).toContain("CUSTOMER");
+
+    mockAuthenticatedUser([]);
+    const fresh = await requireCustomer("/cart");
+    expect(fresh.roles).toEqual([]);
   });
 
   it("redirects global ADMIN with 0 org memberships to /admin", async () => {
@@ -68,8 +113,8 @@ describe("Web role routing & guards (V2-04)", () => {
     await expect(requireOrgContext()).rejects.toThrow("NEXT_REDIRECT:/admin");
   });
 
-  it("preserves /register/org onboarding for fresh non-mobile accounts with 0 memberships and no portal role", async () => {
-    mockAuthenticatedUser([]);
+  it("preserves /register/org onboarding for fresh non-org accounts with 0 memberships", async () => {
+    mockAuthenticatedUser(["CUSTOMER"]);
     mocks.listMyMemberships.mockResolvedValue([]);
     await expect(requireOrgContext()).rejects.toThrow("NEXT_REDIRECT:/register/org");
   });
@@ -95,11 +140,14 @@ describe("Web role routing & guards (V2-04)", () => {
     expect(ctx.activeOrganization.organizationId).toBe("org-1");
   });
 
-  it("honors explicit /register/org next redirect during login while keeping default role landings through /org membership check", () => {
+  it("resolves default landing paths by role and rejects unsafe external next URLs", () => {
     expect(resolveAuthRedirect("/register/org", ["CUSTOMER"])).toBe("/register/org");
+    expect(resolveAuthRedirect("/products/p-1", ["CUSTOMER"])).toBe("/products/p-1");
+    expect(resolveAuthRedirect("https://evil.example/steal", ["CUSTOMER"])).toBe("/");
+    expect(resolveAuthRedirect("//evil.example", ["TECHNICIAN"])).toBe("/technician");
     expect(resolveAuthRedirect(null, ["ADMIN"])).toBe("/admin");
-    expect(resolveAuthRedirect(null, ["TECHNICIAN"])).toBe("/org");
-    expect(resolveAuthRedirect(null, ["CUSTOMER"])).toBe("/org");
     expect(resolveAuthRedirect(null, ["ORGANIZATION"])).toBe("/org");
+    expect(resolveAuthRedirect(null, ["TECHNICIAN"])).toBe("/technician");
+    expect(resolveAuthRedirect(null, ["CUSTOMER"])).toBe("/");
   });
 });
