@@ -19,7 +19,7 @@ import { ErrorState } from "@/shared/ui/error-state";
 import { Input } from "@/shared/ui/input";
 import { Skeleton } from "@/shared/ui/skeleton";
 
-const TERMINAL_RUN_STATUSES = new Set(["COMPLETED", "FAILED", "CANCELLED"]);
+const AI_POLL_INTERVAL_MS = 2_000;
 
 export function CustomerAiView() {
   const queryClient = useQueryClient();
@@ -49,10 +49,14 @@ export function CustomerAiView() {
     queryKey: ["customer-ai-messages", activeId],
     queryFn: () => customerClientApi.listAiMessages(activeId!),
     enabled: Boolean(activeId),
+    // Continue polling cleanly for >8s whenever conversation remains busy;
+    // stops automatically on COMPLETED/FAILED/CANCELLED (busy=false) and on unmount.
+    refetchInterval: (query) => (query.state.data?.busy ? AI_POLL_INTERVAL_MS : false),
+    refetchIntervalInBackground: false,
   });
 
   const turns = messagesView?.items ?? [];
-  const isBusy = Boolean(messagesView?.busy);
+  const isBusy = Boolean(messagesView?.busy) && !msgError;
 
   const createMut = useMutation({
     mutationFn: () => customerClientApi.createAiConversation(),
@@ -85,21 +89,12 @@ export function CustomerAiView() {
       }
       const messageId = pendingDraftRef.current.messageId;
 
-      const run = await customerClientApi.createAiRun(convId, {
+      await customerClientApi.createAiRun(convId, {
         message_id: messageId,
         expected_version: expectedVersion,
         message: text,
       });
 
-      if (run.run_id && !TERMINAL_RUN_STATUSES.has(run.status)) {
-        for (let i = 0; i < 10; i++) {
-          await new Promise((r) => setTimeout(r, 800));
-          const polled = await customerClientApi.getAiRun(convId, run.run_id).catch(() => null);
-          if (polled && TERMINAL_RUN_STATUSES.has(polled.status)) {
-            break;
-          }
-        }
-      }
       return convId;
     },
     onSuccess: (convId) => {

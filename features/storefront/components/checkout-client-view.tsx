@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { LoaderCircle, AlertCircle } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { LoaderCircle, AlertCircle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
 import { formatVnd } from "@/features/storefront/lib/format";
@@ -32,7 +32,12 @@ export function CheckoutClientView() {
   });
 
   const hasInstallation = Boolean(cart?.installationOfferingId);
-  const { data: affiliatedServices = [] } = useQuery({
+  const {
+    data: affiliatedServices = [],
+    isLoading: installLoading,
+    isError: installError,
+    refetch: refetchInstall,
+  } = useQuery({
     queryKey: ["affiliated-services", cart?.merchantId],
     queryFn: () => customerClientApi.listAffiliatedServices(cart!.merchantId!),
     enabled: Boolean(hasInstallation && cart?.merchantId),
@@ -43,17 +48,48 @@ export function CheckoutClientView() {
     [affiliatedServices, cart?.installationOfferingId]
   );
 
+  // Authoritative resolution: explicit 0 VND from backend is valid; missing offering or null price is unresolved.
+  const installPricingResolved =
+    !hasInstallation ||
+    (!installLoading &&
+      !installError &&
+      selectedInstallService !== null &&
+      typeof selectedInstallService.basePrice === "number" &&
+      Number.isFinite(selectedInstallService.basePrice));
+
+  const offeringConsentKey = selectedInstallService
+    ? `${selectedInstallService.id}:${selectedInstallService.providerId}:${selectedInstallService.basePrice}`
+    : null;
+
   const [selectedAddressId, setSelectedAddressId] = React.useState<string>("");
   const [paymentMethod, setPaymentMethod] = React.useState<"COD" | "VNPAY">("COD");
-  const [installConsentAccepted, setInstallConsentAccepted] = React.useState(false);
+  const [consentedOfferingKey, setConsentedOfferingKey] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const idempotencyRef = React.useRef<{ fingerprint: string; key: string } | null>(null);
+
+  const installConsentAccepted =
+    offeringConsentKey !== null && consentedOfferingKey === offeringConsentKey;
+
+  const clearInstallMut = useMutation({
+    mutationFn: () => customerClientApi.clearCartInstallation(cart?.version),
+    onSuccess: (next) => {
+      setConsentedOfferingKey(null);
+      queryClient.setQueryData(["customer-cart"], next);
+      toast.success("Đã bỏ dịch vụ lắp đặt khỏi đơn hàng");
+    },
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : "Không thể bỏ dịch vụ lắp đặt"),
+  });
 
   const effectivePaymentMethod: "COD" | "VNPAY" = hasInstallation ? "VNPAY" : paymentMethod;
   const effectiveAddressId =
     selectedAddressId || (addresses.find((a) => a.isDefault) ?? addresses[0])?.id || "";
-  const installFee = hasInstallation ? (selectedInstallService?.basePrice ?? 0) : 0;
-  const grandTotal = (cart?.subtotal ?? 0) + installFee;
+  const resolvedInstallFee =
+    hasInstallation && installPricingResolved && selectedInstallService?.basePrice != null
+      ? selectedInstallService.basePrice
+      : null;
+  const grandTotal =
+    resolvedInstallFee !== null ? (cart?.subtotal ?? 0) + resolvedInstallFee : null;
 
   async function handleSubmit() {
     if (!cart || cart.items.length === 0) {
@@ -62,6 +98,10 @@ export function CheckoutClientView() {
     }
     if (!effectiveAddressId) {
       toast.error("Vui lòng chọn địa chỉ giao hàng");
+      return;
+    }
+    if (hasInstallation && !installPricingResolved) {
+      toast.error("Chưa tải được giá dịch vụ lắp đặt. Vui lòng thử lại hoặc bỏ lắp đặt.");
       return;
     }
     if (hasInstallation && !installConsentAccepted) {
@@ -139,6 +179,11 @@ export function CheckoutClientView() {
     );
   }
 
+  const checkoutDisabled =
+    submitting ||
+    !effectiveAddressId ||
+    (hasInstallation && (!installPricingResolved || !installConsentAccepted));
+
   return (
     <div className="grid gap-6 lg:grid-cols-3">
       <div className="flex flex-col gap-6 lg:col-span-2">
@@ -188,30 +233,80 @@ export function CheckoutClientView() {
               <CardTitle className="text-base">Dịch vụ lắp đặt kèm theo</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-3 text-sm">
-              <div className="rounded-lg border border-border p-3">
-                <p className="font-medium">
-                  {selectedInstallService?.name || "Dịch vụ lắp đặt đã chọn"}
-                </p>
-                {selectedInstallService?.providerName ? (
+              {installLoading ? (
+                <div className="flex flex-col gap-2">
+                  <Skeleton className="h-5 w-48" />
+                  <Skeleton className="h-4 w-32" />
                   <p className="text-xs text-muted-foreground">
-                    Đơn vị thực hiện: {selectedInstallService.providerName}
+                    Đang tải đơn giá dịch vụ lắp đặt từ hệ thống...
                   </p>
-                ) : null}
-                <p className="mt-1 text-xs font-semibold text-primary">
-                  Phí lắp đặt: {formatVnd(selectedInstallService?.basePrice)}
-                </p>
-              </div>
-              <label className="flex cursor-pointer items-start gap-2.5 text-xs">
-                <input
-                  type="checkbox"
-                  checked={installConsentAccepted}
-                  onChange={(e) => setInstallConsentAccepted(e.target.checked)}
-                  className="mt-0.5"
-                />
-                <span>
-                  Tôi xác nhận đồng ý điều khoản lắp đặt và cho phép đơn vị kỹ thuật liên hệ điều phối sau khi giao hàng.
-                </span>
-              </label>
+                </div>
+              ) : !installPricingResolved ? (
+                <Alert variant="destructive">
+                  <AlertCircle />
+                  <AlertDescription className="flex flex-col gap-3">
+                    <span>
+                      Không thể xác minh đơn giá hoặc thông tin dịch vụ lắp đặt. Không thể thanh toán khi chưa có giá chính xác.
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => refetchInstall()}
+                      >
+                        <RefreshCw data-icon="inline-start" />
+                        Thử lại
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={clearInstallMut.isPending}
+                        onClick={() => clearInstallMut.mutate()}
+                      >
+                        Bỏ dịch vụ lắp đặt
+                      </Button>
+                    </div>
+                  </AlertDescription>
+                </Alert>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-border p-3">
+                    <div>
+                      <p className="font-medium">{selectedInstallService!.name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        Đơn vị thực hiện: {selectedInstallService!.providerName || selectedInstallService!.providerId}
+                      </p>
+                      <p className="mt-1 text-xs font-semibold text-primary">
+                        Phí lắp đặt: {formatVnd(selectedInstallService!.basePrice)}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={clearInstallMut.isPending}
+                      onClick={() => clearInstallMut.mutate()}
+                    >
+                      Bỏ lắp đặt
+                    </Button>
+                  </div>
+                  <label className="flex cursor-pointer items-start gap-2.5 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={installConsentAccepted}
+                      onChange={(e) =>
+                        setConsentedOfferingKey(e.target.checked ? offeringConsentKey : null)
+                      }
+                      className="mt-0.5"
+                    />
+                    <span>
+                      Tôi xác nhận đồng ý điều khoản lắp đặt và cho phép đơn vị kỹ thuật liên hệ điều phối sau khi giao hàng.
+                    </span>
+                  </label>
+                </>
+              )}
             </CardContent>
           </Card>
         ) : null}
@@ -281,24 +376,24 @@ export function CheckoutClientView() {
           {hasInstallation ? (
             <div className="flex justify-between text-xs text-muted-foreground">
               <span>Phí lắp đặt</span>
-              <span className="font-medium text-foreground">{formatVnd(installFee)}</span>
+              <span className="font-medium text-foreground">
+                {resolvedInstallFee !== null ? formatVnd(resolvedInstallFee) : "Chưa xác định"}
+              </span>
             </div>
           ) : null}
           <Separator />
           <div className="flex justify-between text-base font-bold">
             <span>Tổng thanh toán</span>
-            <span className="text-primary">{formatVnd(grandTotal)}</span>
+            <span className="text-primary">
+              {grandTotal !== null ? formatVnd(grandTotal) : "Đang cập nhật"}
+            </span>
           </div>
         </CardContent>
         <CardFooter>
           <Button
             className="w-full"
             onClick={handleSubmit}
-            disabled={
-              submitting ||
-              !effectiveAddressId ||
-              (hasInstallation && !installConsentAccepted)
-            }
+            disabled={checkoutDisabled}
           >
             {submitting ? (
               <LoaderCircle className="animate-spin" data-icon="inline-start" aria-hidden="true" />
