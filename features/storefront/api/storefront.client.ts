@@ -218,7 +218,7 @@ export const customerClientApi = {
 
   acceptCompletion: (id: string, version?: number) =>
     requestGateway<BookingSummary>({
-      url: `/bookings/${encodeURIComponent(id)}/accept-completion`,
+      url: `/bookings/${encodeURIComponent(id)}/accept`,
       method: "POST",
       headers: gatewayHeaders({ personal: true, version }),
     }),
@@ -261,11 +261,17 @@ export const customerClientApi = {
       },
     }),
 
-  createPaymentAttempt: (orderId: string, idempotencyKey: string) =>
+  createPaymentAttempt: (orderId: string, idempotencyKey: string, returnUrl?: string) =>
     requestGateway<{ paymentUrl?: string | null; attemptId?: string | null }>({
       url: `/orders/${encodeURIComponent(orderId)}/payment-attempts`,
       method: "POST",
-      data: { provider: "VNPAY" },
+      data: {
+        returnUrl:
+          returnUrl ??
+          (typeof window !== "undefined"
+            ? `${window.location.origin}/orders/${encodeURIComponent(orderId)}?paymentReturn=1`
+            : undefined),
+      },
       headers: {
         ...gatewayHeaders({ personal: true }),
         "Idempotency-Key": idempotencyKey,
@@ -337,11 +343,69 @@ export const technicianClientApi = {
       headers: gatewayHeaders({ personal: true }),
     }),
 
-  transitionJob: (id: string, action: "accept" | "decline" | "start-work" | "complete", body?: Record<string, unknown>, version?: number) =>
+  updateOnlineStatus: (online: boolean) =>
+    requestGateway<{ id: string; isOnline?: boolean; online?: boolean }>({
+      url: "/technicians/me/online-status",
+      method: "PATCH",
+      data: { online },
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  acceptOffer: (id: string, version?: number) =>
     requestGateway<BookingSummary>({
-      url: `/bookings/${encodeURIComponent(id)}/${action}`,
+      url: `/bookings/${encodeURIComponent(id)}/offer-accept`,
       method: "POST",
-      data: body ?? {},
+      data: {},
+      headers: gatewayHeaders({ personal: true, version }),
+    }),
+
+  declineOffer: (id: string, reason: string, version?: number) =>
+    requestGateway<BookingSummary>({
+      url: `/bookings/${encodeURIComponent(id)}/offer-decline`,
+      method: "POST",
+      data: { reason },
+      headers: gatewayHeaders({ personal: true, version }),
+    }),
+
+  createWorkUpdate: (
+    id: string,
+    body: {
+      kind: "ARRIVED" | "DIAGNOSED" | "STARTED" | "IN_PROGRESS" | "NOTE" | "COMPLETED";
+      note?: string;
+    },
+    version?: number
+  ) =>
+    requestGateway<BookingSummary>({
+      url: `/bookings/${encodeURIComponent(id)}/work-updates`,
+      method: "POST",
+      data: body,
+      headers: {
+        ...gatewayHeaders({ personal: true, version }),
+        "Idempotency-Key": `web-wu-${crypto.randomUUID()}`,
+      },
+    }),
+
+  markWaitingForParts: (id: string, reason: string, version?: number) =>
+    requestGateway<BookingSummary>({
+      url: `/bookings/${encodeURIComponent(id)}/waiting-for-parts`,
+      method: "POST",
+      data: { reason },
+      headers: gatewayHeaders({ personal: true, version }),
+    }),
+
+  resumeFromParts: (id: string, note?: string, version?: number) =>
+    requestGateway<BookingSummary>({
+      url: `/bookings/${encodeURIComponent(id)}/resume-from-parts`,
+      method: "POST",
+      data: note ? { note } : {},
+      headers: gatewayHeaders({ personal: true, version }),
+    }),
+
+  submitCompletion: (id: string, workSummary: string, version?: number) =>
+    requestGateway<BookingSummary>({
+      url: `/bookings/${encodeURIComponent(id)}/complete`,
+      method: "POST",
+      data: { workSummary, evidenceIds: [] },
       headers: gatewayHeaders({ personal: true, version }),
     }),
 
