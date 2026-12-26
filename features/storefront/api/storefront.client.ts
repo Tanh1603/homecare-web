@@ -69,6 +69,54 @@ export interface NotificationItem {
   createdAt?: string | null;
 }
 
+export interface AiUiBlock {
+  type: string;
+  title?: string | null;
+  name?: string | null;
+  summary?: string | null;
+  [key: string]: unknown;
+}
+
+export interface AiMessageTurnView {
+  run_id: string;
+  message_id: string;
+  version: number;
+  prompt: string;
+  reply?: string | null;
+  reply_kind?: string | null;
+  requested_fields?: string[];
+  ui_blocks?: AiUiBlock[];
+  status: "QUEUED" | "RUNNING" | "STREAMING" | "COMPLETED" | "FAILED" | "CANCELLED";
+  created_at: string;
+  completed_at?: string | null;
+}
+
+export interface AiConversationMessagesView {
+  conversation_id: string;
+  version: number;
+  busy: boolean;
+  active_run_id?: string | null;
+  items: AiMessageTurnView[];
+  has_more: boolean;
+}
+
+export interface AiRunView {
+  run_id: string;
+  message_id?: string;
+  version?: number;
+  reply?: string | null;
+  status: "QUEUED" | "RUNNING" | "STREAMING" | "COMPLETED" | "FAILED" | "CANCELLED";
+  ui_blocks?: AiUiBlock[];
+}
+
+export interface WorkEvidenceUploadResponse {
+  id: string;
+  bookingId?: string;
+  contentType?: string | null;
+  sizeBytes?: number;
+  signedUrl?: string | null;
+}
+
 interface PageEnvelope<T> {
   items?: T[];
   content?: T[];
@@ -337,41 +385,30 @@ export const customerClientApi = {
       headers: gatewayHeaders({ personal: true }),
     }),
 
-  listAiMessages: async (conversationId: string) =>
-    itemsOf(
-      await requestGateway<
-        Array<{ id: string; role: string; content?: string | null; text?: string | null; createdAt?: string | null }> |
-        PageEnvelope<{ id: string; role: string; content?: string | null; text?: string | null; createdAt?: string | null }>
-      >({
-        url: `/ai/conversations/${encodeURIComponent(conversationId)}/messages?limit=50`,
-        method: "GET",
-        headers: gatewayHeaders({ personal: true }),
-      })
-    ),
+  listAiMessages: (conversationId: string) =>
+    requestGateway<AiConversationMessagesView>({
+      url: `/ai/conversations/${encodeURIComponent(conversationId)}/messages?limit=50`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    }),
 
-  createAiRun: (conversationId: string, message: string) =>
-    requestGateway<{
-      run_id?: string;
-      runId?: string;
-      id?: string;
-      status?: string;
-      assistant_message?: string | null;
-      message?: string | null;
-    }>({
+  createAiRun: (
+    conversationId: string,
+    body: {
+      message_id: string;
+      expected_version: number;
+      message: string;
+    }
+  ) =>
+    requestGateway<AiRunView>({
       url: `/ai/conversations/${encodeURIComponent(conversationId)}/runs`,
       method: "POST",
-      data: { message, content: message },
+      data: body,
       headers: gatewayHeaders({ personal: true }),
     }),
 
   getAiRun: (conversationId: string, runId: string) =>
-    requestGateway<{
-      run_id?: string;
-      runId?: string;
-      status?: string;
-      assistant_message?: string | null;
-      message?: string | null;
-    }>({
+    requestGateway<AiRunView>({
       url: `/ai/conversations/${encodeURIComponent(conversationId)}/runs/${encodeURIComponent(runId)}`,
       method: "GET",
       headers: gatewayHeaders({ personal: true }),
@@ -471,7 +508,7 @@ export const technicianClientApi = {
   uploadWorkEvidence: (bookingId: string, file: File) => {
     const formData = new FormData();
     formData.append("file", file);
-    return requestGateway<{ id: string; url?: string | null; readUrl?: string | null }>({
+    return requestGateway<WorkEvidenceUploadResponse>({
       url: `/bookings/${encodeURIComponent(bookingId)}/work-evidence`,
       method: "POST",
       data: formData,

@@ -31,14 +31,29 @@ export function CheckoutClientView() {
     queryFn: () => customerClientApi.listAddresses(),
   });
 
+  const hasInstallation = Boolean(cart?.installationOfferingId);
+  const { data: affiliatedServices = [] } = useQuery({
+    queryKey: ["affiliated-services", cart?.merchantId],
+    queryFn: () => customerClientApi.listAffiliatedServices(cart!.merchantId!),
+    enabled: Boolean(hasInstallation && cart?.merchantId),
+  });
+
+  const selectedInstallService = React.useMemo(
+    () => affiliatedServices.find((s) => s.id === cart?.installationOfferingId) ?? null,
+    [affiliatedServices, cart?.installationOfferingId]
+  );
+
   const [selectedAddressId, setSelectedAddressId] = React.useState<string>("");
   const [paymentMethod, setPaymentMethod] = React.useState<"COD" | "VNPAY">("COD");
+  const [installConsentAccepted, setInstallConsentAccepted] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
+  const idempotencyRef = React.useRef<{ fingerprint: string; key: string } | null>(null);
 
-  const hasInstallation = Boolean(cart?.installationOfferingId);
   const effectivePaymentMethod: "COD" | "VNPAY" = hasInstallation ? "VNPAY" : paymentMethod;
   const effectiveAddressId =
     selectedAddressId || (addresses.find((a) => a.isDefault) ?? addresses[0])?.id || "";
+  const installFee = hasInstallation ? (selectedInstallService?.basePrice ?? 0) : 0;
+  const grandTotal = (cart?.subtotal ?? 0) + installFee;
 
   async function handleSubmit() {
     if (!cart || cart.items.length === 0) {
@@ -49,9 +64,23 @@ export function CheckoutClientView() {
       toast.error("Vui lòng chọn địa chỉ giao hàng");
       return;
     }
+    if (hasInstallation && !installConsentAccepted) {
+      toast.error("Vui lòng xác nhận đồng ý điều khoản dịch vụ lắp đặt");
+      return;
+    }
+
+    // Keep the exact same Idempotency-Key across retries of the identical checkout payload
+    const fingerprint = `${cart.cartId ?? ""}:${cart.version}:${effectiveAddressId}:${effectivePaymentMethod}:${cart.installationOfferingId ?? ""}`;
+    if (!idempotencyRef.current || idempotencyRef.current.fingerprint !== fingerprint) {
+      idempotencyRef.current = {
+        fingerprint,
+        key: `web-ord-${crypto.randomUUID()}`,
+      };
+    }
+    const idempotencyKey = idempotencyRef.current.key;
+
     setSubmitting(true);
     try {
-      const idempotencyKey = `web-ord-${crypto.randomUUID()}`;
       const order = await customerClientApi.createOrder({
         items: cart.items.map((i) => ({
           productId: i.productId,
@@ -62,9 +91,10 @@ export function CheckoutClientView() {
         paymentMethod: effectivePaymentMethod,
         installOfferingId: cart.installationOfferingId,
         serviceAddressId: hasInstallation ? effectiveAddressId : null,
-        installConsentAccepted: hasInstallation ? true : undefined,
+        installConsentAccepted: hasInstallation ? installConsentAccepted : undefined,
         idempotencyKey,
       });
+      idempotencyRef.current = null;
       await queryClient.invalidateQueries({ queryKey: ["customer-cart"] });
       await queryClient.invalidateQueries({ queryKey: ["customer-orders"] });
 
@@ -72,7 +102,7 @@ export function CheckoutClientView() {
         const returnUrl = `${window.location.origin}/orders/${encodeURIComponent(order.id)}?paymentReturn=1`;
         const attempt = await customerClientApi.createPaymentAttempt(
           order.id,
-          `web-pay-${crypto.randomUUID()}`,
+          `web-pay-${order.id}`,
           returnUrl
         );
         if (attempt.paymentUrl) {
@@ -152,6 +182,40 @@ export function CheckoutClientView() {
           </CardContent>
         </Card>
 
+        {hasInstallation ? (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Dịch vụ lắp đặt kèm theo</CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3 text-sm">
+              <div className="rounded-lg border border-border p-3">
+                <p className="font-medium">
+                  {selectedInstallService?.name || "Dịch vụ lắp đặt đã chọn"}
+                </p>
+                {selectedInstallService?.providerName ? (
+                  <p className="text-xs text-muted-foreground">
+                    Đơn vị thực hiện: {selectedInstallService.providerName}
+                  </p>
+                ) : null}
+                <p className="mt-1 text-xs font-semibold text-primary">
+                  Phí lắp đặt: {formatVnd(selectedInstallService?.basePrice)}
+                </p>
+              </div>
+              <label className="flex cursor-pointer items-start gap-2.5 text-xs">
+                <input
+                  type="checkbox"
+                  checked={installConsentAccepted}
+                  onChange={(e) => setInstallConsentAccepted(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  Tôi xác nhận đồng ý điều khoản lắp đặt và cho phép đơn vị kỹ thuật liên hệ điều phối sau khi giao hàng.
+                </span>
+              </label>
+            </CardContent>
+          </Card>
+        ) : null}
+
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Phương thức thanh toán</CardTitle>
@@ -215,21 +279,26 @@ export function CheckoutClientView() {
             ))}
           </ul>
           {hasInstallation ? (
-            <p className="text-xs text-muted-foreground">
-              Đã kèm dịch vụ lắp đặt (đồng ý điều khoản lắp đặt khi đặt hàng).
-            </p>
+            <div className="flex justify-between text-xs text-muted-foreground">
+              <span>Phí lắp đặt</span>
+              <span className="font-medium text-foreground">{formatVnd(installFee)}</span>
+            </div>
           ) : null}
           <Separator />
           <div className="flex justify-between text-base font-bold">
-            <span>Tổng tạm tính</span>
-            <span className="text-primary">{formatVnd(cart.subtotal)}</span>
+            <span>Tổng thanh toán</span>
+            <span className="text-primary">{formatVnd(grandTotal)}</span>
           </div>
         </CardContent>
         <CardFooter>
           <Button
             className="w-full"
             onClick={handleSubmit}
-            disabled={submitting || !effectiveAddressId}
+            disabled={
+              submitting ||
+              !effectiveAddressId ||
+              (hasInstallation && !installConsentAccepted)
+            }
           >
             {submitting ? (
               <LoaderCircle className="animate-spin" data-icon="inline-start" aria-hidden="true" />
