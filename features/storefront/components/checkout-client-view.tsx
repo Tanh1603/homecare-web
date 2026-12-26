@@ -3,10 +3,11 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { LoaderCircle, AlertCircle, RefreshCw } from "lucide-react";
+import { AlertCircle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
 import { formatVnd } from "@/features/storefront/lib/format";
+import { cn } from "@/shared/lib/utils";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import {
@@ -16,8 +17,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/shared/ui/card";
+import { Checkbox } from "@/shared/ui/checkbox";
+import { Label } from "@/shared/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/shared/ui/radio-group";
 import { Separator } from "@/shared/ui/separator";
 import { Skeleton } from "@/shared/ui/skeleton";
+import { Spinner } from "@/shared/ui/spinner";
 
 export function CheckoutClientView() {
   const router = useRouter();
@@ -64,7 +69,6 @@ export function CheckoutClientView() {
   const [selectedAddressId, setSelectedAddressId] = React.useState<string>("");
   const [paymentMethod, setPaymentMethod] = React.useState<"COD" | "VNPAY">("COD");
   const [consentedOfferingKey, setConsentedOfferingKey] = React.useState<string | null>(null);
-  const [submitting, setSubmitting] = React.useState(false);
   const idempotencyRef = React.useRef<{ fingerprint: string; key: string } | null>(null);
 
   const installConsentAccepted =
@@ -91,7 +95,55 @@ export function CheckoutClientView() {
   const grandTotal =
     resolvedInstallFee !== null ? (cart?.subtotal ?? 0) + resolvedInstallFee : null;
 
-  async function handleSubmit() {
+  const submitOrderMut = useMutation({
+    mutationFn: async (idempotencyKey: string) => {
+      if (!cart) {
+        throw new Error("Giỏ hàng đang trống");
+      }
+      const order = await customerClientApi.createOrder({
+        items: cart.items.map((i) => ({
+          productId: i.productId,
+          quantity: i.quantity,
+          targetDeviceId: i.targetDeviceId ?? null,
+        })),
+        shippingAddressId: effectiveAddressId,
+        paymentMethod: effectivePaymentMethod,
+        installOfferingId: cart.installationOfferingId,
+        serviceAddressId: hasInstallation ? effectiveAddressId : null,
+        installConsentAccepted: hasInstallation ? installConsentAccepted : undefined,
+        idempotencyKey,
+      });
+
+      if (effectivePaymentMethod === "VNPAY") {
+        const returnUrl = `${window.location.origin}/orders/${encodeURIComponent(order.id)}?paymentReturn=1`;
+        const attempt = await customerClientApi.createPaymentAttempt(
+          order.id,
+          `web-pay-${order.id}`,
+          returnUrl
+        );
+        return { order, paymentUrl: attempt.paymentUrl ?? null };
+      }
+
+      return { order, paymentUrl: null };
+    },
+    onSuccess: async ({ order, paymentUrl }) => {
+      idempotencyRef.current = null;
+      await queryClient.invalidateQueries({ queryKey: ["customer-cart"] });
+      await queryClient.invalidateQueries({ queryKey: ["customer-orders"] });
+
+      if (paymentUrl) {
+        window.location.assign(paymentUrl);
+        return;
+      }
+      toast.success("Đặt hàng thành công!");
+      router.push(`/orders/${order.id}`);
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Không thể tạo đơn hàng");
+    },
+  });
+
+  function handleSubmit() {
     if (!cart || cart.items.length === 0) {
       toast.error("Giỏ hàng đang trống");
       return;
@@ -109,7 +161,6 @@ export function CheckoutClientView() {
       return;
     }
 
-    // Keep the exact same Idempotency-Key across retries of the identical checkout payload
     const fingerprint = `${cart.cartId ?? ""}:${cart.version}:${effectiveAddressId}:${effectivePaymentMethod}:${cart.installationOfferingId ?? ""}`;
     if (!idempotencyRef.current || idempotencyRef.current.fingerprint !== fingerprint) {
       idempotencyRef.current = {
@@ -117,46 +168,7 @@ export function CheckoutClientView() {
         key: `web-ord-${crypto.randomUUID()}`,
       };
     }
-    const idempotencyKey = idempotencyRef.current.key;
-
-    setSubmitting(true);
-    try {
-      const order = await customerClientApi.createOrder({
-        items: cart.items.map((i) => ({
-          productId: i.productId,
-          quantity: i.quantity,
-          targetDeviceId: i.targetDeviceId ?? null,
-        })),
-        shippingAddressId: effectiveAddressId,
-        paymentMethod: effectivePaymentMethod,
-        installOfferingId: cart.installationOfferingId,
-        serviceAddressId: hasInstallation ? effectiveAddressId : null,
-        installConsentAccepted: hasInstallation ? installConsentAccepted : undefined,
-        idempotencyKey,
-      });
-      idempotencyRef.current = null;
-      await queryClient.invalidateQueries({ queryKey: ["customer-cart"] });
-      await queryClient.invalidateQueries({ queryKey: ["customer-orders"] });
-
-      if (effectivePaymentMethod === "VNPAY") {
-        const returnUrl = `${window.location.origin}/orders/${encodeURIComponent(order.id)}?paymentReturn=1`;
-        const attempt = await customerClientApi.createPaymentAttempt(
-          order.id,
-          `web-pay-${order.id}`,
-          returnUrl
-        );
-        if (attempt.paymentUrl) {
-          window.location.assign(attempt.paymentUrl);
-          return;
-        }
-      }
-      toast.success("Đặt hàng thành công!");
-      router.push(`/orders/${order.id}`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Không thể tạo đơn hàng");
-    } finally {
-      setSubmitting(false);
-    }
+    submitOrderMut.mutate(idempotencyRef.current.key);
   }
 
   if (cartLoading || addrLoading) {
@@ -180,7 +192,7 @@ export function CheckoutClientView() {
   }
 
   const checkoutDisabled =
-    submitting ||
+    submitOrderMut.isPending ||
     !effectiveAddressId ||
     (hasInstallation && (!installPricingResolved || !installConsentAccepted));
 
@@ -199,30 +211,37 @@ export function CheckoutClientView() {
                 Chưa có địa chỉ nào. Vui lòng thêm địa chỉ trong trang Tài khoản.
               </p>
             ) : (
-              <div className="flex flex-col gap-2">
-                {addresses.map((addr) => (
-                  <label
-                    key={addr.id}
-                    className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm ${
-                      effectiveAddressId === addr.id ? "border-primary bg-accent/40" : "border-border"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="address"
-                      checked={effectiveAddressId === addr.id}
-                      onChange={() => setSelectedAddressId(addr.id)}
-                      className="mt-1"
-                    />
-                    <div>
-                      <p className="font-medium">
-                        {addr.recipientName || addr.label || "Địa chỉ nhận hàng"}
-                      </p>
-                      <p className="text-xs text-muted-foreground">{addr.formattedAddress}</p>
-                    </div>
-                  </label>
-                ))}
-              </div>
+              <RadioGroup
+                value={effectiveAddressId}
+                onValueChange={setSelectedAddressId}
+                className="flex flex-col gap-2"
+              >
+                {addresses.map((addr) => {
+                  const radioId = `checkout-address-${addr.id}`;
+                  return (
+                    <Label
+                      key={addr.id}
+                      htmlFor={radioId}
+                      className={cn(
+                        "flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm font-normal",
+                        effectiveAddressId === addr.id
+                          ? "border-primary bg-accent/40"
+                          : "border-border"
+                      )}
+                    >
+                      <RadioGroupItem id={radioId} value={addr.id} className="mt-0.5" />
+                      <div className="flex flex-col gap-0.5">
+                        <span className="font-medium">
+                          {addr.recipientName || addr.label || "Địa chỉ nhận hàng"}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {addr.formattedAddress}
+                        </span>
+                      </div>
+                    </Label>
+                  );
+                })}
+              </RadioGroup>
             )}
           </CardContent>
         </Card>
@@ -292,19 +311,22 @@ export function CheckoutClientView() {
                       Bỏ lắp đặt
                     </Button>
                   </div>
-                  <label className="flex cursor-pointer items-start gap-2.5 text-xs">
-                    <input
-                      type="checkbox"
+                  <div className="flex items-start gap-2.5">
+                    <Checkbox
+                      id="checkout-install-consent"
                       checked={installConsentAccepted}
-                      onChange={(e) =>
-                        setConsentedOfferingKey(e.target.checked ? offeringConsentKey : null)
+                      onCheckedChange={(checked) =>
+                        setConsentedOfferingKey(checked === true ? offeringConsentKey : null)
                       }
                       className="mt-0.5"
                     />
-                    <span>
+                    <Label
+                      htmlFor="checkout-install-consent"
+                      className="cursor-pointer text-xs font-normal leading-relaxed"
+                    >
                       Tôi xác nhận đồng ý điều khoản lắp đặt và cho phép đơn vị kỹ thuật liên hệ điều phối sau khi giao hàng.
-                    </span>
-                  </label>
+                    </Label>
+                  </div>
                 </>
               )}
             </CardContent>
@@ -324,34 +346,40 @@ export function CheckoutClientView() {
                 </AlertDescription>
               </Alert>
             ) : null}
-            <div className="grid gap-2 sm:grid-cols-2">
+            <RadioGroup
+              value={effectivePaymentMethod}
+              onValueChange={(val) => {
+                if (val === "COD" || val === "VNPAY") {
+                  setPaymentMethod(val);
+                }
+              }}
+              className="grid gap-2 sm:grid-cols-2"
+            >
               {(["COD", "VNPAY"] as const).map((m) => {
                 const disabled = hasInstallation && m === "COD";
+                const radioId = `checkout-payment-${m.toLowerCase()}`;
                 return (
-                  <label
+                  <Label
                     key={m}
-                    className={`flex items-center gap-2 rounded-lg border p-3 text-sm font-medium ${
-                      disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"
-                    } ${
-                      effectivePaymentMethod === m ? "border-primary bg-accent/40" : "border-border"
-                    }`}
+                    htmlFor={radioId}
+                    className={cn(
+                      "flex items-center gap-2.5 rounded-lg border p-3 text-sm font-medium",
+                      disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
+                      effectivePaymentMethod === m
+                        ? "border-primary bg-accent/40"
+                        : "border-border"
+                    )}
                   >
-                    <input
-                      type="radio"
-                      name="paymentMethod"
-                      disabled={disabled}
-                      checked={effectivePaymentMethod === m}
-                      onChange={() => setPaymentMethod(m)}
-                    />
+                    <RadioGroupItem id={radioId} value={m} disabled={disabled} />
                     <span>
                       {m === "COD"
                         ? "Thanh toán khi nhận hàng (COD)"
                         : "Thanh toán trực tuyến VNPay"}
                     </span>
-                  </label>
+                  </Label>
                 );
               })}
-            </div>
+            </RadioGroup>
           </CardContent>
         </Card>
       </div>
@@ -395,9 +423,7 @@ export function CheckoutClientView() {
             onClick={handleSubmit}
             disabled={checkoutDisabled}
           >
-            {submitting ? (
-              <LoaderCircle className="animate-spin" data-icon="inline-start" aria-hidden="true" />
-            ) : null}
+            {submitOrderMut.isPending ? <Spinner data-icon="inline-start" /> : null}
             <span>
               {effectivePaymentMethod === "COD" ? "Đặt hàng (COD)" : "Thanh toán qua VNPay"}
             </span>

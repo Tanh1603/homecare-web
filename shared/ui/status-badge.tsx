@@ -16,6 +16,8 @@ const STATUS_CONFIG: Record<
   IN_PROGRESS: { label: "Đang xử lý", variant: "default" },
   ASSIGNED: { label: "Đã điều phối", variant: "default" },
   ALLOCATED: { label: "Đã phân bổ", variant: "default" },
+  OFFERED: { label: "Chờ nhận ca", variant: "warning" },
+  COMMITTED: { label: "Đã nhận ca", variant: "success" },
   AVAILABLE: { label: "Sẵn sàng", variant: "success" },
   BUSY: { label: "Đang bận", variant: "warning" },
   OFFLINE: { label: "Ngoại tuyến", variant: "secondary" },

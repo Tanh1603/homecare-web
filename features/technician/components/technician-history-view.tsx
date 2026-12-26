@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { History, RefreshCw } from "lucide-react";
 import { technicianClientApi } from "@/features/storefront/api/storefront.client";
-import { Badge } from "@/shared/ui/badge";
+import { StatusBadge } from "@/shared/ui/status-badge";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent } from "@/shared/ui/card";
 import { EmptyState } from "@/shared/ui/empty-state";
@@ -48,7 +48,7 @@ export function TechnicianHistoryView() {
               <Card className="transition-colors hover:border-primary/50">
                 <CardContent className="flex items-center justify-between gap-4 py-4">
                   <div className="flex flex-col gap-1.5">
-                    <Badge variant="secondary" className="w-fit">{job.status}</Badge>
+                    <StatusBadge status={job.status} domain="booking" />
                     <p className="font-semibold">{job.serviceName || "Công việc HomeCare"}</p>
                     <p className="text-xs text-muted-foreground">
                       {job.preferredStart ? new Date(job.preferredStart).toLocaleString("vi-VN") : "—"}

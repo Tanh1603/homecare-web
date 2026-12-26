@@ -7,6 +7,7 @@ import { Briefcase, Power, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { technicianClientApi } from "@/features/storefront/api/storefront.client";
 import { Badge } from "@/shared/ui/badge";
+import { StatusBadge } from "@/shared/ui/status-badge";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent } from "@/shared/ui/card";
 import { EmptyState } from "@/shared/ui/empty-state";
@@ -130,7 +131,7 @@ export function TechnicianDashboardView() {
                 <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex flex-col gap-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant="secondary">{job.status}</Badge>
+                      <StatusBadge status={job.status} domain="booking" />
                       <span className="font-mono text-xs text-muted-foreground">
                         {job.bookingCode || job.id.slice(0, 8)}
                       </span>

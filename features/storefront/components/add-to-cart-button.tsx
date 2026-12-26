@@ -2,11 +2,11 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { ShoppingCart, LoaderCircle } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ShoppingCart } from "lucide-react";
 import { toast } from "sonner";
-import { useQueryClient } from "@tanstack/react-query";
-import { GatewayApiError } from "@/shared/api/api-envelope";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
+import { GatewayApiError } from "@/shared/api/api-envelope";
 import { Button } from "@/shared/ui/button";
 import {
   Dialog,
@@ -16,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog";
+import { Spinner } from "@/shared/ui/spinner";
 
 export function AddToCartButton({
   productId,
@@ -34,28 +35,25 @@ export function AddToCartButton({
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [pending, setPending] = React.useState(false);
   const [confirmOpen, setConfirmOpen] = React.useState(false);
   const [expectedVersion, setExpectedVersion] = React.useState<number | undefined>(undefined);
 
-  async function handleAdd() {
-    if (!authenticated) {
-      router.push(`/login?next=${encodeURIComponent(returnPath)}`);
-      return;
-    }
-    setPending(true);
-    try {
+  const addMut = useMutation({
+    mutationFn: async () => {
       const current = await customerClientApi.getCart().catch(() => null);
       const currentVersion = current?.version;
       setExpectedVersion(currentVersion);
-      await customerClientApi.addCartItem({
+      return customerClientApi.addCartItem({
         productId,
         quantity,
         expectedVersion: currentVersion,
       });
+    },
+    onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["customer-cart"] });
       toast.success("Đã thêm sản phẩm vào giỏ hàng");
-    } catch (err) {
+    },
+    onError: async (err) => {
       if (err instanceof GatewayApiError && err.errorCode === "MIXED_MERCHANT_CART") {
         setConfirmOpen(true);
         return;
@@ -70,24 +68,23 @@ export function AddToCartButton({
         return;
       }
       toast.error(err instanceof Error ? err.message : "Không thể thêm vào giỏ hàng");
-    } finally {
-      setPending(false);
-    }
-  }
+    },
+  });
 
-  async function handleConfirmReplace() {
-    setPending(true);
-    try {
-      await customerClientApi.addCartItem({
+  const replaceMut = useMutation({
+    mutationFn: () =>
+      customerClientApi.addCartItem({
         productId,
         quantity,
         expectedVersion,
         replaceMerchant: true,
-      });
+      }),
+    onSuccess: async () => {
       setConfirmOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["customer-cart"] });
       toast.success("Đã thay thế giỏ hàng và thêm sản phẩm mới");
-    } catch (retryErr) {
+    },
+    onError: async (retryErr) => {
       if (retryErr instanceof GatewayApiError && retryErr.errorCode === "CART_VERSION_CONFLICT") {
         setConfirmOpen(false);
         await queryClient.invalidateQueries({ queryKey: ["customer-cart"] });
@@ -95,9 +92,17 @@ export function AddToCartButton({
         return;
       }
       toast.error(retryErr instanceof Error ? retryErr.message : "Không thể cập nhật giỏ hàng");
-    } finally {
-      setPending(false);
+    },
+  });
+
+  const pending = addMut.isPending || replaceMut.isPending;
+
+  function handleAdd() {
+    if (!authenticated) {
+      router.push(`/login?next=${encodeURIComponent(returnPath)}`);
+      return;
     }
+    addMut.mutate();
   }
 
   return (
@@ -109,7 +114,7 @@ export function AddToCartButton({
         className={className}
       >
         {pending ? (
-          <LoaderCircle className="animate-spin" data-icon="inline-start" aria-hidden="true" />
+          <Spinner data-icon="inline-start" />
         ) : (
           <ShoppingCart data-icon="inline-start" aria-hidden="true" />
         )}
@@ -136,9 +141,9 @@ export function AddToCartButton({
             <Button
               type="button"
               disabled={pending}
-              onClick={handleConfirmReplace}
+              onClick={() => replaceMut.mutate()}
             >
-              {pending ? "Đang thay thế..." : "Thay thế giỏ hàng"}
+              {replaceMut.isPending ? "Đang thay thế..." : "Thay thế giỏ hàng"}
             </Button>
           </DialogFooter>
         </DialogContent>

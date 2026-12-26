@@ -2,10 +2,11 @@
 
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { LoaderCircle, MessageSquarePlus, RefreshCw, Send, Sparkles } from "lucide-react";
+import { MessageSquarePlus, RefreshCw, Send, Sparkles, User } from "lucide-react";
 import { toast } from "sonner";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
 import { Badge } from "@/shared/ui/badge";
+import { Bubble, BubbleContent } from "@/shared/ui/bubble";
 import { Button } from "@/shared/ui/button";
 import {
   Card,
@@ -16,10 +17,55 @@ import {
 } from "@/shared/ui/card";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { ErrorState } from "@/shared/ui/error-state";
-import { Input } from "@/shared/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupTextarea,
+} from "@/shared/ui/input-group";
+import { Message, MessageAvatar, MessageContent } from "@/shared/ui/message";
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from "@/shared/ui/message-scroller";
+import { Separator } from "@/shared/ui/separator";
 import { Skeleton } from "@/shared/ui/skeleton";
+import { Spinner } from "@/shared/ui/spinner";
 
 const AI_POLL_INTERVAL_MS = 2_000;
+
+const QUICK_SUGGESTIONS = [
+  "Máy lạnh kêu to và không mát",
+  "Gợi ý linh kiện tụ điều hòa Daikin",
+  "Lịch bảo trì máy giặt định kỳ",
+];
+
+function AiTaskStatus({
+  status,
+}: {
+  status: "QUEUED" | "RUNNING" | "STREAMING" | "FAILED" | "CANCELLED";
+}) {
+  const isWorking =
+    status === "QUEUED" || status === "RUNNING" || status === "STREAMING";
+  return (
+    <Bubble variant={status === "FAILED" ? "destructive" : "outline"}>
+      <BubbleContent className="inline-flex items-center gap-2 text-xs">
+        {isWorking ? <Spinner className="size-3.5" /> : null}
+        <span>
+          {status === "FAILED"
+            ? "Trợ lý gặp lỗi khi xử lý lượt này. Bạn có thể gửi lại."
+            : status === "CANCELLED"
+              ? "Lượt xử lý đã bị hủy."
+              : "Trợ lý đang phân tích yêu cầu..."}
+        </span>
+      </BubbleContent>
+    </Bubble>
+  );
+}
 
 export function CustomerAiView() {
   const queryClient = useQueryClient();
@@ -49,8 +95,6 @@ export function CustomerAiView() {
     queryKey: ["customer-ai-messages", activeId],
     queryFn: () => customerClientApi.listAiMessages(activeId!),
     enabled: Boolean(activeId),
-    // Continue polling cleanly for >8s whenever conversation remains busy;
-    // stops automatically on COMPLETED/FAILED/CANCELLED (busy=false) and on unmount.
     refetchInterval: (query) => (query.state.data?.busy ? AI_POLL_INTERVAL_MS : false),
     refetchIntervalInBackground: false,
   });
@@ -83,7 +127,6 @@ export function CustomerAiView() {
         void queryClient.invalidateQueries({ queryKey: ["customer-ai-conversations"] });
       }
 
-      // Preserve the exact same message_id across retries of the same draft message
       if (!pendingDraftRef.current || pendingDraftRef.current.text !== text) {
         pendingDraftRef.current = { text, messageId: crypto.randomUUID() };
       }
@@ -140,7 +183,10 @@ export function CustomerAiView() {
           </Button>
 
           {convLoading ? (
-            <Skeleton className="h-24 w-full" />
+            <div className="flex flex-col gap-2">
+              <Skeleton className="h-8 w-full" />
+              <Skeleton className="h-8 w-full" />
+            </div>
           ) : convError ? (
             <ErrorState title="Lỗi tải lịch sử AI" onRetry={() => refetchConvs()} />
           ) : conversations.length === 0 ? (
@@ -149,20 +195,18 @@ export function CustomerAiView() {
             <ul className="flex flex-col gap-1.5">
               {conversations.map((c) => (
                 <li key={c.id}>
-                  <button
+                  <Button
                     type="button"
+                    size="sm"
+                    variant={activeId === c.id ? "secondary" : "ghost"}
+                    className="w-full justify-start truncate text-xs"
                     onClick={() => {
                       setSelectedId(c.id);
                       pendingDraftRef.current = null;
                     }}
-                    className={`w-full rounded-lg px-3 py-2 text-left text-xs transition-colors ${
-                      activeId === c.id
-                        ? "bg-primary/10 font-medium text-primary"
-                        : "hover:bg-secondary text-foreground"
-                    }`}
                   >
                     {c.title || `Tư vấn #${c.id.slice(0, 8)}`}
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>
@@ -170,89 +214,185 @@ export function CustomerAiView() {
         </CardContent>
       </Card>
 
-      <Card className="flex min-h-[420px] flex-col">
+      <Card className="flex min-h-115 flex-col">
         <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
           <CardTitle className="flex items-center gap-2 text-base">
             <Sparkles className="size-4 text-primary" aria-hidden="true" />
             Trợ lý AI HomeCare
-            {isBusy ? <Badge variant="secondary">Đang xử lý...</Badge> : null}
+            {isBusy ? (
+              <Badge variant="secondary" className="gap-1.5">
+                <Spinner className="size-3" />
+                Đang xử lý...
+              </Badge>
+            ) : null}
           </CardTitle>
           {activeId ? (
-            <Button size="sm" variant="ghost" onClick={() => refetchMessages()} aria-label="Tải lại hội thoại">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => refetchMessages()}
+              aria-label="Tải lại hội thoại"
+            >
               <RefreshCw />
             </Button>
           ) : null}
         </CardHeader>
-        <CardContent className="flex flex-1 flex-col gap-3 overflow-y-auto">
+
+        <Separator />
+
+        <CardContent className="flex flex-1 flex-col gap-3 pt-4">
           {!activeId ? (
-            <EmptyState
-              icon={Sparkles}
-              title="Bắt đầu tư vấn cùng AI"
-              description="Mô tả sự cố thiết bị để nhận gợi ý dịch vụ sửa chữa, linh kiện tương thích và hướng dẫn bảo trì. Mọi thao tác đặt lịch hoặc tạo đơn đều cần bạn xác nhận."
-            />
+            <div className="flex flex-1 flex-col items-center justify-center gap-4">
+              <EmptyState
+                icon={Sparkles}
+                title="Bắt đầu tư vấn cùng AI"
+                description="Mô tả sự cố thiết bị để nhận gợi ý dịch vụ sửa chữa, linh kiện tương thích và hướng dẫn bảo trì. Mọi thao tác đặt lịch hoặc tạo đơn đều cần bạn xác nhận."
+              />
+              <div className="flex flex-wrap justify-center gap-2">
+                {QUICK_SUGGESTIONS.map((item) => (
+                  <Button
+                    key={item}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={sendMut.isPending || isBusy}
+                    className="h-auto rounded-full px-3 py-1.5 text-xs font-normal"
+                    onClick={() => setDraft(item)}
+                  >
+                    {item}
+                  </Button>
+                ))}
+              </div>
+            </div>
           ) : msgLoading ? (
-            <div className="flex flex-col gap-2">
-              <Skeleton className="h-12 w-3/4" />
-              <Skeleton className="ml-auto h-12 w-2/3" />
+            <div className="flex flex-col gap-3">
+              <Skeleton className="h-12 w-3/4 rounded-xl" />
+              <Skeleton className="ml-auto h-12 w-2/3 rounded-xl" />
             </div>
           ) : msgError ? (
             <ErrorState title="Không tải được tin nhắn" onRetry={() => refetchMessages()} />
           ) : turns.length === 0 ? (
-            <EmptyState
-              icon={Sparkles}
-              title="Cuộc trò chuyện mới"
-              description="Hãy nhập câu hỏi bên dưới để bắt đầu."
-            />
-          ) : (
-            <div className="flex flex-col gap-4">
-              {turns.map((turn) => (
-                <div key={turn.message_id} className="flex flex-col gap-2">
-                  <div className="ml-auto max-w-[85%] rounded-xl bg-primary px-3.5 py-2.5 text-sm text-primary-foreground whitespace-pre-wrap">
-                    {turn.prompt}
-                  </div>
-                  {turn.reply ? (
-                    <div className="max-w-[85%] rounded-xl bg-secondary px-3.5 py-2.5 text-sm text-secondary-foreground whitespace-pre-wrap">
-                      {turn.reply}
-                    </div>
-                  ) : (
-                    <div className="max-w-[85%] rounded-xl border border-border bg-card px-3.5 py-2 text-xs text-muted-foreground">
-                      {turn.status === "FAILED"
-                        ? "Trợ lý gặp lỗi khi xử lý lượt này. Bạn có thể gửi lại."
-                        : turn.status === "CANCELLED"
-                          ? "Lượt xử lý đã bị hủy."
-                          : "Trợ lý đang phân tích yêu cầu..."}
-                    </div>
-                  )}
-                  {turn.ui_blocks && turn.ui_blocks.length > 0 ? (
-                    <div className="flex max-w-[85%] flex-wrap gap-2">
-                      {turn.ui_blocks.map((blk, idx) => (
-                        <Badge key={`${turn.message_id}-blk-${idx}`} variant="outline">
-                          {String(blk.title || blk.name || blk.type)}
-                        </Badge>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              ))}
+            <div className="flex flex-1 flex-col items-center justify-center gap-4">
+              <EmptyState
+                icon={Sparkles}
+                title="Cuộc trò chuyện mới"
+                description="Chọn một gợi ý nhanh hoặc nhập câu hỏi bên dưới để bắt đầu."
+              />
+              <div className="flex flex-wrap justify-center gap-2">
+                {QUICK_SUGGESTIONS.map((item) => (
+                  <Button
+                    key={item}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={sendMut.isPending || isBusy}
+                    className="h-auto rounded-full px-3 py-1.5 text-xs font-normal"
+                    onClick={() => setDraft(item)}
+                  >
+                    {item}
+                  </Button>
+                ))}
+              </div>
             </div>
+          ) : (
+            <MessageScrollerProvider>
+              <MessageScroller className="max-h-105 flex-1">
+              <MessageScrollerViewport>
+                <MessageScrollerContent className="gap-4 py-1 pr-2">
+                  {turns.map((turn) => (
+                    <MessageScrollerItem key={turn.message_id} className="flex flex-col gap-3">
+                      <Message align="end">
+                        <MessageAvatar className="size-8 bg-secondary text-secondary-foreground">
+                          <User className="size-3.5" aria-hidden="true" />
+                        </MessageAvatar>
+                        <MessageContent>
+                          <Bubble align="end" variant="default">
+                            <BubbleContent className="whitespace-pre-wrap">
+                              {turn.prompt}
+                            </BubbleContent>
+                          </Bubble>
+                        </MessageContent>
+                      </Message>
+
+                      <Message align="start">
+                        <MessageAvatar className="size-8 bg-primary/10 text-primary">
+                          <Sparkles className="size-3.5" aria-hidden="true" />
+                        </MessageAvatar>
+                        <MessageContent>
+                          {turn.reply ? (
+                            <Bubble align="start" variant="secondary">
+                              <BubbleContent className="whitespace-pre-wrap">
+                                {turn.reply}
+                              </BubbleContent>
+                            </Bubble>
+                          ) : (
+                            <AiTaskStatus
+                              status={
+                                turn.status === "COMPLETED" ? "RUNNING" : turn.status
+                              }
+                            />
+                          )}
+                          {turn.ui_blocks && turn.ui_blocks.length > 0 ? (
+                            <div className="flex flex-wrap gap-1.5">
+                              {turn.ui_blocks.map((blk, idx) => (
+                                <Badge
+                                  key={`${turn.message_id}-blk-${idx}`}
+                                  variant="outline"
+                                >
+                                  {String(blk.title || blk.name || blk.type)}
+                                </Badge>
+                              ))}
+                            </div>
+                          ) : null}
+                        </MessageContent>
+                      </Message>
+                    </MessageScrollerItem>
+                  ))}
+                </MessageScrollerContent>
+              </MessageScrollerViewport>
+              <MessageScrollerButton />
+              </MessageScroller>
+            </MessageScrollerProvider>
           )}
         </CardContent>
-        <CardFooter className="border-t border-border pt-4">
-          <form onSubmit={handleSend} className="flex w-full gap-2">
-            <Input
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder="Mô tả thiết bị hoặc sự cố cần tư vấn..."
-              disabled={sendMut.isPending || isBusy}
-            />
-            <Button type="submit" disabled={sendMut.isPending || isBusy || !draft.trim()}>
-              {sendMut.isPending ? (
-                <LoaderCircle className="animate-spin" data-icon="inline-start" aria-hidden="true" />
-              ) : (
-                <Send data-icon="inline-start" aria-hidden="true" />
-              )}
-              Gửi
-            </Button>
+
+        <Separator />
+
+        <CardFooter className="pt-4">
+          <form onSubmit={handleSend} className="w-full">
+            <InputGroup className="bg-background">
+              <InputGroupTextarea
+                rows={1}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder="Mô tả thiết bị hoặc sự cố cần tư vấn..."
+                disabled={sendMut.isPending || isBusy}
+                className="min-h-10 py-2.5 text-sm"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    if (!sendMut.isPending && !isBusy && draft.trim()) {
+                      handleSend(e);
+                    }
+                  }
+                }}
+              />
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton
+                  type="submit"
+                  variant="default"
+                  size="sm"
+                  disabled={sendMut.isPending || isBusy || !draft.trim()}
+                >
+                  {sendMut.isPending ? (
+                    <Spinner className="size-3.5" />
+                  ) : (
+                    <Send data-icon="inline-start" aria-hidden="true" />
+                  )}
+                  <span>Gửi</span>
+                </InputGroupButton>
+              </InputGroupAddon>
+            </InputGroup>
           </form>
         </CardFooter>
       </Card>

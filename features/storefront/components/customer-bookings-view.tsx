@@ -2,12 +2,14 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarCheck, CheckCircle2, RefreshCw, XCircle } from "lucide-react";
+import { useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { z } from "zod";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
 import { formatVnd } from "@/features/storefront/lib/format";
-import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import {
   Card,
@@ -23,6 +25,19 @@ import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
 import { Skeleton } from "@/shared/ui/skeleton";
+import { StatusBadge } from "@/shared/ui/status-badge";
+
+const createBookingSchema = z.object({
+  addressId: z.string().min(1, "Vui lòng chọn địa chỉ thực hiện"),
+  startLocal: z
+    .string()
+    .min(1, "Vui lòng chọn thời gian hẹn")
+    .refine((val) => !Number.isNaN(new Date(val).getTime()), "Thời gian hẹn không hợp lệ"),
+  deviceId: z.string().optional(),
+  notes: z.string().max(1000, "Ghi chú tối đa 1000 ký tự").optional(),
+});
+
+type CreateBookingFormValues = z.infer<typeof createBookingSchema>;
 
 export function CustomerBookingsView({ initialServiceId }: { initialServiceId?: string }) {
   const queryClient = useQueryClient();
@@ -42,34 +57,49 @@ export function CustomerBookingsView({ initialServiceId }: { initialServiceId?: 
     enabled: Boolean(initialServiceId),
   });
 
-  const [addressId, setAddressId] = React.useState("");
-  const [deviceId, setDeviceId] = React.useState("");
-  const [notes, setNotes] = React.useState("");
-  const [startLocal, setStartLocal] = React.useState("");
+  const defaultAddressId = (addresses.find((a) => a.isDefault) ?? addresses[0])?.id || "";
 
-  const effectiveAddressId =
-    addressId || (addresses.find((a) => a.isDefault) ?? addresses[0])?.id || "";
+  const form = useForm<CreateBookingFormValues>({
+    resolver: zodResolver(createBookingSchema),
+    defaultValues: {
+      addressId: "",
+      startLocal: "",
+      deviceId: "",
+      notes: "",
+    },
+  });
+
+  React.useEffect(() => {
+    if (defaultAddressId && !form.getValues("addressId")) {
+      form.setValue("addressId", defaultAddressId, { shouldValidate: false });
+    }
+  }, [defaultAddressId, form]);
 
   const createMut = useMutation({
-    mutationFn: async () => {
-      if (!initialServiceId || !effectiveAddressId || !startLocal) {
-        throw new Error("Vui lòng chọn địa chỉ và thời gian hẹn");
+    mutationFn: async (values: CreateBookingFormValues) => {
+      if (!initialServiceId) {
+        throw new Error("Thiếu mã dịch vụ cần đặt lịch");
       }
-      const start = new Date(startLocal);
+      const start = new Date(values.startLocal);
       const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
       return customerClientApi.createBooking({
         serviceId: initialServiceId,
-        serviceAddressId: effectiveAddressId,
+        serviceAddressId: values.addressId,
         preferredStart: start.toISOString(),
         preferredEnd: end.toISOString(),
-        deviceId: deviceId || null,
-        notes: notes.trim() || undefined,
+        deviceId: values.deviceId || null,
+        notes: values.notes?.trim() || undefined,
         clientRequestId: `web-bk-${crypto.randomUUID()}`,
       });
     },
     onSuccess: () => {
       toast.success("Đặt lịch dịch vụ thành công");
-      setNotes("");
+      form.reset({
+        addressId: defaultAddressId,
+        startLocal: "",
+        deviceId: "",
+        notes: "",
+      });
       void queryClient.invalidateQueries({ queryKey: ["customer-bookings"] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Không thể đặt lịch"),
@@ -95,76 +125,85 @@ export function CustomerBookingsView({ initialServiceId }: { initialServiceId?: 
     onError: (err) => toast.error(err instanceof Error ? err.message : "Không thể hủy lịch"),
   });
 
+  const { errors } = form.formState;
+
   return (
     <div className="flex flex-col gap-6">
       {initialServiceId ? (
         <Card className="border-primary/40">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <CalendarCheck className="size-4 text-primary" aria-hidden="true" />
-              Tạo lịch hẹn mới
-            </CardTitle>
-            <CardDescription>
-              Thiết bị gia đình là tùy chọn — bạn vẫn có thể đặt lịch mà không cần chọn thiết bị.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="bk-address">Địa chỉ thực hiện</Label>
-                <NativeSelect
-                  id="bk-address"
-                  value={effectiveAddressId}
-                  onChange={(e) => setAddressId(e.target.value)}
-                >
-                  <NativeSelectOption value="">Chọn địa chỉ</NativeSelectOption>
-                  {addresses.map((a) => (
-                    <NativeSelectOption key={a.id} value={a.id}>
-                      {a.formattedAddress || a.label || a.id}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
+          <form onSubmit={form.handleSubmit((values) => createMut.mutate(values))} noValidate>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <CalendarCheck className="size-4 text-primary" aria-hidden="true" />
+                Tạo lịch hẹn mới
+              </CardTitle>
+              <CardDescription>
+                Thiết bị gia đình là tùy chọn — bạn vẫn có thể đặt lịch mà không cần chọn thiết bị.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="bk-address">Địa chỉ thực hiện</Label>
+                  <NativeSelect
+                    id="bk-address"
+                    aria-invalid={Boolean(errors.addressId)}
+                    {...form.register("addressId")}
+                  >
+                    <NativeSelectOption value="">Chọn địa chỉ</NativeSelectOption>
+                    {addresses.map((a) => (
+                      <NativeSelectOption key={a.id} value={a.id}>
+                        {a.formattedAddress || a.label || a.id}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                  {errors.addressId ? (
+                    <p className="text-xs text-destructive">{errors.addressId.message}</p>
+                  ) : null}
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="bk-start">Thời gian mong muốn</Label>
+                  <Input
+                    id="bk-start"
+                    type="datetime-local"
+                    aria-invalid={Boolean(errors.startLocal)}
+                    {...form.register("startLocal")}
+                  />
+                  {errors.startLocal ? (
+                    <p className="text-xs text-destructive">{errors.startLocal.message}</p>
+                  ) : null}
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="bk-device">Thiết bị (tùy chọn)</Label>
+                  <NativeSelect id="bk-device" {...form.register("deviceId")}>
+                    <NativeSelectOption value="">Không chọn thiết bị</NativeSelectOption>
+                    {devices.map((d) => (
+                      <NativeSelectOption key={d.id} value={d.id}>
+                        {d.name || `${d.brand ?? ""} ${d.model ?? ""}`.trim()}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="bk-notes">Ghi chú tình trạng</Label>
+                  <Input
+                    id="bk-notes"
+                    placeholder="Mô tả ngắn vấn đề..."
+                    aria-invalid={Boolean(errors.notes)}
+                    {...form.register("notes")}
+                  />
+                  {errors.notes ? (
+                    <p className="text-xs text-destructive">{errors.notes.message}</p>
+                  ) : null}
+                </div>
               </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="bk-start">Thời gian mong muốn</Label>
-                <Input
-                  id="bk-start"
-                  type="datetime-local"
-                  value={startLocal}
-                  onChange={(e) => setStartLocal(e.target.value)}
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="bk-device">Thiết bị (tùy chọn)</Label>
-                <NativeSelect
-                  id="bk-device"
-                  value={deviceId}
-                  onChange={(e) => setDeviceId(e.target.value)}
-                >
-                  <NativeSelectOption value="">Không chọn thiết bị</NativeSelectOption>
-                  {devices.map((d) => (
-                    <NativeSelectOption key={d.id} value={d.id}>
-                      {d.name || `${d.brand ?? ""} ${d.model ?? ""}`.trim()}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="bk-notes">Ghi chú tình trạng</Label>
-                <Input
-                  id="bk-notes"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Mô tả ngắn vấn đề..."
-                />
-              </div>
-            </div>
-          </CardContent>
-          <CardFooter>
-            <Button onClick={() => createMut.mutate()} disabled={createMut.isPending}>
-              {createMut.isPending ? "Đang gửi..." : "Xác nhận đặt lịch"}
-            </Button>
-          </CardFooter>
+            </CardContent>
+            <CardFooter>
+              <Button type="submit" loading={createMut.isPending}>
+                {createMut.isPending ? "Đang gửi..." : "Xác nhận đặt lịch"}
+              </Button>
+            </CardFooter>
+          </form>
         </Card>
       ) : null}
 
@@ -204,7 +243,7 @@ export function CustomerBookingsView({ initialServiceId }: { initialServiceId?: 
               <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-col gap-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="secondary">{bk.status}</Badge>
+                    <StatusBadge status={bk.status} domain="booking" />
                     <span className="font-mono text-xs text-muted-foreground">
                       {bk.bookingCode || bk.id.slice(0, 8)}
                     </span>
