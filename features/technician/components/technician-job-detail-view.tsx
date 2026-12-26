@@ -56,7 +56,7 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
       return {
         id: res.id,
         name: file.name,
-        previewUrl: res.readUrl || res.url || URL.createObjectURL(file),
+        previewUrl: res.signedUrl || URL.createObjectURL(file),
       };
     },
     onSuccess: (item) => {

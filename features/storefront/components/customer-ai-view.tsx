@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle, MessageSquarePlus, RefreshCw, Send, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
+import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import {
   Card,
@@ -18,10 +19,13 @@ import { ErrorState } from "@/shared/ui/error-state";
 import { Input } from "@/shared/ui/input";
 import { Skeleton } from "@/shared/ui/skeleton";
 
+const TERMINAL_RUN_STATUSES = new Set(["COMPLETED", "FAILED", "CANCELLED"]);
+
 export function CustomerAiView() {
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [draft, setDraft] = React.useState("");
+  const pendingDraftRef = React.useRef<{ text: string; messageId: string } | null>(null);
 
   const {
     data: conversations = [],
@@ -37,8 +41,9 @@ export function CustomerAiView() {
   const activeId = selectedId ?? conversations[0]?.id ?? null;
 
   const {
-    data: messages = [],
+    data: messagesView,
     isLoading: msgLoading,
+    isError: msgError,
     refetch: refetchMessages,
   } = useQuery({
     queryKey: ["customer-ai-messages", activeId],
@@ -46,11 +51,15 @@ export function CustomerAiView() {
     enabled: Boolean(activeId),
   });
 
+  const turns = messagesView?.items ?? [];
+  const isBusy = Boolean(messagesView?.busy);
+
   const createMut = useMutation({
     mutationFn: () => customerClientApi.createAiConversation(),
     onSuccess: (conv) => {
       toast.success("Đã tạo cuộc trò chuyện tư vấn mới");
       setSelectedId(conv.id);
+      pendingDraftRef.current = null;
       void queryClient.invalidateQueries({ queryKey: ["customer-ai-conversations"] });
     },
     onError: (err) =>
@@ -60,19 +69,33 @@ export function CustomerAiView() {
   const sendMut = useMutation({
     mutationFn: async (text: string) => {
       let convId = activeId;
+      let expectedVersion = messagesView?.version ?? 0;
+
       if (!convId) {
         const created = await customerClientApi.createAiConversation();
         convId = created.id;
+        expectedVersion = 0;
         setSelectedId(convId);
         void queryClient.invalidateQueries({ queryKey: ["customer-ai-conversations"] });
       }
-      const run = await customerClientApi.createAiRun(convId, text);
-      const runId = run.run_id ?? run.runId ?? run.id;
-      if (runId && (!run.assistant_message && !run.message)) {
-        for (let i = 0; i < 6; i++) {
+
+      // Preserve the exact same message_id across retries of the same draft message
+      if (!pendingDraftRef.current || pendingDraftRef.current.text !== text) {
+        pendingDraftRef.current = { text, messageId: crypto.randomUUID() };
+      }
+      const messageId = pendingDraftRef.current.messageId;
+
+      const run = await customerClientApi.createAiRun(convId, {
+        message_id: messageId,
+        expected_version: expectedVersion,
+        message: text,
+      });
+
+      if (run.run_id && !TERMINAL_RUN_STATUSES.has(run.status)) {
+        for (let i = 0; i < 10; i++) {
           await new Promise((r) => setTimeout(r, 800));
-          const polled = await customerClientApi.getAiRun(convId, runId).catch(() => null);
-          if (polled && ["completed", "COMPLETED", "failed", "FAILED", "cancelled", "CANCELLED"].includes(polled.status ?? "")) {
+          const polled = await customerClientApi.getAiRun(convId, run.run_id).catch(() => null);
+          if (polled && TERMINAL_RUN_STATUSES.has(polled.status)) {
             break;
           }
         }
@@ -80,6 +103,7 @@ export function CustomerAiView() {
       return convId;
     },
     onSuccess: (convId) => {
+      pendingDraftRef.current = null;
       setDraft("");
       void queryClient.invalidateQueries({ queryKey: ["customer-ai-messages", convId] });
     },
@@ -90,7 +114,7 @@ export function CustomerAiView() {
   function handleSend(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = draft.trim();
-    if (!trimmed || sendMut.isPending) return;
+    if (!trimmed || sendMut.isPending || isBusy) return;
     sendMut.mutate(trimmed);
   }
 
@@ -132,7 +156,10 @@ export function CustomerAiView() {
                 <li key={c.id}>
                   <button
                     type="button"
-                    onClick={() => setSelectedId(c.id)}
+                    onClick={() => {
+                      setSelectedId(c.id);
+                      pendingDraftRef.current = null;
+                    }}
                     className={`w-full rounded-lg px-3 py-2 text-left text-xs transition-colors ${
                       activeId === c.id
                         ? "bg-primary/10 font-medium text-primary"
@@ -153,9 +180,10 @@ export function CustomerAiView() {
           <CardTitle className="flex items-center gap-2 text-base">
             <Sparkles className="size-4 text-primary" aria-hidden="true" />
             Trợ lý AI HomeCare
+            {isBusy ? <Badge variant="secondary">Đang xử lý...</Badge> : null}
           </CardTitle>
           {activeId ? (
-            <Button size="sm" variant="ghost" onClick={() => refetchMessages()}>
+            <Button size="sm" variant="ghost" onClick={() => refetchMessages()} aria-label="Tải lại hội thoại">
               <RefreshCw />
             </Button>
           ) : null}
@@ -172,29 +200,45 @@ export function CustomerAiView() {
               <Skeleton className="h-12 w-3/4" />
               <Skeleton className="ml-auto h-12 w-2/3" />
             </div>
-          ) : messages.length === 0 ? (
+          ) : msgError ? (
+            <ErrorState title="Không tải được tin nhắn" onRetry={() => refetchMessages()} />
+          ) : turns.length === 0 ? (
             <EmptyState
               icon={Sparkles}
               title="Cuộc trò chuyện mới"
               description="Hãy nhập câu hỏi bên dưới để bắt đầu."
             />
           ) : (
-            <div className="flex flex-col gap-3">
-              {messages.map((m) => {
-                const isUser = m.role.toLowerCase() === "user";
-                return (
-                  <div
-                    key={m.id}
-                    className={`max-w-[85%] rounded-xl px-3.5 py-2.5 text-sm whitespace-pre-wrap ${
-                      isUser
-                        ? "ml-auto bg-primary text-primary-foreground"
-                        : "bg-secondary text-secondary-foreground"
-                    }`}
-                  >
-                    {m.content || m.text || ""}
+            <div className="flex flex-col gap-4">
+              {turns.map((turn) => (
+                <div key={turn.message_id} className="flex flex-col gap-2">
+                  <div className="ml-auto max-w-[85%] rounded-xl bg-primary px-3.5 py-2.5 text-sm text-primary-foreground whitespace-pre-wrap">
+                    {turn.prompt}
                   </div>
-                );
-              })}
+                  {turn.reply ? (
+                    <div className="max-w-[85%] rounded-xl bg-secondary px-3.5 py-2.5 text-sm text-secondary-foreground whitespace-pre-wrap">
+                      {turn.reply}
+                    </div>
+                  ) : (
+                    <div className="max-w-[85%] rounded-xl border border-border bg-card px-3.5 py-2 text-xs text-muted-foreground">
+                      {turn.status === "FAILED"
+                        ? "Trợ lý gặp lỗi khi xử lý lượt này. Bạn có thể gửi lại."
+                        : turn.status === "CANCELLED"
+                          ? "Lượt xử lý đã bị hủy."
+                          : "Trợ lý đang phân tích yêu cầu..."}
+                    </div>
+                  )}
+                  {turn.ui_blocks && turn.ui_blocks.length > 0 ? (
+                    <div className="flex max-w-[85%] flex-wrap gap-2">
+                      {turn.ui_blocks.map((blk, idx) => (
+                        <Badge key={`${turn.message_id}-blk-${idx}`} variant="outline">
+                          {String(blk.title || blk.name || blk.type)}
+                        </Badge>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ))}
             </div>
           )}
         </CardContent>
@@ -204,9 +248,9 @@ export function CustomerAiView() {
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               placeholder="Mô tả thiết bị hoặc sự cố cần tư vấn..."
-              disabled={sendMut.isPending}
+              disabled={sendMut.isPending || isBusy}
             />
-            <Button type="submit" disabled={sendMut.isPending || !draft.trim()}>
+            <Button type="submit" disabled={sendMut.isPending || isBusy || !draft.trim()}>
               {sendMut.isPending ? (
                 <LoaderCircle className="animate-spin" data-icon="inline-start" aria-hidden="true" />
               ) : (
