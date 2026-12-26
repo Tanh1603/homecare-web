@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ImagePlus, PauseCircle, Play, RefreshCw, XCircle } from "lucide-react";
 import { toast } from "sonner";
-import { technicianClientApi } from "@/features/storefront/api/storefront.client";
+import { technicianClientApi } from "@/features/technician/api/technician.http";
+import { formatDateTime } from "@/shared/lib/utils";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { Button } from "@/shared/ui/button";
 import {
@@ -194,7 +195,7 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
             <p className="text-xs text-muted-foreground">
               Hẹn:{" "}
               {job.preferredStart
-                ? new Date(job.preferredStart).toLocaleString("vi-VN")
+                ? formatDateTime(job.preferredStart)
                 : "Chưa xếp giờ"}
             </p>
           </div>

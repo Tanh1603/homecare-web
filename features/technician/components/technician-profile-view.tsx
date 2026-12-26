@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Award, User } from "lucide-react";
-import { technicianClientApi } from "@/features/storefront/api/storefront.client";
+import { technicianClientApi } from "@/features/technician/api/technician.http";
 import { Badge } from "@/shared/ui/badge";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";

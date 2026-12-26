@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Briefcase, Power, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
-import { technicianClientApi } from "@/features/storefront/api/storefront.client";
+import { technicianClientApi } from "@/features/technician/api/technician.http";
+import { formatDateTime } from "@/shared/lib/utils";
 import { Badge } from "@/shared/ui/badge";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { Button } from "@/shared/ui/button";
@@ -139,7 +140,7 @@ export function TechnicianDashboardView() {
                     <p className="font-semibold">{job.serviceName || "Công việc sửa chữa"}</p>
                     <p className="text-xs text-muted-foreground">
                       {job.preferredStart
-                        ? new Date(job.preferredStart).toLocaleString("vi-VN")
+                        ? formatDateTime(job.preferredStart)
                         : "Chưa xếp giờ"}
                       {job.notes ? ` · ${job.notes}` : ""}
                     </p>

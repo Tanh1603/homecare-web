@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { History, RefreshCw } from "lucide-react";
-import { technicianClientApi } from "@/features/storefront/api/storefront.client";
+import { technicianClientApi } from "@/features/technician/api/technician.http";
+import { formatDateTime } from "@/shared/lib/utils";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent } from "@/shared/ui/card";
@@ -51,7 +52,7 @@ export function TechnicianHistoryView() {
                     <StatusBadge status={job.status} domain="booking" />
                     <p className="font-semibold">{job.serviceName || "Công việc HomeCare"}</p>
                     <p className="text-xs text-muted-foreground">
-                      {job.preferredStart ? new Date(job.preferredStart).toLocaleString("vi-VN") : "—"}
+                      {job.preferredStart ? formatDateTime(job.preferredStart) : "—"}
                     </p>
                   </div>
                   <span className="text-xs text-primary">Xem →</span>

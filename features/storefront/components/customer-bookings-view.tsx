@@ -9,7 +9,7 @@ import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
-import { formatVnd } from "@/features/storefront/lib/format";
+import { formatDateTime, formatVnd } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import {
   Card,
@@ -251,7 +251,7 @@ export function CustomerBookingsView({ initialServiceId }: { initialServiceId?: 
                   <p className="font-semibold">{bk.serviceName || "Dịch vụ HomeCare"}</p>
                   <p className="text-xs text-muted-foreground">
                     {bk.preferredStart
-                      ? new Date(bk.preferredStart).toLocaleString("vi-VN")
+                      ? formatDateTime(bk.preferredStart)
                       : "Chưa xếp giờ"}{" "}
                     · {formatVnd(bk.totalAmount ?? bk.quotedAmount)}
                   </p>

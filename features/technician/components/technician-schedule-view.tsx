@@ -2,7 +2,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Calendar, RefreshCw } from "lucide-react";
-import { technicianClientApi } from "@/features/storefront/api/storefront.client";
+import { technicianClientApi } from "@/features/technician/api/technician.http";
+import { formatDateTime } from "@/shared/lib/utils";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent } from "@/shared/ui/card";
@@ -48,7 +49,7 @@ export function TechnicianScheduleView() {
                   <p className="text-sm font-medium">{req.reason || "Yêu cầu điều chỉnh lịch"}</p>
                   {req.createdAt ? (
                     <p className="text-xs text-muted-foreground">
-                      {new Date(req.createdAt).toLocaleString("vi-VN")}
+                      {formatDateTime(req.createdAt)}
                     </p>
                   ) : null}
                 </div>

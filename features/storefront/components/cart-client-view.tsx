@@ -7,7 +7,7 @@ import { Minus, Plus, Trash2, ShoppingBag, RefreshCw, AlertCircle, Wrench } from
 import { toast } from "sonner";
 import { GatewayApiError } from "@/shared/api/api-envelope";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
-import { formatVnd } from "@/features/storefront/lib/format";
+import { formatVnd } from "@/shared/lib/utils";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import {
