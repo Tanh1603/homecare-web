@@ -430,7 +430,7 @@ function LoginFormCard() {
                   id="email"
                   type="email"
                   autoComplete="email"
-                  placeholder="ops@bachkhoapro.vn"
+                  placeholder="ten.ban@example.com"
                   {...loginForm.register("email")}
                 />
                 {loginForm.formState.errors.email ? (
@@ -611,7 +611,7 @@ function LoginFormCard() {
                     id="signup-email"
                     type="email"
                     autoComplete="email"
-                    placeholder="chu-so-huu@doanhnghiep.vn"
+                    placeholder="ten.ban@example.com"
                     {...signUpForm.register("email")}
                   />
                   {signUpForm.formState.errors.email ? (

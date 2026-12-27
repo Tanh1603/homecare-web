@@ -1,20 +1,54 @@
 import { gatewayHeaders, requestGateway } from "@/shared/api/http-client";
 
+export interface TechnicianAddressSnapshot {
+  addressId?: string | null;
+  recipientName?: string | null;
+  phoneNumber?: string | null;
+  addressLine?: string | null;
+  wardName?: string | null;
+  provinceName?: string | null;
+  formattedAddress?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+export interface TechnicianWorkUpdate {
+  id: string;
+  kind: string;
+  note?: string | null;
+  extraCost?: number | null;
+  createdAt?: string | null;
+  evidence?: Array<{
+    id: string;
+    signedUrl?: string | null;
+    contentType?: string | null;
+  }>;
+}
+
 export interface TechnicianBookingSummary {
   id: string;
   bookingCode?: string | null;
   serviceId?: string | null;
   serviceName?: string | null;
+  serviceCategoryName?: string | null;
   providerId?: string | null;
   providerName?: string | null;
+  requesterName?: string | null;
+  deviceId?: string | null;
+  deviceType?: string | null;
+  address?: string | null;
+  addressSnapshot?: TechnicianAddressSnapshot | null;
   status: string;
   assignmentStatus?: string | null;
   assignmentGeneration?: number | null;
   preferredStart?: string | null;
   preferredEnd?: string | null;
   quotedAmount?: number | null;
+  quotedPrice?: number | null;
   totalAmount?: number | null;
   notes?: string | null;
+  completionSummary?: string | null;
+  workUpdates?: TechnicianWorkUpdate[];
   createdAt?: string | null;
   version?: number;
 }

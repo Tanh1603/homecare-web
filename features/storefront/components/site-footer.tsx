@@ -12,20 +12,23 @@ export function SiteFooter() {
         </div>
 
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
-          <Link href="/technician" className="hover:text-primary">
+          <Link href="/services" className="hover:text-primary-text">
+            Dịch vụ gia đình
+          </Link>
+          <Link href="/products" className="hover:text-primary-text">
+            Thiết bị & linh kiện
+          </Link>
+          <Link href="/ai" className="hover:text-primary-text">
+            AI Tư vấn hỗ trợ
+          </Link>
+          <Link href="/technician" className="hover:text-primary-text">
             Cổng kỹ thuật viên
           </Link>
-          <Link href="/org" className="hover:text-primary">
+          <Link href="/org" className="hover:text-primary-text">
             Cổng đối tác
           </Link>
-          <Link href="/login?mode=signup&next=/register/org" className="hover:text-primary">
+          <Link href="/login?mode=signup&next=/register/org" className="hover:text-primary-text">
             Đăng ký đối tác
-          </Link>
-          <Link href="/services" className="hover:text-primary">
-            Chính sách dịch vụ
-          </Link>
-          <Link href="/account" className="hover:text-primary">
-            Liên hệ hỗ trợ
           </Link>
         </div>
       </div>
