@@ -108,16 +108,19 @@ export function formatDurationMinutes(minutes: number | null | undefined): strin
 export function formatInspectionFeePolicy(policy: string | null | undefined): string | null {
   if (!policy) return null;
   switch (policy.toUpperCase()) {
+    case "NO_FEE":
+    case "FREE":
+      return "Miễn phí khảo sát";
+    case "CREDIT_FULL":
+    case "DEDUCTED_FROM_TOTAL":
+      return "Khấu trừ 100% vào tổng chi phí khi thi công";
     case "WAIVED_ON_PROCEED":
     case "WAIVED_IF_ACCEPTED":
       return "Miễn phí khảo sát khi đồng ý thi công";
-    case "DEDUCTED_FROM_TOTAL":
-      return "Khấu trừ vào tổng chi phí khi thi công";
+    case "NON_CREDITABLE":
     case "NON_REFUNDABLE":
     case "ALWAYS_CHARGED":
-      return "Thu phí khảo sát độc lập";
-    case "FREE":
-      return "Miễn phí khảo sát";
+      return "Phí khảo sát không khấu trừ vào đơn thi công";
     default:
       return policy;
   }
@@ -127,14 +130,22 @@ export function formatProductType(type: string | null | undefined): string | nul
   if (!type) return null;
   switch (type.toUpperCase()) {
     case "APPLIANCE":
-      return "Thiết bị gia dụng";
+    case "LARGE_APPLIANCE":
+      return "Thiết bị gia dụng lớn";
+    case "SMALL_PART":
+      return "Linh kiện nhỏ";
+    case "MAJOR_PART":
+      return "Linh kiện chính";
     case "SPARE_PART":
     case "PART":
       return "Linh kiện thay thế";
-    case "ACCESSORY":
-      return "Phụ kiện";
+    case "SUPPLY":
     case "CONSUMABLE":
       return "Vật tư tiêu hao";
+    case "TOOL":
+      return "Dụng cụ kỹ thuật";
+    case "ACCESSORY":
+      return "Phụ kiện";
     default:
       return type;
   }
@@ -183,9 +194,11 @@ export function formatWarrantyStartTrigger(trigger: string | null | undefined): 
   switch (trigger.toUpperCase()) {
     case "DELIVERY":
     case "ON_DELIVERY":
+    case "ORDER_DELIVERED":
       return "Tính từ ngày giao hàng";
     case "INSTALLATION":
     case "ON_INSTALLATION":
+    case "INSTALLATION_ACCEPTED":
     case "COMPLETION":
       return "Tính từ ngày nghiệm thu lắp đặt";
     case "PURCHASE":
@@ -200,13 +213,30 @@ export function formatDeviceEligibility(eligibility: string | null | undefined):
   if (!eligibility) return null;
   switch (eligibility.toUpperCase()) {
     case "OPTIONAL":
-      return "Không bắt buộc gắn thiết bị";
+    case "DEVICE_ELIGIBLE":
+      return "Hỗ trợ gắn thiết bị gia đình (không bắt buộc)";
     case "REQUIRED":
       return "Cần chọn thiết bị tương thích";
     case "NONE":
+    case "NO_DEVICE":
     case "NOT_APPLICABLE":
       return "Dùng độc lập";
     default:
       return eligibility;
+  }
+}
+
+export function formatCompatibilityMode(mode: string | null | undefined): string | null {
+  if (!mode) return null;
+  switch (mode.toUpperCase()) {
+    case "NONE":
+    case "COMPATIBILITY_NONE":
+      return "Áp dụng cho mọi thiết bị phù hợp";
+    case "OPTIONAL":
+      return "Khuyến nghị chọn thiết bị trước khi đặt";
+    case "REQUIRED":
+      return "Yêu cầu thiết bị tương thích";
+    default:
+      return mode;
   }
 }

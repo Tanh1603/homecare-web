@@ -1,4 +1,10 @@
 import { gatewayHeaders, requestGateway } from "@/shared/api/http-client";
+import {
+  notificationsClientApi,
+  type NotificationItem,
+} from "@/shared/api/notifications";
+
+export type TechnicianNotificationItem = NotificationItem;
 
 export interface TechnicianAddressSnapshot {
   addressId?: string | null;
@@ -53,12 +59,68 @@ export interface TechnicianBookingSummary {
   version?: number;
 }
 
-export interface TechnicianNotificationItem {
+export interface CalendarSlotDto {
+  windowId?: string | null;
+  startsAt: string;
+  endsAt: string;
+  localStartTime: string;
+  localEndTime: string;
+  status: string;
+  source?: string | null;
+  allocatedBookingId?: string | null;
+  version?: number | null;
+  projected?: boolean;
+}
+
+export interface CalendarDayDto {
+  date: string;
+  dayOfWeek?: string;
+  dayStatus: string;
+  projected?: boolean;
+  bookingCount?: number;
+  exceptionType?: string | null;
+  exceptionReason?: string | null;
+  slots: CalendarSlotDto[];
+}
+
+export interface TechnicianCalendarDto {
+  technicianId: string;
+  profileId?: string | null;
+  fullName?: string;
+  status?: string;
+  isOnline?: boolean;
+  specialties?: string[];
+  timezone?: string;
+  days: CalendarDayDto[];
+}
+
+export type ScheduleRequestType = "LEAVE" | "SHIFT_CHANGE" | "EXTRA_HOURS";
+
+export interface CreateScheduleChangeRequestDto {
+  requestType: ScheduleRequestType;
+  fromDate: string;
+  toDate?: string | null;
+  requestedStartTime?: string | null;
+  requestedEndTime?: string | null;
+  reason?: string | null;
+}
+
+export interface ScheduleChangeRequestDto {
   id: string;
-  title?: string | null;
-  message?: string | null;
-  type?: string | null;
-  read?: boolean;
+  technicianId?: string;
+  technicianName?: string;
+  organizationId?: string;
+  requestType: ScheduleRequestType | string;
+  fromDate: string;
+  toDate: string;
+  requestedStartTime?: string | null;
+  requestedEndTime?: string | null;
+  reason?: string | null;
+  status: string;
+  reviewedBy?: string | null;
+  reviewNote?: string | null;
+  reviewedAt?: string | null;
+  version?: number | null;
   createdAt?: string | null;
 }
 
@@ -191,17 +253,40 @@ export const technicianClientApi = {
       headers: gatewayHeaders({ personal: true, version }),
     }),
 
-  listScheduleRequests: async () =>
+  getMyCalendar: (from: string, to: string) =>
+    requestGateway<TechnicianCalendarDto>({
+      url: `/technicians/me/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  listScheduleRequests: async (status?: string) =>
     itemsOf(
       await requestGateway<
-        | Array<{ id: string; status: string; reason?: string | null; createdAt?: string | null }>
-        | PageEnvelope<{ id: string; status: string; reason?: string | null; createdAt?: string | null }>
+        ScheduleChangeRequestDto[] | PageEnvelope<ScheduleChangeRequestDto>
       >({
-        url: "/technicians/me/schedule-requests",
+        url: status
+          ? `/technicians/me/schedule-requests?status=${encodeURIComponent(status)}`
+          : "/technicians/me/schedule-requests",
         method: "GET",
         headers: gatewayHeaders({ personal: true }),
       })
     ),
+
+  submitScheduleRequest: (body: CreateScheduleChangeRequestDto) =>
+    requestGateway<ScheduleChangeRequestDto>({
+      url: "/technicians/me/schedule-requests",
+      method: "POST",
+      data: body,
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  cancelScheduleRequest: (requestId: string) =>
+    requestGateway<ScheduleChangeRequestDto>({
+      url: `/technicians/me/schedule-requests/${encodeURIComponent(requestId)}`,
+      method: "DELETE",
+      headers: gatewayHeaders({ personal: true }),
+    }),
 
   listCredentials: async () =>
     itemsOf(
@@ -215,19 +300,13 @@ export const technicianClientApi = {
       })
     ),
 
-  listNotifications: async () =>
-    itemsOf(
-      await requestGateway<TechnicianNotificationItem[] | PageEnvelope<TechnicianNotificationItem>>({
-        url: "/notifications?size=30",
-        method: "GET",
-        headers: gatewayHeaders({ personal: true }),
-      })
-    ),
+  getUnreadNotificationCount: () => notificationsClientApi.getUnreadCount(),
+
+  listNotifications: () => notificationsClientApi.listNotifications(30),
 
   markNotificationRead: (id: string) =>
-    requestGateway<void>({
-      url: `/notifications/${encodeURIComponent(id)}/read`,
-      method: "PATCH",
-      headers: gatewayHeaders({ personal: true }),
-    }),
+    notificationsClientApi.markNotificationRead(id),
+
+  markAllNotificationsRead: () =>
+    notificationsClientApi.markAllNotificationsRead(),
 };

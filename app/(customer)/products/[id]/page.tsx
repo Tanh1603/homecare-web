@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, PackageCheck, RotateCcw, ShieldCheck, Star } from "lucide-react";
+import { resolveServiceCategoryName } from "@/shared/api/service-category-lookup";
 import { getServerAuthContext } from "@/shared/auth/guards";
 import { formatVnd, storefrontServerApi } from "@/features/storefront/api/storefront.server";
 import {
@@ -24,11 +25,28 @@ export default async function ProductDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const auth = await getServerAuthContext().catch(() => null);
-  const product = await storefrontServerApi.getProduct(id).catch(() => null);
+  const [auth, product, reviews, categories] = await Promise.all([
+    getServerAuthContext().catch(() => null),
+    storefrontServerApi.getProduct(id).catch(() => null),
+    storefrontServerApi.listProductReviews(id).catch(() => []),
+    storefrontServerApi.listCategories().catch(() => []),
+  ]);
   if (!product) notFound();
 
-  const reviews = await storefrontServerApi.listProductReviews(product.id).catch(() => []);
+  const affiliatedServices =
+    product.installable && product.merchantId
+      ? await storefrontServerApi
+          .listAffiliatedServices(product.merchantId)
+          .catch(() => [])
+      : [];
+
+  const installCategoryName = product.defaultInstallCategory
+    ? (categories.find(
+        (c) =>
+          c.code.trim().toUpperCase() ===
+          product.defaultInstallCategory!.trim().toUpperCase()
+      )?.name ?? resolveServiceCategoryName(product.defaultInstallCategory))
+    : null;
 
   const productTypeLabel = formatProductType(product.productType);
   const warrantyTriggerLabel = formatWarrantyStartTrigger(product.warrantyStartTrigger);
@@ -53,12 +71,23 @@ export default async function ProductDetailPage({
       ? [{ label: "Đổi trả trong", value: `${product.returnWindowDays} ngày` }]
       : []),
     ...(eligibilityLabel ? [{ label: "Tương thích thiết bị", value: eligibilityLabel }] : []),
+    ...(product.installable
+      ? [
+          {
+            label: "Dịch vụ lắp đặt",
+            value: installCategoryName
+              ? `Hỗ trợ (${installCategoryName})`
+              : "Có hỗ trợ lắp đặt tại nhà",
+          },
+        ]
+      : []),
+    ...(product.merchantName ? [{ label: "Nhà bán", value: product.merchantName }] : []),
   ];
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       <SiteHeader authenticated={Boolean(auth)} email={auth?.email} roles={auth?.roles ?? []} />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 pb-24 sm:px-6 md:pb-12 lg:px-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 pb-24 sm:px-6 md:pb-12 lg:px-8">
         <Link
           href="/products"
           className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
@@ -188,6 +217,8 @@ export default async function ProductDetailPage({
                 authenticated={Boolean(auth)}
                 returnPath={`/products/${product.id}`}
                 availableQty={product.availableQty}
+                installable={Boolean(product.installable)}
+                affiliatedServices={affiliatedServices}
               />
 
               <ul className="mt-5 space-y-2 border-t border-border pt-4 text-xs text-muted-foreground">

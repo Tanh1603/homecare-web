@@ -46,6 +46,13 @@ export interface ServiceItem {
   inspectionFee?: number | null;
   inspectionFeePolicy?: string | null;
   workmanshipDurationDays?: number | null;
+  inspectionFeeWarning?: string | null;
+  compatibilityMode?: string | null;
+  deviceCompatibility?: {
+    deviceTypes?: string[];
+    brands?: string[];
+    notes?: string | null;
+  } | null;
   coverageAreas?: CoverageAreaItem[] | null;
   includedWork?: string | null;
   excludedWork?: string | null;
@@ -151,14 +158,57 @@ interface PageEnvelope<T> {
   items?: T[];
   content?: T[];
   totalElements?: number;
+  totalPages?: number;
   page?: number;
   size?: number;
+  pagination?: {
+    page?: number;
+    size?: number;
+    totalItems?: number;
+    totalPages?: number;
+  };
+}
+
+export interface CatalogPageResult<T> {
+  items: T[];
+  page: number;
+  totalPages: number;
+  totalItems: number;
 }
 
 function extractItems<T>(raw: T[] | PageEnvelope<T> | null | undefined): T[] {
   if (!raw) return [];
   if (Array.isArray(raw)) return raw;
   return raw.items ?? raw.content ?? [];
+}
+
+function extractPageResult<T>(
+  raw: T[] | PageEnvelope<T> | null | undefined,
+  requestedPage: number,
+  pageSize: number
+): CatalogPageResult<T> {
+  const items = extractItems(raw);
+  if (!raw || Array.isArray(raw)) {
+    const hasMore = items.length >= pageSize;
+    return {
+      items,
+      page: requestedPage,
+      totalPages: hasMore ? requestedPage + 1 : requestedPage,
+      totalItems: items.length,
+    };
+  }
+  const totalItems =
+    raw.pagination?.totalItems ?? raw.totalElements ?? items.length;
+  const totalPages =
+    raw.pagination?.totalPages ??
+    raw.totalPages ??
+    Math.max(1, Math.ceil(totalItems / Math.max(1, pageSize)));
+  return {
+    items,
+    page: raw.pagination?.page ?? requestedPage,
+    totalPages: Math.max(1, totalPages),
+    totalItems,
+  };
 }
 
 export { formatVnd } from "@/shared/lib/utils";
@@ -187,7 +237,7 @@ export const storefrontServerApi = {
     return extractItems(raw);
   },
 
-  async listServices(params?: {
+  async listServicesPage(params?: {
     q?: string;
     category?: string;
     providerId?: string;
@@ -200,9 +250,10 @@ export const storefrontServerApi = {
     sort?: string;
     size?: number;
     page?: number;
-  }): Promise<ServiceItem[]> {
-    const qs = new URLSearchParams({ size: String(params?.size ?? 8) });
-    if (params?.page && params.page >= 1) qs.set("page", String(params.page));
+  }): Promise<CatalogPageResult<ServiceItem>> {
+    const size = params?.size ?? 8;
+    const page = params?.page && params.page >= 1 ? params.page : 1;
+    const qs = new URLSearchParams({ size: String(size), page: String(page) });
     if (params?.q?.trim()) qs.set("q", params.q.trim());
     if (params?.category?.trim()) qs.set("category", params.category.trim());
     if (params?.providerId?.trim()) qs.set("providerId", params.providerId.trim());
@@ -217,7 +268,25 @@ export const storefrontServerApi = {
       `/services?${qs.toString()}`,
       { scope: "personal" }
     );
-    return extractItems(raw);
+    return extractPageResult(raw, page, size);
+  },
+
+  async listServices(params?: {
+    q?: string;
+    category?: string;
+    providerId?: string;
+    priceType?: string;
+    minPrice?: string;
+    maxPrice?: string;
+    provinceCode?: string;
+    wardCode?: string;
+    minRating?: string;
+    sort?: string;
+    size?: number;
+    page?: number;
+  }): Promise<ServiceItem[]> {
+    const res = await this.listServicesPage(params);
+    return res.items;
   },
 
   async getService(id: string): Promise<ServiceItem> {
@@ -226,7 +295,7 @@ export const storefrontServerApi = {
     });
   },
 
-  async listProducts(params?: {
+  async listProductsPage(params?: {
     q?: string;
     category?: string;
     minPrice?: string;
@@ -235,9 +304,10 @@ export const storefrontServerApi = {
     sort?: string;
     size?: number;
     page?: number;
-  }): Promise<ProductItem[]> {
-    const qs = new URLSearchParams({ size: String(params?.size ?? 8) });
-    if (params?.page && params.page >= 1) qs.set("page", String(params.page));
+  }): Promise<CatalogPageResult<ProductItem>> {
+    const size = params?.size ?? 8;
+    const page = params?.page && params.page >= 1 ? params.page : 1;
+    const qs = new URLSearchParams({ size: String(size), page: String(page) });
     if (params?.q?.trim()) qs.set("q", params.q.trim());
     if (params?.category?.trim()) qs.set("category", params.category.trim());
     if (params?.minPrice?.trim()) qs.set("minPrice", params.minPrice.trim());
@@ -250,13 +320,35 @@ export const storefrontServerApi = {
       `/products?${qs.toString()}`,
       { scope: "personal" }
     );
-    return extractItems(raw);
+    return extractPageResult(raw, page, size);
+  },
+
+  async listProducts(params?: {
+    q?: string;
+    category?: string;
+    minPrice?: string;
+    maxPrice?: string;
+    inStock?: string;
+    sort?: string;
+    size?: number;
+    page?: number;
+  }): Promise<ProductItem[]> {
+    const res = await this.listProductsPage(params);
+    return res.items;
   },
 
   async getProduct(id: string): Promise<ProductItem> {
     return gatewayFetch<ProductItem>(`/products/${encodeURIComponent(id)}`, {
       scope: "personal",
     });
+  },
+
+  async listAffiliatedServices(merchantOrgId: string): Promise<ServiceItem[]> {
+    const raw = await gatewayFetch<ServiceItem[] | PageEnvelope<ServiceItem>>(
+      `/services/affiliated?merchantOrgId=${encodeURIComponent(merchantOrgId)}`,
+      { scope: "personal" }
+    );
+    return extractItems(raw);
   },
 
   async getProvider(id: string): Promise<ProviderSummary> {

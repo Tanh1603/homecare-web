@@ -100,6 +100,9 @@ export async function getUserMemberships(): Promise<OrganizationMembership[]> {
 export async function requireOrgContext(): Promise<OrgContext> {
   const ctx = await getServerAuthContext();
   if (!ctx) redirect("/login?next=/org");
+  if (isTechnicianRole(ctx.roles) && !hasOrgPortalRole(ctx.roles)) {
+    redirect("/technician");
+  }
 
   const memberships = await getUserMemberships();
   if (memberships.length === 0) {

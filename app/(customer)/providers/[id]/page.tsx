@@ -49,7 +49,7 @@ export default async function ProviderDetailPage({
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       <SiteHeader authenticated={Boolean(auth)} email={auth?.email} roles={auth?.roles ?? []} />
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 pb-24 sm:px-6 md:pb-12 lg:px-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 pb-24 sm:px-6 md:pb-12 lg:px-8">
         <Link
           href="/services"
           className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"

@@ -16,6 +16,8 @@ import { resolveServiceCategoryName } from "@/shared/api/service-category-lookup
 import { getServerAuthContext } from "@/shared/auth/guards";
 import { formatVnd, storefrontServerApi } from "@/features/storefront/api/storefront.server";
 import {
+  formatCompatibilityMode,
+  formatDeviceType,
   formatDurationMinutes,
   formatInspectionFeePolicy,
   formatServicePrice,
@@ -65,6 +67,11 @@ export default async function ServiceDetailPage({
   const ratingInfo = resolveServiceRating(service);
   const duration = formatDurationMinutes(service.estimatedDurationMinutes);
   const inspectionPolicy = formatInspectionFeePolicy(service.inspectionFeePolicy);
+  const compatibilityLabel = formatCompatibilityMode(service.compatibilityMode);
+  const supportedDeviceTypes = (service.deviceCompatibility?.deviceTypes ?? [])
+    .map((t) => formatDeviceType(t) ?? t)
+    .filter(Boolean);
+  const supportedBrands = (service.deviceCompatibility?.brands ?? []).filter(Boolean);
   const verified = isProviderVerified(provider);
   const quoteRequired = isQuoteService(service);
 
@@ -75,7 +82,7 @@ export default async function ServiceDetailPage({
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       <SiteHeader authenticated={Boolean(auth)} email={auth?.email} roles={auth?.roles ?? []} />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 pb-24 sm:px-6 md:pb-12 lg:px-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 pb-24 sm:px-6 md:pb-12 lg:px-8">
         <Link
           href="/services"
           className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
@@ -115,7 +122,9 @@ export default async function ServiceDetailPage({
               <div className="p-6">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="secondary">
-                    {service.categoryName || resolveServiceCategoryName(service.category)}
+                    {service.categoryName ||
+                      categoryMatch?.name ||
+                      resolveServiceCategoryName(service.category)}
                   </Badge>
                   <Badge variant="outline">
                     {quoteRequired ? "Báo giá khảo sát" : "Giá cố định"}
@@ -210,6 +219,37 @@ export default async function ServiceDetailPage({
                         </div>
                       ))}
                     </dl>
+                  </div>
+                ) : null}
+
+                {/* Device compatibility */}
+                {compatibilityLabel ||
+                supportedDeviceTypes.length > 0 ||
+                supportedBrands.length > 0 ? (
+                  <div className="mt-6 border-t border-border pt-6">
+                    <h2 className="text-base font-semibold">Tương thích thiết bị</h2>
+                    {compatibilityLabel ? (
+                      <p className="mt-1.5 text-sm text-muted-foreground">
+                        {compatibilityLabel}
+                      </p>
+                    ) : null}
+                    {supportedDeviceTypes.length > 0 ? (
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {supportedDeviceTypes.map((dt) => (
+                          <Badge key={dt} variant="secondary" className="text-xs font-normal">
+                            {dt}
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : null}
+                    {supportedBrands.length > 0 ? (
+                      <p className="mt-2.5 text-xs text-muted-foreground">
+                        Hãng hỗ trợ:{" "}
+                        <span className="font-medium text-foreground">
+                          {supportedBrands.join(", ")}
+                        </span>
+                      </p>
+                    ) : null}
                   </div>
                 ) : null}
 

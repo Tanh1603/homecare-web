@@ -10,7 +10,7 @@ export default async function CheckoutPage() {
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       <SiteHeader authenticated email={auth.email} roles={auth.roles} />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 pb-24 sm:px-6 md:pb-12 lg:px-8">
         <h1 className="mb-6 text-2xl font-bold tracking-tight">Thanh toán</h1>
         <CheckoutClientView />
       </main>

@@ -32,7 +32,7 @@ export default async function PaymentResultPage({
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       <SiteHeader authenticated email={auth.email} roles={auth.roles} />
-      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 pb-24 sm:px-6 md:pb-12 lg:px-8">
         <div className="mb-6 flex items-center justify-between gap-4">
           <h1 className="text-2xl font-bold tracking-tight">Kết quả thanh toán</h1>
           <Link href="/orders" className="text-sm font-medium text-primary hover:underline">

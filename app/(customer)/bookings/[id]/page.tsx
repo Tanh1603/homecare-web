@@ -20,7 +20,7 @@ export default async function CustomerBookingDetailPage({
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       <SiteHeader authenticated email={auth.email} roles={auth.roles} />
-      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 pb-24 sm:px-6 md:pb-12 lg:px-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 pb-24 sm:px-6 md:pb-12 lg:px-8">
         <CustomerBookingDetailView bookingId={id} />
       </main>
       <SiteFooter />

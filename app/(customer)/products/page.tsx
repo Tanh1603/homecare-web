@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Star, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, Star, X } from "lucide-react";
 import { getServerAuthContext } from "@/shared/auth/guards";
 import { formatVnd, storefrontServerApi } from "@/features/storefront/api/storefront.server";
 import {
@@ -12,6 +12,16 @@ import { MediaFrame } from "@/features/storefront/components/media-frame";
 import { ProductFilterSidebar } from "@/features/storefront/components/catalog-filter-sidebar";
 import { Button } from "@/shared/ui/button";
 import { Badge } from "@/shared/ui/badge";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationEllipsis,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+  getPaginationRange,
+} from "@/shared/ui/pagination";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +48,7 @@ export default async function ProductsCatalogPage({
 
   const auth = await getServerAuthContext().catch(() => null);
   const productsRes = await Promise.allSettled([
-    storefrontServerApi.listProducts({
+    storefrontServerApi.listProductsPage({
       q,
       category,
       minPrice,
@@ -50,7 +60,12 @@ export default async function ProductsCatalogPage({
     }),
   ]);
 
-  const rawProducts = productsRes[0].status === "fulfilled" ? productsRes[0].value : [];
+  const productPage =
+    productsRes[0].status === "fulfilled"
+      ? productsRes[0].value
+      : { items: [], page, totalPages: 1, totalItems: 0 };
+  const rawProducts = productPage.items;
+  const totalPages = productPage.totalPages;
   const loadFailed = productsRes[0].status === "rejected";
 
   const brands = Array.from(new Set(rawProducts.map((p) => p.brand).filter(Boolean))).sort();
@@ -102,28 +117,53 @@ export default async function ProductsCatalogPage({
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       <SiteHeader authenticated={Boolean(auth)} email={auth?.email} roles={auth?.roles ?? []} />
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 pb-24 sm:px-6 md:pb-12 lg:px-8">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Thiết bị & linh kiện</h1>
-            {q ? (
-              <div className="mt-1.5 inline-flex items-center gap-2 text-xs text-muted-foreground">
-                <span>
-                  Kết quả cho <strong className="text-foreground">&ldquo;{q}&rdquo;</strong>
-                </span>
-                <Link
-                  href={buildUrl({ q: undefined, page: undefined })}
-                  aria-label="Xóa từ khóa tìm kiếm"
-                  className="inline-flex items-center gap-0.5 rounded-full border border-border px-2 py-0.5 text-foreground hover:bg-secondary"
-                >
-                  <X className="size-3" aria-hidden="true" />
-                  Xóa
-                </Link>
-              </div>
-            ) : null}
+            <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+              Hiển thị {products.length} sản phẩm
+            </p>
           </div>
-          <p className="text-xs text-muted-foreground tabular-nums">
-            Hiển thị {products.length} sản phẩm
-          </p>
+
+          <form
+            action="/products"
+            method="get"
+            className="flex w-full items-center gap-2 sm:max-w-sm"
+          >
+            {category ? <input type="hidden" name="category" value={category} /> : null}
+            {brand ? <input type="hidden" name="brand" value={brand} /> : null}
+            {minPrice ? <input type="hidden" name="minPrice" value={minPrice} /> : null}
+            {maxPrice ? <input type="hidden" name="maxPrice" value={maxPrice} /> : null}
+            {inStock ? <input type="hidden" name="inStock" value={inStock} /> : null}
+            {installable ? <input type="hidden" name="installable" value={installable} /> : null}
+            {sort ? <input type="hidden" name="sort" value={sort} /> : null}
+            <div className="relative flex-1">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                name="q"
+                defaultValue={q ?? ""}
+                placeholder="Tìm thiết bị, linh kiện, thương hiệu..."
+                aria-label="Tìm sản phẩm"
+                className="h-9 w-full rounded-lg border border-border bg-surface pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+              />
+            </div>
+            <Button type="submit" size="sm" className="h-9 shrink-0">
+              Tìm
+            </Button>
+            {q ? (
+              <Link
+                href={buildUrl({ q: undefined, page: undefined })}
+                aria-label="Xóa từ khóa tìm kiếm"
+                className="inline-flex h-9 items-center justify-center rounded-lg border border-border px-2.5 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </Link>
+            ) : null}
+          </form>
         </div>
 
         <div className="grid gap-6 lg:grid-cols-12 items-start">
@@ -200,7 +240,7 @@ export default async function ProductsCatalogPage({
                         <MediaFrame
                           src={prod.imageUrl}
                           alt={prod.name}
-                          aspect="1/1"
+                          aspect="4/3"
                           fit="contain"
                           kind="product"
                           imgClassName="group-hover:scale-[1.03]"
@@ -250,28 +290,74 @@ export default async function ProductsCatalogPage({
                   })}
                 </div>
 
-                {page > 1 || rawProducts.length >= PAGE_SIZE ? (
-                  <div className="mt-6 flex items-center justify-center gap-3">
-                    {page > 1 ? (
-                      <Button asChild variant="outline" size="sm">
-                        <Link
-                          href={buildUrl({
-                            page: page - 1 > 1 ? String(page - 1) : undefined,
-                          })}
-                        >
-                          ← Trang trước
-                        </Link>
-                      </Button>
-                    ) : null}
-                    <span className="text-xs text-muted-foreground tabular-nums">
-                      Trang {page}
-                    </span>
-                    {rawProducts.length >= PAGE_SIZE ? (
-                      <Button asChild variant="outline" size="sm">
-                        <Link href={buildUrl({ page: String(page + 1) })}>Trang sau →</Link>
-                      </Button>
-                    ) : null}
-                  </div>
+                {totalPages > 1 ? (
+                  <Pagination className="mt-8">
+                    <PaginationContent>
+                      <PaginationItem>
+                        {page <= 1 ? (
+                          <span
+                            aria-disabled="true"
+                            aria-label="Trang trước"
+                            className="inline-flex h-9 items-center gap-1 rounded-lg px-2.5 text-sm font-medium text-muted-foreground/50 select-none"
+                          >
+                            <ChevronLeft className="size-4" aria-hidden="true" />
+                            <span className="hidden sm:inline">Trước</span>
+                          </span>
+                        ) : (
+                          <PaginationPrevious asChild>
+                            <Link
+                              href={buildUrl({
+                                page: page - 1 > 1 ? String(page - 1) : undefined,
+                              })}
+                            >
+                              <ChevronLeft className="size-4" aria-hidden="true" />
+                              <span className="hidden sm:inline">Trước</span>
+                            </Link>
+                          </PaginationPrevious>
+                        )}
+                      </PaginationItem>
+
+                      {getPaginationRange(page, totalPages).map((entry, idx) =>
+                        entry === "ellipsis" ? (
+                          <PaginationItem key={`ellipsis-${idx}`}>
+                            <PaginationEllipsis />
+                          </PaginationItem>
+                        ) : (
+                          <PaginationItem key={entry}>
+                            <PaginationLink asChild isActive={entry === page}>
+                              <Link
+                                href={buildUrl({
+                                  page: entry > 1 ? String(entry) : undefined,
+                                })}
+                              >
+                                {entry}
+                              </Link>
+                            </PaginationLink>
+                          </PaginationItem>
+                        )
+                      )}
+
+                      <PaginationItem>
+                        {page >= totalPages ? (
+                          <span
+                            aria-disabled="true"
+                            aria-label="Trang sau"
+                            className="inline-flex h-9 items-center gap-1 rounded-lg px-2.5 text-sm font-medium text-muted-foreground/50 select-none"
+                          >
+                            <span className="hidden sm:inline">Sau</span>
+                            <ChevronRight className="size-4" aria-hidden="true" />
+                          </span>
+                        ) : (
+                          <PaginationNext asChild>
+                            <Link href={buildUrl({ page: String(page + 1) })}>
+                              <span className="hidden sm:inline">Sau</span>
+                              <ChevronRight className="size-4" aria-hidden="true" />
+                            </Link>
+                          </PaginationNext>
+                        )}
+                      </PaginationItem>
+                    </PaginationContent>
+                  </Pagination>
                 ) : null}
               </>
             )}

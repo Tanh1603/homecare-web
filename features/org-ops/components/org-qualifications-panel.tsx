@@ -10,11 +10,13 @@ import {
   serializeUploadedMediaRefs,
 } from "@/shared/api/media-upload";
 import {
+  buildCategoryLookup,
   CREDENTIAL_STATUS_META,
   getCredentialExpiryNotice,
   resolveServiceCategoryName,
   serializeCredentialDocuments,
   toDateInputValue,
+  useActiveServiceCategories,
   type CredentialItem,
   type EffectiveRequirementStatus,
 } from "@/shared/api/service-categories";
@@ -60,6 +62,12 @@ export function OrgQualificationsPanel({
   const [removingKey, setRemovingKey] = React.useState<string | null>(null);
   const [uploadingByType, setUploadingByType] = React.useState<Record<string, boolean>>({});
   const targetScope = technicianId ? "TECHNICIAN" : "ORGANIZATION";
+
+  const { data: activeCategories = [] } = useActiveServiceCategories();
+  const categoryLookup = React.useMemo(
+    () => buildCategoryLookup(activeCategories),
+    [activeCategories]
+  );
 
   const credQueryKey = technicianId
     ? (["org", organizationId, "technician-credentials", technicianId] as const)
@@ -128,7 +136,7 @@ export function OrgQualificationsPanel({
           requiresExpiry: Boolean(cred.expiresAt),
           categories: (cred.requiredByCategoryCodes ?? []).map((code) => ({
             code,
-            name: resolveServiceCategoryName(code),
+            name: resolveServiceCategoryName(code, categoryLookup),
             active: false,
           })),
           existing: cred,
@@ -137,7 +145,7 @@ export function OrgQualificationsPanel({
     }
 
     return Array.from(byType.values());
-  }, [credentialsQuery.data, eligibilityQuery.data, targetScope]);
+  }, [credentialsQuery.data, eligibilityQuery.data, targetScope, categoryLookup]);
 
   const isAnyUploading = React.useMemo(
     () => Object.values(uploadingByType).some(Boolean),

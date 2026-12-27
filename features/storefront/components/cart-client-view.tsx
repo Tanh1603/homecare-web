@@ -6,7 +6,10 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Minus, Plus, Trash2, ShoppingBag, RefreshCw, AlertCircle, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import { GatewayApiError } from "@/shared/api/api-envelope";
-import { customerClientApi } from "@/features/storefront/api/storefront.client";
+import {
+  customerClientApi,
+  type CartDto,
+} from "@/features/storefront/api/storefront.client";
 import { formatVnd } from "@/shared/lib/utils";
 import { MediaFrame } from "@/features/storefront/components/media-frame";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
@@ -24,6 +27,31 @@ import { ErrorState } from "@/shared/ui/error-state";
 import { Separator } from "@/shared/ui/separator";
 import { Skeleton } from "@/shared/ui/skeleton";
 
+const QUANTITY_DEBOUNCE_MS = 300;
+
+function applyOptimisticQuantity(
+  cart: CartDto,
+  itemId: string,
+  nextQty: number
+): CartDto {
+  const nextItems =
+    nextQty <= 0
+      ? cart.items.filter((i) => i.id !== itemId)
+      : cart.items.map((i) =>
+          i.id === itemId
+            ? { ...i, quantity: nextQty, lineSubtotal: i.unitPrice * nextQty }
+            : i
+        );
+  const totalQuantity = nextItems.reduce((acc, i) => acc + i.quantity, 0);
+  const subtotal = nextItems.reduce((acc, i) => acc + i.lineSubtotal, 0);
+  return {
+    ...cart,
+    items: nextItems,
+    totalQuantity,
+    subtotal,
+  };
+}
+
 export function CartClientView() {
   const queryClient = useQueryClient();
   const { data: cart, isLoading, error, refetch, isFetching } = useQuery({
@@ -32,6 +60,26 @@ export function CartClientView() {
     refetchOnWindowFocus: true,
     staleTime: 15_000,
   });
+
+  // Track debounced quantity updates per item & serialize server writes so cart.version never races
+  const debounceTimersRef = React.useRef<Map<string, ReturnType<typeof setTimeout>>>(
+    new Map()
+  );
+  const pendingQtyTargetsRef = React.useRef<Map<string, number>>(new Map());
+  const writeQueueRef = React.useRef<Promise<void>>(Promise.resolve());
+  const mutationSeqRef = React.useRef(0);
+  const [pendingDebounces, setPendingDebounces] = React.useState(0);
+  const [inFlightCount, setInFlightCount] = React.useState(0);
+
+  React.useEffect(() => {
+    const timers = debounceTimersRef.current;
+    return () => {
+      for (const timer of timers.values()) {
+        clearTimeout(timer);
+      }
+      timers.clear();
+    };
+  }, []);
 
   const singleInstallableItem = React.useMemo(() => {
     if (!cart) return null;
@@ -46,69 +94,229 @@ export function CartClientView() {
     enabled: Boolean(cart?.merchantId && singleInstallableItem),
   });
 
-  const handleConflict = (err: unknown) => {
-    if (err instanceof GatewayApiError && err.errorCode === "CART_VERSION_CONFLICT") {
-      toast.error("Giỏ hàng vừa được cập nhật ở thiết bị khác. Đang tải lại dữ liệu mới nhất.");
-      void queryClient.invalidateQueries({ queryKey: ["customer-cart"] });
-      return true;
+  const handleConflict = React.useCallback(
+    (err: unknown) => {
+      if (
+        err instanceof GatewayApiError &&
+        (err.errorCode === "CART_VERSION_CONFLICT" || err.status === 409)
+      ) {
+        toast.error(
+          "Giỏ hàng vừa được cập nhật ở thiết bị khác. Đang tải lại dữ liệu mới nhất."
+        );
+        void queryClient.invalidateQueries({ queryKey: ["customer-cart"] });
+        return true;
+      }
+      return false;
+    },
+    [queryClient]
+  );
+
+  const enqueueQuantitySync = React.useCallback(
+    (itemId: string, targetQty: number, seq: number) => {
+      writeQueueRef.current = writeQueueRef.current.then(async () => {
+        setInFlightCount((c) => c + 1);
+        try {
+          const latestCart = queryClient.getQueryData<CartDto>(["customer-cart"]);
+          const expectedVersion = latestCart?.version;
+          const next =
+            targetQty <= 0
+              ? await customerClientApi.removeCartItem(itemId, expectedVersion)
+              : await customerClientApi.updateCartItem(itemId, {
+                  quantity: targetQty,
+                  expectedVersion,
+                });
+          // Only apply server snapshot if no newer local edit superseded this request
+          if (seq === mutationSeqRef.current) {
+            queryClient.setQueryData(["customer-cart"], next);
+          } else {
+            // Update authoritative version without clobbering newer optimistic quantities
+            queryClient.setQueryData<CartDto>(["customer-cart"], (current) =>
+              current ? { ...current, version: next.version } : next
+            );
+          }
+        } catch (err) {
+          if (!handleConflict(err)) {
+            toast.error(
+              err instanceof Error ? err.message : "Không thể cập nhật số lượng"
+            );
+            void queryClient.invalidateQueries({ queryKey: ["customer-cart"] });
+          }
+        } finally {
+          setInFlightCount((c) => Math.max(0, c - 1));
+        }
+      });
+    },
+    [handleConflict, queryClient]
+  );
+
+  const handleQuantityStep = (itemId: string, nextQty: number) => {
+    const current = queryClient.getQueryData<CartDto>(["customer-cart"]);
+    if (!current) return;
+
+    const seq = ++mutationSeqRef.current;
+    queryClient.setQueryData<CartDto>(
+      ["customer-cart"],
+      applyOptimisticQuantity(current, itemId, nextQty)
+    );
+
+    const existingTimer = debounceTimersRef.current.get(itemId);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+    } else {
+      setPendingDebounces((c) => c + 1);
     }
-    return false;
+    pendingQtyTargetsRef.current.set(itemId, nextQty);
+
+    const timer = setTimeout(() => {
+      debounceTimersRef.current.delete(itemId);
+      setPendingDebounces((c) => Math.max(0, c - 1));
+      const finalQty = pendingQtyTargetsRef.current.get(itemId);
+      pendingQtyTargetsRef.current.delete(itemId);
+      if (finalQty !== undefined) {
+        enqueueQuantitySync(itemId, finalQty, seq);
+      }
+    }, QUANTITY_DEBOUNCE_MS);
+    debounceTimersRef.current.set(itemId, timer);
   };
 
-  const updateMut = useMutation({
-    mutationFn: ({ itemId, quantity, expectedVersion }: { itemId: string; quantity: number; expectedVersion: number }) =>
-      customerClientApi.updateCartItem(itemId, { quantity, expectedVersion }),
-    onSuccess: (next) => queryClient.setQueryData(["customer-cart"], next),
-    onError: (err) => {
-      if (!handleConflict(err)) toast.error(err instanceof Error ? err.message : "Không thể cập nhật số lượng");
-    },
-  });
-
   const removeMut = useMutation({
-    mutationFn: ({ itemId, expectedVersion }: { itemId: string; expectedVersion: number }) =>
-      customerClientApi.removeCartItem(itemId, expectedVersion),
-    onSuccess: (next) => {
-      queryClient.setQueryData(["customer-cart"], next);
+    mutationKey: ["customer-cart-mutation"],
+    onMutate: async ({ itemId }: { itemId: string; expectedVersion: number }) => {
+      const existingTimer = debounceTimersRef.current.get(itemId);
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+        debounceTimersRef.current.delete(itemId);
+        pendingQtyTargetsRef.current.delete(itemId);
+        setPendingDebounces((c) => Math.max(0, c - 1));
+      }
+      await queryClient.cancelQueries({ queryKey: ["customer-cart"] });
+      const previousCart = queryClient.getQueryData<CartDto>(["customer-cart"]);
+      const seq = ++mutationSeqRef.current;
+      if (previousCart) {
+        queryClient.setQueryData<CartDto>(
+          ["customer-cart"],
+          applyOptimisticQuantity(previousCart, itemId, 0)
+        );
+      }
+      return { previousCart, seq };
+    },
+    mutationFn: ({
+      itemId,
+      expectedVersion,
+    }: {
+      itemId: string;
+      expectedVersion: number;
+    }) => customerClientApi.removeCartItem(itemId, expectedVersion),
+    onSuccess: (next, _vars, ctx) => {
+      if (!ctx || ctx.seq === mutationSeqRef.current) {
+        queryClient.setQueryData(["customer-cart"], next);
+      }
       toast.success("Đã xóa sản phẩm khỏi giỏ");
     },
-    onError: (err) => {
-      if (!handleConflict(err)) toast.error(err instanceof Error ? err.message : "Không thể xóa sản phẩm");
+    onError: (err, _vars, ctx) => {
+      if (ctx?.previousCart) {
+        queryClient.setQueryData(["customer-cart"], ctx.previousCart);
+      }
+      if (!handleConflict(err)) {
+        toast.error(err instanceof Error ? err.message : "Không thể xóa sản phẩm");
+      }
     },
   });
 
   const clearMut = useMutation({
-    mutationFn: (expectedVersion: number) => customerClientApi.clearCart(expectedVersion),
-    onSuccess: (next) => {
-      queryClient.setQueryData(["customer-cart"], next);
+    mutationKey: ["customer-cart-mutation"],
+    onMutate: async () => {
+      for (const timer of debounceTimersRef.current.values()) {
+        clearTimeout(timer);
+      }
+      debounceTimersRef.current.clear();
+      pendingQtyTargetsRef.current.clear();
+      setPendingDebounces(0);
+      await queryClient.cancelQueries({ queryKey: ["customer-cart"] });
+      const previousCart = queryClient.getQueryData<CartDto>(["customer-cart"]);
+      const seq = ++mutationSeqRef.current;
+      if (previousCart) {
+        queryClient.setQueryData<CartDto>(["customer-cart"], {
+          ...previousCart,
+          items: [],
+          totalQuantity: 0,
+          subtotal: 0,
+          installationOfferingId: null,
+        });
+      }
+      return { previousCart, seq };
+    },
+    mutationFn: (expectedVersion: number) =>
+      customerClientApi.clearCart(expectedVersion),
+    onSuccess: (next, _vars, ctx) => {
+      if (!ctx || ctx.seq === mutationSeqRef.current) {
+        queryClient.setQueryData(["customer-cart"], next);
+      }
       toast.success("Đã làm trống giỏ hàng");
     },
-    onError: (err) => {
-      if (!handleConflict(err)) toast.error(err instanceof Error ? err.message : "Không thể xóa giỏ hàng");
+    onError: (err, _vars, ctx) => {
+      if (ctx?.previousCart) {
+        queryClient.setQueryData(["customer-cart"], ctx.previousCart);
+      }
+      if (!handleConflict(err)) {
+        toast.error(err instanceof Error ? err.message : "Không thể xóa giỏ hàng");
+      }
     },
   });
 
   const setInstallMut = useMutation({
-    mutationFn: ({ offeringId, productId, expectedVersion }: { offeringId: string; productId: string; expectedVersion: number }) =>
-      customerClientApi.setCartInstallation({ offeringId, productId, expectedVersion }),
+    mutationKey: ["customer-cart-mutation"],
+    mutationFn: ({
+      offeringId,
+      productId,
+      expectedVersion,
+    }: {
+      offeringId: string;
+      productId: string;
+      expectedVersion: number;
+    }) =>
+      customerClientApi.setCartInstallation({
+        offeringId,
+        productId,
+        expectedVersion,
+      }),
     onSuccess: (next) => {
       queryClient.setQueryData(["customer-cart"], next);
       toast.success("Đã chọn dịch vụ lắp đặt");
     },
     onError: (err) => {
-      if (!handleConflict(err)) toast.error(err instanceof Error ? err.message : "Không thể chọn dịch vụ lắp đặt");
+      if (!handleConflict(err)) {
+        toast.error(
+          err instanceof Error ? err.message : "Không thể chọn dịch vụ lắp đặt"
+        );
+      }
     },
   });
 
   const clearInstallMut = useMutation({
-    mutationFn: (expectedVersion: number) => customerClientApi.clearCartInstallation(expectedVersion),
+    mutationKey: ["customer-cart-mutation"],
+    mutationFn: (expectedVersion: number) =>
+      customerClientApi.clearCartInstallation(expectedVersion),
     onSuccess: (next) => {
       queryClient.setQueryData(["customer-cart"], next);
       toast.success("Đã bỏ dịch vụ lắp đặt");
     },
     onError: (err) => {
-      if (!handleConflict(err)) toast.error(err instanceof Error ? err.message : "Không thể bỏ dịch vụ lắp đặt");
+      if (!handleConflict(err)) {
+        toast.error(
+          err instanceof Error ? err.message : "Không thể bỏ dịch vụ lắp đặt"
+        );
+      }
     },
   });
+
+  const hasPendingMutations =
+    pendingDebounces > 0 ||
+    inFlightCount > 0 ||
+    removeMut.isPending ||
+    clearMut.isPending ||
+    setInstallMut.isPending ||
+    clearInstallMut.isPending;
 
   if (isLoading) {
     return (
@@ -143,6 +351,8 @@ export function CartClientView() {
       />
     );
   }
+
+  const checkoutBlocked = cart.validationIssues.length > 0 || hasPendingMutations;
 
   return (
     <div className="grid gap-6 lg:grid-cols-3">
@@ -218,32 +428,21 @@ export function CartClientView() {
                     variant="ghost"
                     className="size-8"
                     aria-label="Giảm số lượng"
-                    disabled={updateMut.isPending}
-                    onClick={() =>
-                      updateMut.mutate({
-                        itemId: item.id,
-                        quantity: item.quantity - 1,
-                        expectedVersion: cart.version,
-                      })
-                    }
+                    onClick={() => handleQuantityStep(item.id, item.quantity - 1)}
                   >
                     <Minus className="size-3.5" />
                   </Button>
-                  <span className="w-8 text-center text-sm font-medium">{item.quantity}</span>
+                  <span className="w-8 text-center text-sm font-medium tabular-nums">
+                    {item.quantity}
+                  </span>
                   <Button
                     type="button"
                     size="icon"
                     variant="ghost"
                     className="size-8"
                     aria-label="Tăng số lượng"
-                    disabled={updateMut.isPending || item.quantity >= item.availableQty}
-                    onClick={() =>
-                      updateMut.mutate({
-                        itemId: item.id,
-                        quantity: item.quantity + 1,
-                        expectedVersion: cart.version,
-                      })
-                    }
+                    disabled={item.quantity >= item.availableQty}
+                    onClick={() => handleQuantityStep(item.id, item.quantity + 1)}
                   >
                     <Plus className="size-3.5" />
                   </Button>
@@ -331,7 +530,7 @@ export function CartClientView() {
         <CardContent className="flex flex-col gap-3 text-sm">
           <div className="flex justify-between text-muted-foreground">
             <span>Số lượng</span>
-            <span>{cart.totalQuantity} sản phẩm</span>
+            <span className="tabular-nums">{cart.totalQuantity} sản phẩm</span>
           </div>
           {cart.installationOfferingId ? (
             <div className="flex justify-between text-muted-foreground">
@@ -345,10 +544,16 @@ export function CartClientView() {
             <span className="text-primary-text tabular-nums">{formatVnd(cart.subtotal)}</span>
           </div>
         </CardContent>
-        <CardFooter>
-          <Button asChild className="w-full" disabled={cart.validationIssues.length > 0}>
-            <Link href="/checkout">Tiến hành thanh toán</Link>
-          </Button>
+        <CardFooter className="flex flex-col gap-2">
+          {checkoutBlocked ? (
+            <Button className="w-full" disabled>
+              {hasPendingMutations ? "Đang đồng bộ giỏ hàng..." : "Tiến hành thanh toán"}
+            </Button>
+          ) : (
+            <Button asChild className="w-full">
+              <Link href="/checkout">Tiến hành thanh toán</Link>
+            </Button>
+          )}
         </CardFooter>
       </Card>
     </div>

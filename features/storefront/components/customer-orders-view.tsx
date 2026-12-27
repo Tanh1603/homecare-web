@@ -190,8 +190,8 @@ export function CustomerOrdersView() {
       </div>
 
       {/* Search + Payment Method + Sort + Refresh */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
+      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
+        <div className="relative flex-1 min-w-0">
           <Search
             className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
             aria-hidden="true"
@@ -201,31 +201,41 @@ export function CustomerOrdersView() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Tìm theo mã đơn, cửa hàng, tên sản phẩm..."
-            className="pl-9 bg-surface"
+            className="h-9 bg-surface pl-9"
           />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <NativeSelect
-            aria-label="Lọc phương thức thanh toán"
-            value={paymentFilter}
-            onChange={(e) => setPaymentFilter(e.target.value as "ALL" | "COD" | "VNPAY")}
-            className="w-40 bg-surface text-xs"
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+          <div className="w-full sm:w-40">
+            <NativeSelect
+              aria-label="Lọc phương thức thanh toán"
+              value={paymentFilter}
+              onChange={(e) => setPaymentFilter(e.target.value as "ALL" | "COD" | "VNPAY")}
+              className="bg-surface text-xs"
+            >
+              <NativeSelectOption value="ALL">Mọi thanh toán</NativeSelectOption>
+              <NativeSelectOption value="COD">COD</NativeSelectOption>
+              <NativeSelectOption value="VNPAY">VNPay</NativeSelectOption>
+            </NativeSelect>
+          </div>
+          <div className="w-full sm:w-36">
+            <NativeSelect
+              aria-label="Sắp xếp đơn hàng"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as "newest" | "oldest" | "amount_desc")}
+              className="bg-surface text-xs"
+            >
+              <NativeSelectOption value="newest">Mới nhất</NativeSelectOption>
+              <NativeSelectOption value="oldest">Cũ nhất</NativeSelectOption>
+              <NativeSelectOption value="amount_desc">Giá trị cao</NativeSelectOption>
+            </NativeSelect>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => refetch()}
+            disabled={isFetching}
+            className="col-span-2 h-9 sm:col-span-1 sm:shrink-0"
           >
-            <NativeSelectOption value="ALL">Mọi thanh toán</NativeSelectOption>
-            <NativeSelectOption value="COD">COD</NativeSelectOption>
-            <NativeSelectOption value="VNPAY">VNPay</NativeSelectOption>
-          </NativeSelect>
-          <NativeSelect
-            aria-label="Sắp xếp đơn hàng"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as "newest" | "oldest" | "amount_desc")}
-            className="w-36 bg-surface text-xs"
-          >
-            <NativeSelectOption value="newest">Mới nhất</NativeSelectOption>
-            <NativeSelectOption value="oldest">Cũ nhất</NativeSelectOption>
-            <NativeSelectOption value="amount_desc">Giá trị cao</NativeSelectOption>
-          </NativeSelect>
-          <Button size="sm" variant="outline" onClick={() => refetch()} disabled={isFetching}>
             <RefreshCw data-icon="inline-start" className={isFetching ? "animate-spin" : undefined} />
             Làm mới
           </Button>
