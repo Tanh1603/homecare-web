@@ -364,6 +364,13 @@ export const customerClientApi = {
       headers: gatewayHeaders({ personal: true }),
     }),
 
+  getProduct: (id: string) =>
+    requestGateway<ProductItem>({
+      url: `/products/${encodeURIComponent(id)}`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
   listProducts: async (q?: string) =>
     itemsOf(
       await requestGateway<ProductItem[] | PageEnvelope<ProductItem>>({
@@ -877,11 +884,64 @@ export const customerClientApi = {
       message_id: string;
       expected_version: number;
       message: string;
+      address_id?: string | null;
+      new_task?: boolean;
+      turn_type?: "text" | "selection" | "control";
+      selection_kind?: string | null;
+      selected_ref?: string | null;
+      control_action?: string | null;
+      image_base64?: string | null;
+      image_mime_type?: string | null;
     }
   ) =>
     requestGateway<AiRunView>({
       url: `/ai/conversations/${encodeURIComponent(conversationId)}/runs`,
       method: "POST",
+      data: body,
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  cancelAiRun: (conversationId: string, runId: string) =>
+    requestGateway<{ status?: string }>({
+      url: `/ai/conversations/${encodeURIComponent(conversationId)}/runs/${encodeURIComponent(runId)}/cancel`,
+      method: "POST",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  createMaintenanceSchedule: (
+    deviceId: string,
+    body: {
+      title: string;
+      cadenceMonths: number;
+      dueOn: string;
+      reminderEnabled?: boolean;
+      reminderLeadTimeDays?: number;
+    },
+    idempotencyKey?: string
+  ) =>
+    requestGateway<{ id: string; title?: string; status?: string }>({
+      url: `/devices/${encodeURIComponent(deviceId)}/maintenance-schedules`,
+      method: "POST",
+      data: body,
+      headers: {
+        ...gatewayHeaders({ personal: true }),
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+      },
+    }),
+
+  updateMaintenanceSchedule: (
+    scheduleId: string,
+    body: {
+      title?: string;
+      cadenceMonths?: number;
+      dueOn?: string;
+      reminderEnabled?: boolean;
+      reminderLeadTimeDays?: number;
+    }
+  ) =>
+    requestGateway<{ id: string; title?: string; status?: string }>({
+      url: `/maintenance-schedules/${encodeURIComponent(scheduleId)}`,
+      method: "PATCH",
       data: body,
       headers: gatewayHeaders({ personal: true }),
     }),

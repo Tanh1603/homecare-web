@@ -63,6 +63,8 @@ type DeviceTypeCode = keyof typeof DEVICE_TYPE_LABELS;
 
 const LEGACY_DEVICE_TYPE_LABELS: Readonly<Record<string, string>> = {
   AC: "Điều hòa / Máy lạnh",
+  FRIDGE: "Tủ lạnh",
+  WASHER: "Máy giặt",
   WATER_FILTER: "Máy lọc nước",
   MICROWAVE: "Lò vi sóng",
   OTHER: "Thiết bị gia dụng khác",
@@ -82,6 +84,8 @@ function normalizeDeviceType(code?: string | null): DeviceTypeCode {
   const upper = (code ?? "").trim().toUpperCase();
   if (upper in DEVICE_TYPE_LABELS) return upper as DeviceTypeCode;
   if (upper === "AC") return "AIR_CONDITIONER";
+  if (upper === "FRIDGE") return "REFRIGERATOR";
+  if (upper === "WASHER") return "WASHING_MACHINE";
   if (upper === "WATER_FILTER") return "WATER_PURIFIER";
   return "OTHER_APPLIANCE";
 }

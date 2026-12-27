@@ -193,15 +193,18 @@ export function formatWarrantyStartTrigger(trigger: string | null | undefined): 
   if (!trigger) return null;
   switch (trigger.toUpperCase()) {
     case "DELIVERY":
+    case "DELIVERY_DATE":
     case "ON_DELIVERY":
     case "ORDER_DELIVERED":
       return "Tính từ ngày giao hàng";
     case "INSTALLATION":
+    case "INSTALLATION_DATE":
     case "ON_INSTALLATION":
     case "INSTALLATION_ACCEPTED":
     case "COMPLETION":
       return "Tính từ ngày nghiệm thu lắp đặt";
     case "PURCHASE":
+    case "PURCHASE_DATE":
     case "ORDER_CREATED":
       return "Tính từ ngày mua hàng";
     default:
