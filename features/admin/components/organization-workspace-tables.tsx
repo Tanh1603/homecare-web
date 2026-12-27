@@ -25,6 +25,7 @@ import {
   formatProductType,
   formatServiceCategory,
 } from "@/features/admin/lib/admin-labels";
+import { formatProductCategory } from "@/features/storefront/lib/catalog-format";
 import { useAdminCategoryLookup } from "@/features/admin/components/admin-category-lookup";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
@@ -105,6 +106,13 @@ export function OrgWorkspaceTechniciansTable({
   const [inspected, setInspected] = React.useState<OrgTechnicianItem | null>(
     null
   );
+  const categoryLookup = useAdminCategoryLookup();
+  const formatTechSpecialties = (tech: OrgTechnicianItem) =>
+    tech.specialties.length > 0
+      ? tech.specialties
+          .map((code) => formatServiceCategory(code, categoryLookup))
+          .join(", ")
+      : tech.specialty;
 
   return (
     <div className="space-y-4">
@@ -158,7 +166,7 @@ export function OrgWorkspaceTechniciansTable({
                     </button>
                   </TableCell>
                   <TableCell className="text-xs text-foreground">
-                    {tech.specialty}
+                    {formatTechSpecialties(tech)}
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground tabular-nums">
                     {tech.experienceYears !== undefined
@@ -206,7 +214,7 @@ export function OrgWorkspaceTechniciansTable({
         open={Boolean(inspected)}
         onClose={() => setInspected(null)}
         title={inspected?.fullName ?? "Chi tiết kỹ thuật viên"}
-        subtitle={inspected?.specialty}
+        subtitle={inspected ? formatTechSpecialties(inspected) : undefined}
       >
         {inspected ? (
           <dl className="space-y-4 text-sm">
@@ -220,7 +228,7 @@ export function OrgWorkspaceTechniciansTable({
                 {inspected.specialties.length > 0 ? (
                   inspected.specialties.map((s) => (
                     <Badge key={s} variant="secondary" className="text-xs">
-                      {s}
+                      {formatServiceCategory(s, categoryLookup)}
                     </Badge>
                   ))
                 ) : (
@@ -535,7 +543,7 @@ export function OrgWorkspaceProductsTable({
                     </div>
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
-                    <p>{product.category}</p>
+                    <p>{formatProductCategory(product.category)}</p>
                     {product.productType ? (
                       <p className="text-[11px]">
                         {formatProductType(product.productType)}

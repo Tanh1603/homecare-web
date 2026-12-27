@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Clock, Star, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clock, Search, Star, X } from "lucide-react";
 import { resolveServiceCategoryName } from "@/shared/api/service-category-lookup";
 import { VIETNAM_PROVINCES } from "@/shared/lib/provinces";
 import { getServerAuthContext } from "@/shared/auth/guards";
@@ -16,6 +16,16 @@ import { MediaFrame } from "@/features/storefront/components/media-frame";
 import { ServiceFilterSidebar } from "@/features/storefront/components/catalog-filter-sidebar";
 import { Button } from "@/shared/ui/button";
 import { Badge } from "@/shared/ui/badge";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationEllipsis,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+  getPaginationRange,
+} from "@/shared/ui/pagination";
 
 export const dynamic = "force-dynamic";
 
@@ -45,7 +55,7 @@ export default async function ServicesCatalogPage({
   const [categoriesRes, provincesRes, servicesRes] = await Promise.allSettled([
     storefrontServerApi.listCategories(),
     storefrontServerApi.listProvinces(),
-    storefrontServerApi.listServices({
+    storefrontServerApi.listServicesPage({
       q,
       category,
       provinceCode,
@@ -66,7 +76,12 @@ export default async function ServicesCatalogPage({
     apiProvinces.length > 0
       ? apiProvinces
       : VIETNAM_PROVINCES.map((p) => ({ officialCode: p.code, name: p.name }));
-  const rawServices = servicesRes.status === "fulfilled" ? servicesRes.value : [];
+  const servicePage =
+    servicesRes.status === "fulfilled"
+      ? servicesRes.value
+      : { items: [], page, totalPages: 1, totalItems: 0 };
+  const rawServices = servicePage.items;
+  const totalPages = servicePage.totalPages;
   const loadFailed = servicesRes.status === "rejected";
 
   const services = [...rawServices].sort((a, b) => {
@@ -111,28 +126,54 @@ export default async function ServicesCatalogPage({
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       <SiteHeader authenticated={Boolean(auth)} email={auth?.email} roles={auth?.roles ?? []} />
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 pb-24 sm:px-6 md:pb-12 lg:px-8">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Dịch vụ gia đình</h1>
-            {q ? (
-              <div className="mt-1.5 inline-flex items-center gap-2 text-xs text-muted-foreground">
-                <span>
-                  Kết quả cho <strong className="text-foreground">&ldquo;{q}&rdquo;</strong>
-                </span>
-                <Link
-                  href={buildUrl({ q: undefined, page: undefined })}
-                  aria-label="Xóa từ khóa tìm kiếm"
-                  className="inline-flex items-center gap-0.5 rounded-full border border-border px-2 py-0.5 text-foreground hover:bg-secondary"
-                >
-                  <X className="size-3" aria-hidden="true" />
-                  Xóa
-                </Link>
-              </div>
-            ) : null}
+            <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+              Hiển thị {services.length} dịch vụ
+            </p>
           </div>
-          <p className="text-xs text-muted-foreground tabular-nums">
-            Hiển thị {services.length} dịch vụ
-          </p>
+
+          <form
+            action="/services"
+            method="get"
+            className="flex w-full items-center gap-2 sm:max-w-sm"
+          >
+            {category ? <input type="hidden" name="category" value={category} /> : null}
+            {provinceCode ? <input type="hidden" name="provinceCode" value={provinceCode} /> : null}
+            {wardCode ? <input type="hidden" name="wardCode" value={wardCode} /> : null}
+            {priceType ? <input type="hidden" name="priceType" value={priceType} /> : null}
+            {minPrice ? <input type="hidden" name="minPrice" value={minPrice} /> : null}
+            {maxPrice ? <input type="hidden" name="maxPrice" value={maxPrice} /> : null}
+            {minRating ? <input type="hidden" name="minRating" value={minRating} /> : null}
+            {sort ? <input type="hidden" name="sort" value={sort} /> : null}
+            <div className="relative flex-1">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                name="q"
+                defaultValue={q ?? ""}
+                placeholder="Tìm dịch vụ sửa chữa, vệ sinh..."
+                aria-label="Tìm dịch vụ"
+                className="h-9 w-full rounded-lg border border-border bg-surface pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+              />
+            </div>
+            <Button type="submit" size="sm" className="h-9 shrink-0">
+              Tìm
+            </Button>
+            {q ? (
+              <Link
+                href={buildUrl({ q: undefined, page: undefined })}
+                aria-label="Xóa từ khóa tìm kiếm"
+                className="inline-flex h-9 items-center justify-center rounded-lg border border-border px-2.5 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </Link>
+            ) : null}
+          </form>
         </div>
 
         <div className="grid gap-6 lg:grid-cols-12 items-start">
@@ -266,28 +307,74 @@ export default async function ServicesCatalogPage({
                   })}
                 </div>
 
-                {page > 1 || rawServices.length >= PAGE_SIZE ? (
-                  <div className="mt-6 flex items-center justify-center gap-3">
-                    {page > 1 ? (
-                      <Button asChild variant="outline" size="sm">
-                        <Link
-                          href={buildUrl({
-                            page: page - 1 > 1 ? String(page - 1) : undefined,
-                          })}
-                        >
-                          ← Trang trước
-                        </Link>
-                      </Button>
-                    ) : null}
-                    <span className="text-xs text-muted-foreground tabular-nums">
-                      Trang {page}
-                    </span>
-                    {rawServices.length >= PAGE_SIZE ? (
-                      <Button asChild variant="outline" size="sm">
-                        <Link href={buildUrl({ page: String(page + 1) })}>Trang sau →</Link>
-                      </Button>
-                    ) : null}
-                  </div>
+                {totalPages > 1 ? (
+                  <Pagination className="mt-8">
+                    <PaginationContent>
+                      <PaginationItem>
+                        {page <= 1 ? (
+                          <span
+                            aria-disabled="true"
+                            aria-label="Trang trước"
+                            className="inline-flex h-9 items-center gap-1 rounded-lg px-2.5 text-sm font-medium text-muted-foreground/50 select-none"
+                          >
+                            <ChevronLeft className="size-4" aria-hidden="true" />
+                            <span className="hidden sm:inline">Trước</span>
+                          </span>
+                        ) : (
+                          <PaginationPrevious asChild>
+                            <Link
+                              href={buildUrl({
+                                page: page - 1 > 1 ? String(page - 1) : undefined,
+                              })}
+                            >
+                              <ChevronLeft className="size-4" aria-hidden="true" />
+                              <span className="hidden sm:inline">Trước</span>
+                            </Link>
+                          </PaginationPrevious>
+                        )}
+                      </PaginationItem>
+
+                      {getPaginationRange(page, totalPages).map((entry, idx) =>
+                        entry === "ellipsis" ? (
+                          <PaginationItem key={`ellipsis-${idx}`}>
+                            <PaginationEllipsis />
+                          </PaginationItem>
+                        ) : (
+                          <PaginationItem key={entry}>
+                            <PaginationLink asChild isActive={entry === page}>
+                              <Link
+                                href={buildUrl({
+                                  page: entry > 1 ? String(entry) : undefined,
+                                })}
+                              >
+                                {entry}
+                              </Link>
+                            </PaginationLink>
+                          </PaginationItem>
+                        )
+                      )}
+
+                      <PaginationItem>
+                        {page >= totalPages ? (
+                          <span
+                            aria-disabled="true"
+                            aria-label="Trang sau"
+                            className="inline-flex h-9 items-center gap-1 rounded-lg px-2.5 text-sm font-medium text-muted-foreground/50 select-none"
+                          >
+                            <span className="hidden sm:inline">Sau</span>
+                            <ChevronRight className="size-4" aria-hidden="true" />
+                          </span>
+                        ) : (
+                          <PaginationNext asChild>
+                            <Link href={buildUrl({ page: String(page + 1) })}>
+                              <span className="hidden sm:inline">Sau</span>
+                              <ChevronRight className="size-4" aria-hidden="true" />
+                            </Link>
+                          </PaginationNext>
+                        )}
+                      </PaginationItem>
+                    </PaginationContent>
+                  </Pagination>
                 ) : null}
               </>
             )}

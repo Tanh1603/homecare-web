@@ -63,22 +63,24 @@ describe("Consumer Storefront home entry (/)", () => {
     await renderHome();
 
     expect(screen.getByRole("link", { name: /Đăng nhập/i })).toHaveAttribute("href", "/login");
-    expect(screen.getByRole("link", { name: /Dành cho đối tác/i })).toHaveAttribute("href", "/org");
+    expect(screen.getAllByRole("link", { name: /^Dịch vụ$/i })[0]).toHaveAttribute("href", "/services");
+    expect(screen.getAllByRole("link", { name: /^Sản phẩm$/i })[0]).toHaveAttribute("href", "/products");
+    expect(screen.getAllByRole("link", { name: /AI Tư vấn/i })[0]).toHaveAttribute("href", "/ai");
     expect(screen.getByText("Vệ sinh điều hòa")).toBeInTheDocument();
     expect(screen.getByText("Tụ điều hòa Daikin")).toBeInTheDocument();
   });
 
-  it("shows portal switcher for authenticated multi-role users", async () => {
+  it("renders authenticated header without portal switcher clutter", async () => {
     mocks.getServerAuthContext.mockResolvedValue({
       userId: "user-1",
-      email: "multi@example.com",
-      roles: ["CUSTOMER", "TECHNICIAN"],
+      email: "customer@example.com",
+      roles: ["CUSTOMER"],
     });
 
     await renderHome();
 
     expect(screen.getAllByRole("link", { name: /Tài khoản/i })[0]).toHaveAttribute("href", "/account");
-    expect(screen.getAllByRole("link", { name: /Kỹ thuật viên/i })[0]).toHaveAttribute("href", "/technician");
+    expect(screen.queryByRole("link", { name: /Đăng nhập/i })).not.toBeInTheDocument();
   });
 
   it("renders gracefully when backend catalog endpoints return empty", async () => {

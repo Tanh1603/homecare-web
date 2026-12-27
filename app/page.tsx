@@ -38,7 +38,7 @@ export default async function HomePage() {
   const [categoriesRes, servicesRes, productsRes] = await Promise.allSettled([
     storefrontServerApi.listCategories(),
     storefrontServerApi.listServices({ size: 6 }),
-    storefrontServerApi.listProducts({ size: 6 }),
+    storefrontServerApi.listProducts({ size: 8 }),
   ]);
 
   const categories: ServiceCategoryItem[] =
@@ -91,9 +91,9 @@ export default async function HomePage() {
               ) : null}
               <div
                 aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-r from-[#071A10]/95 via-[#092415]/80 to-[#092415]/35"
+                className="absolute inset-0 bg-linear-to-r from-[#071A10]/95 via-[#092415]/80 to-[#092415]/35"
               />
-              <div className="relative flex h-full min-h-[240px] flex-col justify-between p-6 sm:min-h-[280px] sm:p-8">
+              <div className="relative flex h-full min-h-60 flex-col justify-between p-6 sm:min-h-70 sm:p-8">
                 <div className="max-w-lg">
                   <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl lg:text-[34px] lg:leading-[1.18]">
                     Dịch vụ & thiết bị gia đình đáng tin cậy
@@ -336,7 +336,7 @@ export default async function HomePage() {
               Chưa có sản phẩm nào khả dụng.
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {products.map((prod) => {
                 const ratingInfo = resolveProductRating(prod);
                 return (
@@ -348,12 +348,12 @@ export default async function HomePage() {
                     <MediaFrame
                       src={prod.imageUrl}
                       alt={prod.name}
-                      aspect="1/1"
+                      aspect="4/3"
                       fit="contain"
                       kind="product"
                       imgClassName="group-hover:scale-[1.03]"
                     />
-                    <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
+                    <div className="flex flex-1 flex-col justify-between p-3.5 sm:p-4">
                       <div>
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <Badge variant="outline" className="text-xs font-medium">

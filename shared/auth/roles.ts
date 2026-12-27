@@ -26,12 +26,6 @@ export type WebRole =
   | typeof CUSTOMER_ROLE
   | typeof TECHNICIAN_ROLE;
 
-export interface PortalOption {
-  id: "customer" | "technician" | "org" | "admin";
-  label: string;
-  href: string;
-}
-
 interface JwtPayload {
   sub?: string;
   email?: string;
@@ -104,26 +98,6 @@ export function canAccessCustomerPortal(roles: string[]): boolean {
 
 export function isTechnicianRole(roles: string[]): boolean {
   return roles.includes(TECHNICIAN_ROLE);
-}
-
-export function getAvailablePortals(roles: string[]): PortalOption[] {
-  const portals: PortalOption[] = [];
-  if (isCustomerRole(roles)) {
-    portals.push({ id: "customer", label: "Khách hàng", href: "/" });
-  }
-  if (isTechnicianRole(roles)) {
-    portals.push({ id: "technician", label: "Kỹ thuật viên", href: "/technician" });
-  }
-  if (hasOrgPortalRole(roles)) {
-    portals.push({ id: "org", label: "Đối tác", href: "/org" });
-  }
-  if (isAdminRole(roles)) {
-    portals.push({ id: "admin", label: "Quản trị", href: "/admin" });
-  }
-  if (portals.length === 0) {
-    portals.push({ id: "customer", label: "Khách hàng", href: "/" });
-  }
-  return portals;
 }
 
 /**

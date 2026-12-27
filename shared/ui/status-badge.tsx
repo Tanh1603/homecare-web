@@ -19,6 +19,8 @@ const STATUS_CONFIG: Record<
   OFFERED: { label: "Chờ nhận ca", variant: "warning" },
   COMMITTED: { label: "Đã nhận ca", variant: "success" },
   AVAILABLE: { label: "Sẵn sàng", variant: "success" },
+  BOOKED: { label: "Đã đặt lịch", variant: "default" },
+  BLOCKED: { label: "Đã khóa", variant: "secondary" },
   BUSY: { label: "Đang bận", variant: "warning" },
   OFFLINE: { label: "Ngoại tuyến", variant: "secondary" },
   INACTIVE: { label: "Ngừng hoạt động", variant: "secondary" },

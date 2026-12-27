@@ -12,18 +12,21 @@ async function proxyToGateway(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> }
 ) {
+  const totalStart = performance.now();
   const { path } = await context.params;
   const targetPath = `/${path.join("/")}${request.nextUrl.search}`;
   const baseUrl =
     process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080/api/v1";
   const targetUrl = `${baseUrl.replace(/\/$/, "")}${targetPath}`;
 
+  const authStart = performance.now();
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
   if (!user) {
+    const authDur = (performance.now() - authStart).toFixed(1);
     return NextResponse.json(
       {
         success: false,
@@ -32,13 +35,17 @@ async function proxyToGateway(
         message: "Unauthorized",
         data: null,
       },
-      { status: 401 }
+      {
+        status: 401,
+        headers: { "Server-Timing": `auth;dur=${authDur}` },
+      }
     );
   }
 
   const {
     data: { session },
   } = await supabase.auth.getSession();
+  const authDur = (performance.now() - authStart).toFixed(1);
 
   const cookieStore = await cookies();
   const activeOrgId = cookieStore.get(ACTIVE_ORG_COOKIE)?.value;
@@ -94,18 +101,25 @@ async function proxyToGateway(
   }
 
   try {
+    const upstreamStart = performance.now();
     const upstream = await fetch(targetUrl, {
       method: request.method,
       headers,
       body,
       cache: "no-store",
     });
+    const upstreamDur = (performance.now() - upstreamStart).toFixed(1);
+    const totalDur = (performance.now() - totalStart).toFixed(1);
 
     const isNullBodyStatus =
       upstream.status === 204 ||
       upstream.status === 205 ||
       upstream.status === 304;
     const responseHeaders = new Headers();
+    responseHeaders.set(
+      "Server-Timing",
+      `auth;dur=${authDur}, upstream;dur=${upstreamDur}, total;dur=${totalDur}`
+    );
     const upstreamContentType = upstream.headers.get("content-type");
     if (!isNullBodyStatus) {
       responseHeaders.set(

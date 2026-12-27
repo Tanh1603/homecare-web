@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { Button } from "@/shared/ui/button";
 import {
   Pagination,
   PaginationContent,
+  PaginationEllipsis,
   PaginationItem,
+  PaginationLink,
   PaginationNext,
   PaginationPrevious,
+  getPaginationRange,
 } from "@/shared/ui/pagination";
 
 export function ServerPagination({
@@ -35,48 +37,73 @@ export function ServerPagination({
     return `${basePath}?${params.toString()}`;
   }
 
+  const safeTotal = Math.max(1, totalPages);
   const prevDisabled = page <= 1;
-  const nextDisabled = page >= totalPages;
+  const nextDisabled = page >= safeTotal;
+  const range = getPaginationRange(page, safeTotal);
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs text-muted-foreground">
       <span>
         Trang <strong className="text-foreground">{page}</strong> /{" "}
-        <strong className="text-foreground">{Math.max(1, totalPages)}</strong>{" "}
+        <strong className="text-foreground">{safeTotal}</strong>{" "}
         ({totalItems} bản ghi)
       </span>
       <Pagination className="mx-0 w-auto">
         <PaginationContent>
-        <PaginationItem>
-        {prevDisabled ? (
-          <Button variant="outline" size="sm" disabled aria-label="Trang trước">
-            <ChevronLeft className="h-4 w-4" />
-            Trước
-          </Button>
-        ) : (
-          <PaginationPrevious asChild>
-            <Link href={buildHref(page - 1)}>
-              <ChevronLeft className="h-4 w-4" />
-              Trước
-            </Link>
-          </PaginationPrevious>
-        )}
-        </PaginationItem>
-        <PaginationItem>
-        {nextDisabled ? (
-          <Button variant="outline" size="sm" disabled aria-label="Trang sau">
-            Sau
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        ) : (
-          <PaginationNext asChild>
-            <Link href={buildHref(page + 1)}>
-              Sau
-              <ChevronRight className="h-4 w-4" />
-            </Link>
-          </PaginationNext>
-        )}
-        </PaginationItem>
+          <PaginationItem>
+            {prevDisabled ? (
+              <span
+                aria-disabled="true"
+                aria-label="Trang trước"
+                className="inline-flex h-9 items-center gap-1 rounded-lg px-2.5 text-sm font-medium text-muted-foreground/50 select-none"
+              >
+                <ChevronLeft className="size-4" aria-hidden="true" />
+                <span className="hidden sm:inline">Trước</span>
+              </span>
+            ) : (
+              <PaginationPrevious asChild>
+                <Link href={buildHref(page - 1)}>
+                  <ChevronLeft className="size-4" aria-hidden="true" />
+                  <span className="hidden sm:inline">Trước</span>
+                </Link>
+              </PaginationPrevious>
+            )}
+          </PaginationItem>
+
+          {range.map((entry, idx) =>
+            entry === "ellipsis" ? (
+              <PaginationItem key={`ellipsis-${idx}`}>
+                <PaginationEllipsis />
+              </PaginationItem>
+            ) : (
+              <PaginationItem key={entry}>
+                <PaginationLink asChild isActive={entry === page}>
+                  <Link href={buildHref(entry)}>{entry}</Link>
+                </PaginationLink>
+              </PaginationItem>
+            )
+          )}
+
+          <PaginationItem>
+            {nextDisabled ? (
+              <span
+                aria-disabled="true"
+                aria-label="Trang sau"
+                className="inline-flex h-9 items-center gap-1 rounded-lg px-2.5 text-sm font-medium text-muted-foreground/50 select-none"
+              >
+                <span className="hidden sm:inline">Sau</span>
+                <ChevronRight className="size-4" aria-hidden="true" />
+              </span>
+            ) : (
+              <PaginationNext asChild>
+                <Link href={buildHref(page + 1)}>
+                  <span className="hidden sm:inline">Sau</span>
+                  <ChevronRight className="size-4" aria-hidden="true" />
+                </Link>
+              </PaginationNext>
+            )}
+          </PaginationItem>
         </PaginationContent>
       </Pagination>
     </div>

@@ -1,5 +1,12 @@
 import { gatewayHeaders, requestGateway } from "@/shared/api/http-client";
+import {
+  notificationsClientApi,
+  type NotificationItem,
+} from "@/shared/api/notifications";
+
+export type { NotificationItem };
 import type { CartDto, ProductItem, ServiceItem } from "./storefront.server";
+export type { CartDto };
 
 export interface BookingAddressSnapshot {
   addressId?: string | null;
@@ -16,6 +23,7 @@ export interface BookingWorkUpdate {
   kind: string;
   note?: string | null;
   extraCost?: number | null;
+  extraCostStatus?: string | null;
   createdAt?: string | null;
   evidence?: Array<{
     id: string;
@@ -53,11 +61,75 @@ export interface BookingSummary {
   quotedPrice?: number | null;
   totalAmount?: number | null;
   notes?: string | null;
+  issueMediaIds?: string[];
   completionSummary?: string | null;
+  rescheduleCount?: number;
+  pendingRescheduleStart?: string | null;
+  pendingRescheduleEnd?: string | null;
+  pendingRescheduleReason?: string | null;
+  freeRescheduleAvailable?: boolean;
   workUpdates?: BookingWorkUpdate[];
   history?: BookingHistoryItem[];
   createdAt?: string | null;
   version?: number;
+}
+
+export interface AvailabilityPreviewDto {
+  status: string;
+  reasonCodes?: string[];
+  messages?: string[];
+  estimatedDurationMinutes?: number;
+  priceType?: string;
+  basePrice?: number;
+  inspectionFee?: number;
+  inspectionFeePolicy?: string;
+  compatibilityStatus?: string;
+}
+
+export interface QuotationItemSummary {
+  id?: string | null;
+  rowIndex?: number;
+  type: string;
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  lineTotal: number;
+}
+
+export interface QuotationSummary {
+  id: string;
+  serviceRequestId?: string | null;
+  providerId: string;
+  version: number;
+  items?: QuotationItemSummary[];
+  itemsTotal: number;
+  inspectionFeePaid?: number;
+  inspectionFeeCredit?: number;
+  totalDueAfterCredit: number;
+  notes?: string | null;
+  rejectionReason?: string | null;
+  validUntil?: string | null;
+  status: string;
+  repairBookingId?: string | null;
+}
+
+export interface ServiceRequestSummary {
+  id: string;
+  requestType: string;
+  serviceCategory: string;
+  priceType?: string;
+  requiresOnsiteSurvey?: boolean;
+  inspectionFee?: number;
+  inspectionFeePolicy?: string | null;
+  deviceId?: string | null;
+  assignedProviderId?: string | null;
+  diagnosticBookingId?: string | null;
+  repairBookingId?: string | null;
+  acceptedQuotationId?: string | null;
+  preferredStart?: string | null;
+  preferredEnd?: string | null;
+  status: string;
+  createdAt?: string | null;
 }
 
 export interface OrderSummary {
@@ -113,6 +185,7 @@ export interface HouseholdSummary {
 
 export interface DeviceSummary {
   id: string;
+  householdId?: string | null;
   name?: string | null;
   deviceType?: string | null;
   brand?: string | null;
@@ -141,15 +214,6 @@ export interface OrderReturnSummary {
   quantity?: number;
   reason?: string | null;
   status: string;
-  createdAt?: string | null;
-}
-
-export interface NotificationItem {
-  id: string;
-  title?: string | null;
-  message?: string | null;
-  type?: string | null;
-  read?: boolean;
   createdAt?: string | null;
 }
 
@@ -427,16 +491,19 @@ export const customerClientApi = {
       headers: gatewayHeaders({ personal: true }),
     }),
 
-  listDevices: async () =>
+  listDevices: async (householdId?: string) =>
     itemsOf(
       await requestGateway<DeviceSummary[] | PageEnvelope<DeviceSummary>>({
-        url: "/devices?size=50",
+        url: householdId
+          ? `/devices?householdId=${encodeURIComponent(householdId)}&size=50`
+          : "/devices?size=50",
         method: "GET",
         headers: gatewayHeaders({ personal: true }),
       })
     ),
 
   createDevice: (body: {
+    householdId?: string;
     name: string;
     deviceType: string;
     brand: string;
@@ -491,13 +558,30 @@ export const customerClientApi = {
       headers: gatewayHeaders({ personal: true }),
     }),
 
+  previewBookingAvailability: (body: {
+    serviceId: string;
+    serviceAddressId?: string | null;
+    deviceId?: string | null;
+    deviceType?: string | null;
+    preferredStart?: string | null;
+    preferredEnd?: string | null;
+  }) =>
+    requestGateway<AvailabilityPreviewDto>({
+      url: "/bookings/availability-preview",
+      method: "POST",
+      data: body,
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
   createBooking: (body: {
     serviceId: string;
     serviceAddressId: string;
     preferredStart: string;
     preferredEnd: string;
     deviceId?: string | null;
+    deviceType?: string | null;
     notes?: string;
+    issueMediaIds?: string[];
     clientRequestId: string;
   }) =>
     requestGateway<BookingSummary>({
@@ -508,6 +592,124 @@ export const customerClientApi = {
         ...gatewayHeaders({ personal: true }),
         "Idempotency-Key": body.clientRequestId,
       },
+    }),
+
+  getBookingIssueMediaUrl: (bookingId: string, mediaId: string) =>
+    requestGateway<{ mediaId: string; url: string }>({
+      url: `/bookings/${encodeURIComponent(bookingId)}/issue-media/${encodeURIComponent(mediaId)}/url`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  requestBookingReschedule: (
+    bookingId: string,
+    body: { preferredStart: string; preferredEnd: string; reason?: string },
+    version?: number
+  ) =>
+    requestGateway<BookingSummary>({
+      url: `/bookings/${encodeURIComponent(bookingId)}/reschedule-request`,
+      method: "POST",
+      data: body,
+      headers: gatewayHeaders({ personal: true, version }),
+    }),
+
+  approveWorkUpdateExtraCost: (
+    bookingId: string,
+    updateId: string,
+    body: { approved: boolean; note?: string },
+    version?: number
+  ) =>
+    requestGateway<BookingSummary>({
+      url: `/bookings/${encodeURIComponent(bookingId)}/work-updates/${encodeURIComponent(updateId)}/approve-extra-cost`,
+      method: "POST",
+      data: body,
+      headers: gatewayHeaders({ personal: true, version }),
+    }),
+
+  requestBookingRevision: (bookingId: string, reason: string, version?: number) =>
+    requestGateway<BookingSummary>({
+      url: `/bookings/${encodeURIComponent(bookingId)}/request-revision`,
+      method: "POST",
+      data: { reason },
+      headers: {
+        ...gatewayHeaders({ personal: true, version }),
+        "Idempotency-Key": `web-rev-${crypto.randomUUID()}`,
+      },
+    }),
+
+  createServiceRequest: (
+    body: {
+      requestType?: string;
+      serviceCategory: string;
+      serviceOfferingId?: string | null;
+      priceType?: string;
+      requiresOnsiteSurvey?: boolean;
+      inspectionFee?: number;
+      inspectionFeePolicy?: string | null;
+      deviceId?: string | null;
+      preferredProviderId?: string | null;
+      serviceAddressId?: string | null;
+      preferredStart?: string | null;
+      preferredEnd?: string | null;
+      issueDescription?: string | null;
+      issueMediaIds?: string[];
+    },
+    idempotencyKey: string
+  ) =>
+    requestGateway<ServiceRequestSummary>({
+      url: "/service-requests",
+      method: "POST",
+      data: body,
+      headers: {
+        ...gatewayHeaders({ personal: true }),
+        "Idempotency-Key": idempotencyKey,
+      },
+    }),
+
+  listServiceRequests: async () =>
+    itemsOf(
+      await requestGateway<ServiceRequestSummary[] | PageEnvelope<ServiceRequestSummary>>({
+        url: "/service-requests?size=20",
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
+
+  listServiceRequestQuotations: async (requestId: string) =>
+    itemsOf(
+      await requestGateway<QuotationSummary[] | PageEnvelope<QuotationSummary>>({
+        url: `/service-requests/${encodeURIComponent(requestId)}/quotations`,
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
+
+  acceptServiceRequestQuotation: (
+    requestId: string,
+    quoteId: string,
+    body: { version: number; repairStart?: string | null; repairEnd?: string | null },
+    idempotencyKey: string
+  ) =>
+    requestGateway<QuotationSummary>({
+      url: `/service-requests/${encodeURIComponent(requestId)}/quotations/${encodeURIComponent(quoteId)}/accept`,
+      method: "POST",
+      data: body,
+      headers: {
+        ...gatewayHeaders({ personal: true }),
+        "Idempotency-Key": idempotencyKey,
+      },
+    }),
+
+  rejectServiceRequestQuotation: (
+    requestId: string,
+    quoteId: string,
+    reason: string
+  ) =>
+    requestGateway<QuotationSummary>({
+      url: `/service-requests/${encodeURIComponent(requestId)}/quotations/${encodeURIComponent(quoteId)}/reject`,
+      method: "POST",
+      data: { reason },
+      headers: gatewayHeaders({ personal: true }),
     }),
 
   cancelBooking: (id: string, reason: string, version?: number) =>
@@ -636,21 +838,15 @@ export const customerClientApi = {
       },
     }),
 
-  listNotifications: async () =>
-    itemsOf(
-      await requestGateway<NotificationItem[] | PageEnvelope<NotificationItem>>({
-        url: "/notifications?size=30",
-        method: "GET",
-        headers: gatewayHeaders({ personal: true }),
-      })
-    ),
+  getUnreadNotificationCount: () => notificationsClientApi.getUnreadCount(),
+
+  listNotifications: () => notificationsClientApi.listNotifications(30),
 
   markNotificationRead: (id: string) =>
-    requestGateway<void>({
-      url: `/notifications/${encodeURIComponent(id)}/read`,
-      method: "PATCH",
-      headers: gatewayHeaders({ personal: true }),
-    }),
+    notificationsClientApi.markNotificationRead(id),
+
+  markAllNotificationsRead: () =>
+    notificationsClientApi.markAllNotificationsRead(),
 
   listAiConversations: async () =>
     itemsOf(

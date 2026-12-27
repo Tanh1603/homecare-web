@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   canAccessCustomerPortal,
-  getAvailablePortals,
   hasOrgPortalRole,
   isAdminRole,
   isCustomerRole,
@@ -58,15 +57,10 @@ describe("Web role routing & guards (Customer & Technician portals)", () => {
     expect(isAdminRole(["ADMIN"])).toBe(true);
   });
 
-  it("builds minimal accurate portal options without redundant Customer option for single-role tech/admin", () => {
-    expect(getAvailablePortals(["CUSTOMER"]).map((p) => p.href)).toEqual(["/"]);
-    expect(getAvailablePortals(["TECHNICIAN"]).map((p) => p.href)).toEqual(["/technician"]);
-    expect(getAvailablePortals(["ADMIN"]).map((p) => p.href)).toEqual(["/admin"]);
-    expect(getAvailablePortals(["CUSTOMER", "TECHNICIAN"]).map((p) => p.href)).toEqual([
-      "/",
-      "/technician",
-    ]);
-    expect(getAvailablePortals([]).map((p) => p.href)).toEqual(["/"]);
+  it("redirects Technician attempting /org to /technician instead of org onboarding", async () => {
+    mockAuthenticatedUser(["TECHNICIAN"]);
+    await expect(requireOrgContext()).rejects.toThrow("NEXT_REDIRECT:/technician");
+    expect(mocks.listMyMemberships).not.toHaveBeenCalled();
   });
 
   it("guards /technician strictly to TECHNICIAN role", async () => {
@@ -140,11 +134,15 @@ describe("Web role routing & guards (Customer & Technician portals)", () => {
     expect(ctx.activeOrganization.organizationId).toBe("org-1");
   });
 
-  it("resolves default landing paths by role and rejects unsafe external next URLs", () => {
+  it("resolves default landing paths by role and prevents cross-role next redirects", () => {
     expect(resolveAuthRedirect("/register/org", ["CUSTOMER"])).toBe("/register/org");
     expect(resolveAuthRedirect("/products/p-1", ["CUSTOMER"])).toBe("/products/p-1");
     expect(resolveAuthRedirect("https://evil.example/steal", ["CUSTOMER"])).toBe("/");
     expect(resolveAuthRedirect("//evil.example", ["TECHNICIAN"])).toBe("/technician");
+    expect(resolveAuthRedirect("/org", ["TECHNICIAN"])).toBe("/technician");
+    expect(resolveAuthRedirect("/org/bookings", ["TECHNICIAN"])).toBe("/technician");
+    expect(resolveAuthRedirect("/account", ["TECHNICIAN"])).toBe("/technician");
+    expect(resolveAuthRedirect(null, ["TECHNICIAN", "ORGANIZATION"])).toBe("/technician");
     expect(resolveAuthRedirect(null, ["ADMIN"])).toBe("/admin");
     expect(resolveAuthRedirect(null, ["ORGANIZATION"])).toBe("/org");
     expect(resolveAuthRedirect(null, ["TECHNICIAN"])).toBe("/technician");

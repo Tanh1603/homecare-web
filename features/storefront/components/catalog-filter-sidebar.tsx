@@ -3,16 +3,117 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Filter, MapPin, RotateCcw, Star } from "lucide-react";
+import { Filter, MapPin, RotateCcw, SlidersHorizontal, Star } from "lucide-react";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
 import type {
   PublicLocationOption,
   ServiceCategoryItem,
 } from "@/features/storefront/api/storefront.server";
+import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/shared/ui/dialog";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
+
+function ResponsiveFilterShell({
+  title,
+  activeCount,
+  resetHref,
+  children,
+}: {
+  title: string;
+  activeCount: number;
+  resetHref: string;
+  children: React.ReactNode;
+}) {
+  const [mobileOpen, setMobileOpen] = React.useState(false);
+
+  return (
+    <>
+      {/* Mobile / Tablet compact trigger bar */}
+      <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface px-3.5 py-2.5 lg:hidden">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => setMobileOpen(true)}
+          className="h-9 gap-2 font-semibold"
+        >
+          <SlidersHorizontal className="size-4 text-primary-text" aria-hidden="true" />
+          <span>{title}</span>
+          {activeCount > 0 ? (
+            <Badge variant="default" className="ml-0.5 h-5 min-w-5 px-1.5 text-[11px] tabular-nums">
+              {activeCount}
+            </Badge>
+          ) : null}
+        </Button>
+
+        {activeCount > 0 ? (
+          <Link
+            href={resetHref}
+            className="inline-flex items-center gap-1 text-xs font-medium text-destructive-text hover:underline"
+          >
+            <RotateCcw className="size-3.5" aria-hidden="true" />
+            Xóa lọc
+          </Link>
+        ) : (
+          <span className="text-xs text-muted-foreground">Chạm để lọc nhanh</span>
+        )}
+      </div>
+
+      {/* Mobile filter modal */}
+      <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
+        <DialogContent className="max-w-md p-5 lg:hidden">
+          <DialogHeader className="border-b border-border pb-3">
+            <div className="flex items-center justify-between pr-6">
+              <DialogTitle className="flex items-center gap-1.5 text-base font-bold">
+                <Filter className="size-4 text-primary-text" aria-hidden="true" />
+                {title}
+              </DialogTitle>
+              {activeCount > 0 ? (
+                <Link
+                  href={resetHref}
+                  onClick={() => setMobileOpen(false)}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-destructive-text hover:underline"
+                >
+                  <RotateCcw className="size-3" aria-hidden="true" />
+                  Xóa lọc
+                </Link>
+              ) : null}
+            </div>
+          </DialogHeader>
+          <div className="mt-4">{children}</div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Desktop sticky sidebar */}
+      <aside className="hidden rounded-xl border border-border bg-surface p-4 lg:sticky lg:top-28 lg:block">
+        <div className="flex items-center justify-between border-b border-border pb-3">
+          <h2 className="flex items-center gap-1.5 text-sm font-bold text-foreground">
+            <Filter className="size-4 text-primary-text" aria-hidden="true" />
+            {title}
+          </h2>
+          {activeCount > 0 ? (
+            <Link
+              href={resetHref}
+              className="inline-flex items-center gap-1 text-xs font-medium text-destructive-text hover:underline"
+            >
+              <RotateCcw className="size-3" aria-hidden="true" />
+              Xóa lọc
+            </Link>
+          ) : null}
+        </div>
+        <div className="mt-4">{children}</div>
+      </aside>
+    </>
+  );
+}
 
 export function ServiceFilterSidebar({
   categories,
@@ -46,35 +147,26 @@ export function ServiceFilterSidebar({
     retry: false,
   });
 
-  const hasFilters = Boolean(
-    current.category ||
-      current.provinceCode ||
-      current.wardCode ||
-      current.priceType ||
-      current.minPrice ||
-      current.maxPrice ||
-      current.minRating
-  );
+  const activeCount = [
+    current.category,
+    current.provinceCode,
+    current.wardCode,
+    current.priceType,
+    current.minPrice || current.maxPrice ? "price" : "",
+    current.minRating,
+  ].filter(Boolean).length;
+
+  const resetHref = current.q
+    ? `/services?q=${encodeURIComponent(current.q)}`
+    : "/services";
 
   return (
-    <aside className="rounded-xl border border-border bg-surface p-4 lg:sticky lg:top-28">
-      <div className="flex items-center justify-between border-b border-border pb-3">
-        <h2 className="flex items-center gap-1.5 text-sm font-bold text-foreground">
-          <Filter className="size-4 text-primary-text" aria-hidden="true" />
-          Bộ lọc tìm kiếm
-        </h2>
-        {hasFilters ? (
-          <Link
-            href={current.q ? `/services?q=${encodeURIComponent(current.q)}` : "/services"}
-            className="inline-flex items-center gap-1 text-xs font-medium text-destructive-text hover:underline"
-          >
-            <RotateCcw className="size-3" aria-hidden="true" />
-            Xóa lọc
-          </Link>
-        ) : null}
-      </div>
-
-      <form action="/services" method="get" className="mt-4 space-y-4 text-xs">
+    <ResponsiveFilterShell
+      title="Bộ lọc dịch vụ"
+      activeCount={activeCount}
+      resetHref={resetHref}
+    >
+      <form action="/services" method="get" className="space-y-4 text-xs">
         {current.q ? <input type="hidden" name="q" value={current.q} /> : null}
         {current.sort ? <input type="hidden" name="sort" value={current.sort} /> : null}
 
@@ -192,7 +284,7 @@ export function ServiceFilterSidebar({
                   setMinPrice(preset.min);
                   setMaxPrice(preset.max);
                 }}
-                className="rounded-md border border-border bg-surface-secondary px-2 py-1 text-[11px] font-medium text-foreground transition-colors hover:border-primary hover:text-primary-text"
+                className="rounded-md border border-border bg-surface-secondary px-2 py-1 text-[11px] font-medium text-foreground transition-colors hover:border-primary hover:text-primary-text cursor-pointer"
               >
                 {preset.label}
               </button>
@@ -218,7 +310,7 @@ export function ServiceFilterSidebar({
           Áp dụng bộ lọc
         </Button>
       </form>
-    </aside>
+    </ResponsiveFilterShell>
   );
 }
 
@@ -243,34 +335,25 @@ export function ProductFilterSidebar({
   const [minPrice, setMinPrice] = React.useState(current.minPrice ?? "");
   const [maxPrice, setMaxPrice] = React.useState(current.maxPrice ?? "");
 
-  const hasFilters = Boolean(
-    current.category ||
-      current.brand ||
-      current.minPrice ||
-      current.maxPrice ||
-      current.inStock ||
-      current.installable
-  );
+  const activeCount = [
+    current.category,
+    current.brand,
+    current.minPrice || current.maxPrice ? "price" : "",
+    current.inStock === "true" ? "inStock" : "",
+    current.installable === "true" ? "installable" : "",
+  ].filter(Boolean).length;
+
+  const resetHref = current.q
+    ? `/products?q=${encodeURIComponent(current.q)}`
+    : "/products";
 
   return (
-    <aside className="rounded-xl border border-border bg-surface p-4 lg:sticky lg:top-28">
-      <div className="flex items-center justify-between border-b border-border pb-3">
-        <h2 className="flex items-center gap-1.5 text-sm font-bold text-foreground">
-          <Filter className="size-4 text-primary-text" aria-hidden="true" />
-          Bộ lọc sản phẩm
-        </h2>
-        {hasFilters ? (
-          <Link
-            href={current.q ? `/products?q=${encodeURIComponent(current.q)}` : "/products"}
-            className="inline-flex items-center gap-1 text-xs font-medium text-destructive-text hover:underline"
-          >
-            <RotateCcw className="size-3" aria-hidden="true" />
-            Xóa lọc
-          </Link>
-        ) : null}
-      </div>
-
-      <form action="/products" method="get" className="mt-4 space-y-4 text-xs">
+    <ResponsiveFilterShell
+      title="Bộ lọc sản phẩm"
+      activeCount={activeCount}
+      resetHref={resetHref}
+    >
+      <form action="/products" method="get" className="space-y-4 text-xs">
         {current.q ? <input type="hidden" name="q" value={current.q} /> : null}
         {current.sort ? <input type="hidden" name="sort" value={current.sort} /> : null}
 
@@ -344,7 +427,7 @@ export function ProductFilterSidebar({
                   setMinPrice(preset.min);
                   setMaxPrice(preset.max);
                 }}
-                className="rounded-md border border-border bg-surface-secondary px-2 py-1 text-[11px] font-medium text-foreground transition-colors hover:border-primary hover:text-primary-text"
+                className="rounded-md border border-border bg-surface-secondary px-2 py-1 text-[11px] font-medium text-foreground transition-colors hover:border-primary hover:text-primary-text cursor-pointer"
               >
                 {preset.label}
               </button>
@@ -381,6 +464,6 @@ export function ProductFilterSidebar({
           Áp dụng bộ lọc
         </Button>
       </form>
-    </aside>
+    </ResponsiveFilterShell>
   );
 }

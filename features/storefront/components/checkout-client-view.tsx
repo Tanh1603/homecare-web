@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { AddressFormDialog } from "@/features/storefront/components/address-form-dialog";
@@ -28,6 +28,9 @@ import { Spinner } from "@/shared/ui/spinner";
 export function CheckoutClientView() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const pendingCartMutations = useIsMutating({
+    mutationKey: ["customer-cart-mutation"],
+  });
   const { data: cart, isLoading: cartLoading } = useQuery({
     queryKey: ["customer-cart"],
     queryFn: () => customerClientApi.getCart(),
@@ -132,15 +135,15 @@ export function CheckoutClientView() {
 
       return { order, paymentUrl: null };
     },
-    onSuccess: async ({ order, paymentUrl }) => {
+    onSuccess: ({ order, paymentUrl }) => {
       idempotencyRef.current = null;
-      await queryClient.invalidateQueries({ queryKey: ["customer-cart"] });
-      await queryClient.invalidateQueries({ queryKey: ["customer-orders"] });
-
       if (paymentUrl) {
+        // Prioritize immediate handoff to VNPay once the payment URL is confirmed.
         window.location.assign(paymentUrl);
         return;
       }
+      void queryClient.invalidateQueries({ queryKey: ["customer-cart"] });
+      void queryClient.invalidateQueries({ queryKey: ["customer-orders"] });
       toast.success("Đặt hàng thành công!");
       router.push(`/orders/${order.id}`);
     },
@@ -199,6 +202,7 @@ export function CheckoutClientView() {
 
   const checkoutDisabled =
     submitOrderMut.isPending ||
+    pendingCartMutations > 0 ||
     !effectiveAddressId ||
     (hasInstallation && (!installPricingResolved || !installConsentAccepted));
 
