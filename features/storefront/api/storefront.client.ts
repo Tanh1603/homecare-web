@@ -1,21 +1,61 @@
 import { gatewayHeaders, requestGateway } from "@/shared/api/http-client";
 import type { CartDto, ProductItem, ServiceItem } from "./storefront.server";
 
+export interface BookingAddressSnapshot {
+  addressId?: string | null;
+  recipientName?: string | null;
+  phoneNumber?: string | null;
+  addressLine?: string | null;
+  wardName?: string | null;
+  provinceName?: string | null;
+  formattedAddress?: string | null;
+}
+
+export interface BookingWorkUpdate {
+  id: string;
+  kind: string;
+  note?: string | null;
+  extraCost?: number | null;
+  createdAt?: string | null;
+  evidence?: Array<{
+    id: string;
+    signedUrl?: string | null;
+    contentType?: string | null;
+  }>;
+}
+
+export interface BookingHistoryItem {
+  id: string;
+  fromStatus?: string | null;
+  toStatus: string;
+  actorName?: string | null;
+  reason?: string | null;
+  occurredAt?: string | null;
+}
+
 export interface BookingSummary {
   id: string;
   bookingCode?: string | null;
   serviceId?: string | null;
   serviceName?: string | null;
+  serviceCategoryName?: string | null;
   providerId?: string | null;
   providerName?: string | null;
+  assignedTechnicianName?: string | null;
+  address?: string | null;
+  addressSnapshot?: BookingAddressSnapshot | null;
   status: string;
   assignmentStatus?: string | null;
   assignmentGeneration?: number | null;
   preferredStart?: string | null;
   preferredEnd?: string | null;
   quotedAmount?: number | null;
+  quotedPrice?: number | null;
   totalAmount?: number | null;
   notes?: string | null;
+  completionSummary?: string | null;
+  workUpdates?: BookingWorkUpdate[];
+  history?: BookingHistoryItem[];
   createdAt?: string | null;
   version?: number;
 }
@@ -40,15 +80,35 @@ export interface OrderSummary {
   }>;
 }
 
+export interface LocationOption {
+  officialCode: string;
+  name: string;
+  level?: string | null;
+  parentCode?: string | null;
+}
+
 export interface AddressSummary {
   id: string;
   label?: string | null;
   recipientName?: string | null;
   phoneNumber?: string | null;
+  addressLine?: string | null;
   formattedAddress?: string | null;
+  provinceCode?: string | null;
   provinceName?: string | null;
+  wardCode?: string | null;
   wardName?: string | null;
+  defaultShipping?: boolean;
   isDefault?: boolean;
+}
+
+export interface HouseholdSummary {
+  id: string;
+  name: string;
+  address?: string | null;
+  timezone?: string | null;
+  defaultServiceAddressId?: string | null;
+  createdAt?: string | null;
 }
 
 export interface DeviceSummary {
@@ -58,6 +118,30 @@ export interface DeviceSummary {
   brand?: string | null;
   model?: string | null;
   serialNumber?: string | null;
+  status?: string | null;
+  version?: number;
+}
+
+export interface ServiceReviewEligibility {
+  eligible: boolean;
+  reasonCode?: string | null;
+  existingReview?: {
+    id: string;
+    rating: number;
+    comment?: string | null;
+    createdAt?: string | null;
+  } | null;
+}
+
+export interface OrderReturnSummary {
+  id: string;
+  orderId?: string;
+  orderLineId?: string;
+  returnType?: string | null;
+  quantity?: number;
+  reason?: string | null;
+  status: string;
+  createdAt?: string | null;
 }
 
 export interface NotificationItem {
@@ -209,10 +293,35 @@ export const customerClientApi = {
       })
     ),
 
+  getService: (id: string) =>
+    requestGateway<ServiceItem>({
+      url: `/services/${encodeURIComponent(id)}`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
   listProducts: async (q?: string) =>
     itemsOf(
       await requestGateway<ProductItem[] | PageEnvelope<ProductItem>>({
         url: `/products?size=24${q ? `&q=${encodeURIComponent(q)}` : ""}`,
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
+
+  listProvinces: async () =>
+    itemsOf(
+      await requestGateway<LocationOption[] | PageEnvelope<LocationOption>>({
+        url: "/locations/provinces",
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
+
+  listWards: async (provinceCode: string) =>
+    itemsOf(
+      await requestGateway<LocationOption[] | PageEnvelope<LocationOption>>({
+        url: `/locations/${encodeURIComponent(provinceCode)}/wards`,
         method: "GET",
         headers: gatewayHeaders({ personal: true }),
       })
@@ -227,6 +336,97 @@ export const customerClientApi = {
       })
     ),
 
+  createAddress: (body: {
+    label: string;
+    recipientName: string;
+    phoneNumber: string;
+    addressLine: string;
+    locationCode: string;
+    defaultShipping?: boolean;
+  }) =>
+    requestGateway<AddressSummary>({
+      url: "/addresses",
+      method: "POST",
+      data: body,
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  updateAddress: (
+    id: string,
+    body: {
+      label?: string;
+      recipientName?: string;
+      phoneNumber?: string;
+      addressLine?: string;
+      locationCode?: string;
+    }
+  ) =>
+    requestGateway<AddressSummary>({
+      url: `/addresses/${encodeURIComponent(id)}`,
+      method: "PUT",
+      data: body,
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  setDefaultAddress: (id: string) =>
+    requestGateway<AddressSummary>({
+      url: `/addresses/${encodeURIComponent(id)}/default`,
+      method: "PATCH",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  deleteAddress: (id: string) =>
+    requestGateway<void>({
+      url: `/addresses/${encodeURIComponent(id)}`,
+      method: "DELETE",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  listHouseholds: async () =>
+    itemsOf(
+      await requestGateway<HouseholdSummary[] | PageEnvelope<HouseholdSummary>>({
+        url: "/households?size=20",
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
+
+  createHousehold: (body: {
+    name: string;
+    address?: string;
+    timezone?: string;
+    defaultServiceAddressId?: string | null;
+  }) =>
+    requestGateway<HouseholdSummary>({
+      url: "/households",
+      method: "POST",
+      data: body,
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  updateHousehold: (
+    id: string,
+    body: {
+      name?: string;
+      address?: string;
+      timezone?: string;
+      defaultServiceAddressId?: string | null;
+    }
+  ) =>
+    requestGateway<HouseholdSummary>({
+      url: `/households/${encodeURIComponent(id)}`,
+      method: "PATCH",
+      data: body,
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  deleteHousehold: (id: string) =>
+    requestGateway<void>({
+      url: `/households/${encodeURIComponent(id)}`,
+      method: "DELETE",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
   listDevices: async () =>
     itemsOf(
       await requestGateway<DeviceSummary[] | PageEnvelope<DeviceSummary>>({
@@ -236,11 +436,42 @@ export const customerClientApi = {
       })
     ),
 
-  createDevice: (body: { name: string; deviceType: string; brand?: string; model?: string }) =>
+  createDevice: (body: {
+    name: string;
+    deviceType: string;
+    brand: string;
+    model?: string;
+    serialNumber?: string;
+  }) =>
     requestGateway<DeviceSummary>({
       url: "/devices",
       method: "POST",
       data: body,
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  updateDevice: (
+    id: string,
+    body: {
+      name?: string;
+      deviceType?: string;
+      brand?: string;
+      model?: string;
+      serialNumber?: string;
+    },
+    version?: number
+  ) =>
+    requestGateway<DeviceSummary>({
+      url: `/devices/${encodeURIComponent(id)}`,
+      method: "PATCH",
+      data: body,
+      headers: gatewayHeaders({ personal: true, version }),
+    }),
+
+  deleteDevice: (id: string) =>
+    requestGateway<{ outcome?: string }>({
+      url: `/devices/${encodeURIComponent(id)}`,
+      method: "DELETE",
       headers: gatewayHeaders({ personal: true }),
     }),
 
@@ -292,6 +523,58 @@ export const customerClientApi = {
       url: `/bookings/${encodeURIComponent(id)}/accept`,
       method: "POST",
       headers: gatewayHeaders({ personal: true, version }),
+    }),
+
+  getServiceReviewEligibility: (bookingId: string) =>
+    requestGateway<ServiceReviewEligibility>({
+      url: `/service-reviews/eligibility/${encodeURIComponent(bookingId)}`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  createServiceReview: (body: {
+    bookingId: string;
+    providerId?: string | null;
+    rating: number;
+    comment: string;
+  }) =>
+    requestGateway<{ id: string; rating: number; comment?: string | null }>({
+      url: "/service-reviews",
+      method: "POST",
+      data: body,
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  createProductReview: (
+    productId: string,
+    body: { orderLineId: string; rating: number; comment: string }
+  ) =>
+    requestGateway<{ id: string; rating: number; comment?: string | null }>({
+      url: `/products/${encodeURIComponent(productId)}/reviews`,
+      method: "POST",
+      data: body,
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  listOrderReturns: async (orderId: string) =>
+    itemsOf(
+      await requestGateway<OrderReturnSummary[] | PageEnvelope<OrderReturnSummary>>({
+        url: `/orders/${encodeURIComponent(orderId)}/returns`,
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
+
+  createOrderLineReturn: (
+    orderId: string,
+    lineId: string,
+    body: { returnType: string; quantity: number; reason: string }
+  ) =>
+    requestGateway<OrderReturnSummary>({
+      url: `/orders/${encodeURIComponent(orderId)}/lines/${encodeURIComponent(lineId)}/returns`,
+      method: "POST",
+      data: body,
+      headers: gatewayHeaders({ personal: true }),
     }),
 
   listOrders: async () =>

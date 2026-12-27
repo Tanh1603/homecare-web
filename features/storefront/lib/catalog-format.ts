@@ -1,0 +1,212 @@
+import { resolveServiceCategoryName } from "@/shared/api/service-category-lookup";
+import { formatVnd } from "@/shared/lib/utils";
+import type {
+  ProductItem,
+  ProviderSummary,
+  ServiceItem,
+} from "@/features/storefront/api/storefront.server";
+
+export function isQuoteService(service: Pick<ServiceItem, "priceType" | "pricingMode">): boolean {
+  const mode = (service.priceType ?? service.pricingMode ?? "").toUpperCase();
+  return mode === "QUOTE_REQUIRED";
+}
+
+export function formatServicePrice(
+  service: Pick<ServiceItem, "priceType" | "pricingMode" | "basePrice" | "inspectionFee">
+): string {
+  if (isQuoteService(service)) {
+    if (service.inspectionFee != null && service.inspectionFee > 0) {
+      return `Phí khảo sát ${formatVnd(service.inspectionFee)}`;
+    }
+    return "Báo giá sau khảo sát";
+  }
+  if (service.basePrice === 0) {
+    return "Miễn phí";
+  }
+  if (service.basePrice != null && service.basePrice > 0) {
+    return formatVnd(service.basePrice);
+  }
+  return "Chưa xác định";
+}
+
+export function resolveServiceImage(
+  service: Pick<ServiceItem, "thumbnailUrl" | "galleryMedia" | "imageUrl">,
+  fallbackUrl?: string | null
+): string | null {
+  return (
+    service.thumbnailUrl ||
+    service.galleryMedia?.find((m) => Boolean(m.url))?.url ||
+    service.imageUrl ||
+    fallbackUrl ||
+    null
+  );
+}
+
+/**
+ * Only return a numeric star rating when there is at least 1 real review.
+ * Prevents contradictory displays like "4.9 (0 đánh giá)" from seeded default averages.
+ */
+export function resolveServiceRating(
+  service: Pick<
+    ServiceItem,
+    "ratingAvg" | "reviewCount" | "providerRatingAvg" | "providerReviewCount"
+  >
+): { rating: number; count: number } | null {
+  if (service.ratingAvg != null && service.ratingAvg > 0 && (service.reviewCount ?? 0) > 0) {
+    return { rating: service.ratingAvg, count: service.reviewCount! };
+  }
+  if (
+    service.providerRatingAvg != null &&
+    service.providerRatingAvg > 0 &&
+    (service.providerReviewCount ?? 0) > 0
+  ) {
+    return { rating: service.providerRatingAvg, count: service.providerReviewCount! };
+  }
+  return null;
+}
+
+export function resolveProductRating(
+  product: Pick<ProductItem, "ratingAvg" | "reviewCount">
+): { rating: number; count: number } | null {
+  if (product.ratingAvg != null && product.ratingAvg > 0 && (product.reviewCount ?? 0) > 0) {
+    return { rating: product.ratingAvg, count: product.reviewCount! };
+  }
+  return null;
+}
+
+export function resolveProviderRating(
+  provider: Pick<ProviderSummary, "ratingAvg" | "reviewCount"> | null | undefined
+): { rating: number; count: number } | null {
+  if (
+    provider &&
+    provider.ratingAvg != null &&
+    provider.ratingAvg > 0 &&
+    (provider.reviewCount ?? 0) > 0
+  ) {
+    return { rating: provider.ratingAvg, count: provider.reviewCount! };
+  }
+  return null;
+}
+
+export function isProviderVerified(
+  provider: Pick<ProviderSummary, "identityVerified" | "verificationStatus"> | null | undefined
+): boolean {
+  if (!provider) return false;
+  if (provider.identityVerified === true) return true;
+  const st = (provider.verificationStatus ?? "").toUpperCase();
+  return st === "VERIFIED" || st === "APPROVED";
+}
+
+export function formatDurationMinutes(minutes: number | null | undefined): string | null {
+  if (!minutes || minutes <= 0) return null;
+  if (minutes < 60) return `${minutes} phút`;
+  const hours = Math.floor(minutes / 60);
+  const rem = minutes % 60;
+  return rem > 0 ? `${hours} giờ ${rem} phút` : `${hours} giờ`;
+}
+
+export function formatInspectionFeePolicy(policy: string | null | undefined): string | null {
+  if (!policy) return null;
+  switch (policy.toUpperCase()) {
+    case "WAIVED_ON_PROCEED":
+    case "WAIVED_IF_ACCEPTED":
+      return "Miễn phí khảo sát khi đồng ý thi công";
+    case "DEDUCTED_FROM_TOTAL":
+      return "Khấu trừ vào tổng chi phí khi thi công";
+    case "NON_REFUNDABLE":
+    case "ALWAYS_CHARGED":
+      return "Thu phí khảo sát độc lập";
+    case "FREE":
+      return "Miễn phí khảo sát";
+    default:
+      return policy;
+  }
+}
+
+export function formatProductType(type: string | null | undefined): string | null {
+  if (!type) return null;
+  switch (type.toUpperCase()) {
+    case "APPLIANCE":
+      return "Thiết bị gia dụng";
+    case "SPARE_PART":
+    case "PART":
+      return "Linh kiện thay thế";
+    case "ACCESSORY":
+      return "Phụ kiện";
+    case "CONSUMABLE":
+      return "Vật tư tiêu hao";
+    default:
+      return type;
+  }
+}
+
+const PRODUCT_CATEGORY_LABELS: Readonly<Record<string, string>> = {
+  AIR_CONDITIONER: "Máy lạnh & điều hòa",
+  AC: "Máy lạnh & điều hòa",
+  COOLING: "Điện lạnh",
+  WASHING_MACHINE: "Máy giặt",
+  WASHER: "Máy giặt",
+  REFRIGERATOR: "Tủ lạnh",
+  FRIDGE: "Tủ lạnh",
+  WATER_HEATER: "Máy nước nóng",
+  WATER_PURIFIER: "Máy lọc nước",
+  AIR_PURIFIER: "Máy lọc không khí",
+  KITCHEN: "Thiết bị nhà bếp",
+  KITCHEN_APPLIANCE: "Thiết bị nhà bếp",
+  VACUUM: "Robot & máy hút bụi",
+  FAN: "Quạt điện & quạt trần",
+  DRYER: "Máy sấy quần áo",
+  SPARE_PARTS: "Linh kiện thay thế",
+  PARTS: "Linh kiện thay thế",
+  ACCESSORIES: "Phụ kiện gia dụng",
+  ELECTRICAL: "Thiết bị điện",
+  PLUMBING: "Thiết bị nước",
+  APPLIANCE: "Thiết bị gia dụng",
+  APPLIANCES: "Thiết bị gia dụng",
+};
+
+export function formatProductCategory(category: string | null | undefined): string {
+  if (!category) return "Thiết bị gia dụng";
+  const key = category.trim().toUpperCase();
+  if (PRODUCT_CATEGORY_LABELS[key]) return PRODUCT_CATEGORY_LABELS[key];
+  return resolveServiceCategoryName(category);
+}
+
+export function formatDeviceType(deviceType: string | null | undefined): string | null {
+  if (!deviceType) return null;
+  const key = deviceType.trim().toUpperCase();
+  return PRODUCT_CATEGORY_LABELS[key] ?? resolveServiceCategoryName(deviceType);
+}
+
+export function formatWarrantyStartTrigger(trigger: string | null | undefined): string | null {
+  if (!trigger) return null;
+  switch (trigger.toUpperCase()) {
+    case "DELIVERY":
+    case "ON_DELIVERY":
+      return "Tính từ ngày giao hàng";
+    case "INSTALLATION":
+    case "ON_INSTALLATION":
+    case "COMPLETION":
+      return "Tính từ ngày nghiệm thu lắp đặt";
+    case "PURCHASE":
+    case "ORDER_CREATED":
+      return "Tính từ ngày mua hàng";
+    default:
+      return trigger;
+  }
+}
+
+export function formatDeviceEligibility(eligibility: string | null | undefined): string | null {
+  if (!eligibility) return null;
+  switch (eligibility.toUpperCase()) {
+    case "OPTIONAL":
+      return "Không bắt buộc gắn thiết bị";
+    case "REQUIRED":
+      return "Cần chọn thiết bị tương thích";
+    case "NONE":
+    case "NOT_APPLICABLE":
+      return "Dùng độc lập";
+    default:
+      return eligibility;
+  }
+}

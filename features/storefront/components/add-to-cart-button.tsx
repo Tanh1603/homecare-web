@@ -20,17 +20,25 @@ import { Spinner } from "@/shared/ui/spinner";
 
 export function AddToCartButton({
   productId,
+  productName,
   authenticated,
   returnPath,
   disabled = false,
   quantity = 1,
+  variant = "default",
+  mode = "add",
+  label,
   className,
 }: {
   productId: string;
+  productName?: string;
   authenticated: boolean;
   returnPath: string;
   disabled?: boolean;
   quantity?: number;
+  variant?: "default" | "outline" | "secondary";
+  mode?: "add" | "buy-now";
+  label?: string;
   className?: string;
 }) {
   const router = useRouter();
@@ -51,7 +59,21 @@ export function AddToCartButton({
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["customer-cart"] });
-      toast.success("Đã thêm sản phẩm vào giỏ hàng");
+      if (mode === "buy-now") {
+        router.push("/cart");
+        return;
+      }
+      toast.success(
+        productName
+          ? `Đã thêm ${quantity} × ${productName} vào giỏ hàng`
+          : "Đã thêm sản phẩm vào giỏ hàng",
+        {
+          action: {
+            label: "Xem giỏ hàng",
+            onClick: () => router.push("/cart"),
+          },
+        }
+      );
     },
     onError: async (err) => {
       if (err instanceof GatewayApiError && err.errorCode === "MIXED_MERCHANT_CART") {
@@ -82,7 +104,16 @@ export function AddToCartButton({
     onSuccess: async () => {
       setConfirmOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["customer-cart"] });
-      toast.success("Đã thay thế giỏ hàng và thêm sản phẩm mới");
+      if (mode === "buy-now") {
+        router.push("/cart");
+        return;
+      }
+      toast.success("Đã thay thế giỏ hàng và thêm sản phẩm mới", {
+        action: {
+          label: "Xem giỏ hàng",
+          onClick: () => router.push("/cart"),
+        },
+      });
     },
     onError: async (retryErr) => {
       if (retryErr instanceof GatewayApiError && retryErr.errorCode === "CART_VERSION_CONFLICT") {
@@ -109,16 +140,21 @@ export function AddToCartButton({
     <>
       <Button
         type="button"
+        variant={variant}
         onClick={handleAdd}
         disabled={disabled || pending}
         className={className}
       >
         {pending ? (
           <Spinner data-icon="inline-start" />
-        ) : (
+        ) : mode === "add" ? (
           <ShoppingCart data-icon="inline-start" aria-hidden="true" />
-        )}
-        <span>{disabled ? "Hết hàng" : "Thêm vào giỏ"}</span>
+        ) : null}
+        <span>
+          {disabled
+            ? "Hết hàng"
+            : label ?? (mode === "buy-now" ? "Mua ngay" : "Thêm vào giỏ")}
+        </span>
       </Button>
 
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>

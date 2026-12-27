@@ -19,7 +19,7 @@ export default async function BookingsPage({
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
         <div className="mb-6 flex items-center justify-between gap-4">
           <h1 className="text-2xl font-bold tracking-tight">Lịch hẹn dịch vụ</h1>
-          <Link href="/orders" className="text-sm font-medium text-primary hover:underline">
+          <Link href="/orders" className="text-sm font-medium text-primary-text hover:underline">
             Xem đơn hàng →
           </Link>
         </div>

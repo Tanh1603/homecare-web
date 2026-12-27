@@ -1,11 +1,19 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Star } from "lucide-react";
+import { ArrowLeft, PackageCheck, RotateCcw, ShieldCheck, Star } from "lucide-react";
 import { getServerAuthContext } from "@/shared/auth/guards";
 import { formatVnd, storefrontServerApi } from "@/features/storefront/api/storefront.server";
+import {
+  formatDeviceEligibility,
+  formatProductCategory,
+  formatProductType,
+  formatWarrantyStartTrigger,
+  resolveProductRating,
+} from "@/features/storefront/lib/catalog-format";
 import { SiteHeader } from "@/features/storefront/components/site-header";
 import { SiteFooter } from "@/features/storefront/components/site-footer";
-import { AddToCartButton } from "@/features/storefront/components/add-to-cart-button";
+import { MediaFrame } from "@/features/storefront/components/media-frame";
+import { ProductPurchaseActions } from "@/features/storefront/components/product-purchase-actions";
 import { Badge } from "@/shared/ui/badge";
 
 export const dynamic = "force-dynamic";
@@ -22,46 +30,132 @@ export default async function ProductDetailPage({
 
   const reviews = await storefrontServerApi.listProductReviews(product.id).catch(() => []);
 
+  const productTypeLabel = formatProductType(product.productType);
+  const warrantyTriggerLabel = formatWarrantyStartTrigger(product.warrantyStartTrigger);
+  const eligibilityLabel = formatDeviceEligibility(product.deviceEligibility);
+  const ratingInfo = resolveProductRating(product);
+
+  const specs: Array<{ label: string; value: string }> = [
+    { label: "Thương hiệu", value: product.brand },
+    { label: "Mã SKU", value: product.sku },
+    ...(product.model ? [{ label: "Model", value: product.model }] : []),
+    ...(productTypeLabel ? [{ label: "Loại sản phẩm", value: productTypeLabel }] : []),
+    ...(product.warrantyMonths != null
+      ? [
+          {
+            label: "Bảo hành",
+            value: product.warrantyMonths > 0 ? `${product.warrantyMonths} tháng` : "Không áp dụng",
+          },
+        ]
+      : []),
+    ...(warrantyTriggerLabel ? [{ label: "Bắt đầu bảo hành", value: warrantyTriggerLabel }] : []),
+    ...(product.returnWindowDays != null && product.returnWindowDays > 0
+      ? [{ label: "Đổi trả trong", value: `${product.returnWindowDays} ngày` }]
+      : []),
+    ...(eligibilityLabel ? [{ label: "Tương thích thiết bị", value: eligibilityLabel }] : []),
+  ];
+
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       <SiteHeader authenticated={Boolean(auth)} email={auth?.email} roles={auth?.roles ?? []} />
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
-        <Link href="/products" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
-          <ArrowLeft className="size-4" />
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 pb-24 sm:px-6 md:pb-12 lg:px-8">
+        <Link
+          href="/products"
+          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="size-4" aria-hidden="true" />
           Quay lại danh sách sản phẩm
         </Link>
 
-        <div className="mt-5 grid gap-6 lg:grid-cols-3">
-          <div className="rounded-xl border border-border bg-surface p-6 lg:col-span-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline">{product.brand}</Badge>
-              <Badge variant="secondary">{product.category}</Badge>
-              {product.installable ? (
-                <Badge className="bg-accent text-accent-foreground hover:bg-accent">Hỗ trợ lắp đặt</Badge>
-              ) : null}
-            </div>
-            <h1 className="mt-3 text-2xl font-bold tracking-tight">{product.name}</h1>
-            <p className="mt-1 text-xs text-muted-foreground">SKU: {product.sku}</p>
-            <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
-              {product.description || "Sản phẩm chính hãng phân phối trên nền tảng HomeCare."}
-            </p>
+        <div className="mt-5 grid gap-6 lg:grid-cols-12 items-start">
+          {/* Left column (65%) */}
+          <div className="space-y-6 lg:col-span-8">
+            <div className="overflow-hidden rounded-xl border border-border bg-surface">
+              <div className="mx-auto max-w-lg p-4">
+                <MediaFrame
+                  src={product.imageUrl}
+                  alt={product.name}
+                  aspect="1/1"
+                  fit="contain"
+                  kind="product"
+                  priority
+                  className="rounded-lg"
+                />
+              </div>
 
-            <div className="mt-8">
-              <h2 className="text-base font-semibold">Đánh giá sản phẩm</h2>
+              <div className="border-t border-border p-6">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="outline">{product.brand}</Badge>
+                  <Badge variant="secondary">{formatProductCategory(product.category)}</Badge>
+                  {product.installable ? (
+                    <Badge className="bg-accent text-accent-foreground hover:bg-accent">
+                      Hỗ trợ lắp đặt
+                    </Badge>
+                  ) : null}
+                  {ratingInfo ? (
+                    <span className="inline-flex items-center gap-1 text-sm font-semibold text-foreground tabular-nums">
+                      <Star className="size-4 fill-amber-400 text-amber-400" aria-hidden="true" />
+                      {ratingInfo.rating.toFixed(1)}
+                      <span className="text-xs font-normal text-muted-foreground">
+                        ({ratingInfo.count} đánh giá)
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">Chưa có đánh giá</span>
+                  )}
+                </div>
+
+                <h1 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">
+                  {product.name}
+                </h1>
+                <p className="mt-1 font-mono text-xs text-muted-foreground">
+                  SKU: {product.sku}
+                  {product.model ? ` · Model: ${product.model}` : ""}
+                </p>
+
+                <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
+                  {product.description || "Chưa có mô tả chi tiết cho sản phẩm này."}
+                </p>
+
+                {/* Specs table */}
+                <div className="mt-6 border-t border-border pt-6">
+                  <h2 className="text-base font-semibold">Thông số & chính sách</h2>
+                  <dl className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {specs.map((spec) => (
+                      <div
+                        key={spec.label}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-border-subtle px-3.5 py-2.5 text-sm"
+                      >
+                        <dt className="text-muted-foreground">{spec.label}</dt>
+                        <dd className="font-medium text-foreground text-right">{spec.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              </div>
+            </div>
+
+            {/* Product reviews */}
+            <div className="rounded-xl border border-border bg-surface p-6">
+              <h2 className="text-lg font-semibold">Đánh giá sản phẩm</h2>
               {reviews.length === 0 ? (
-                <p className="mt-2 text-sm text-muted-foreground">Chưa có đánh giá công khai.</p>
+                <p className="mt-3 text-sm text-muted-foreground">Chưa có đánh giá công khai.</p>
               ) : (
-                <div className="mt-3 space-y-3">
+                <div className="mt-4 space-y-3">
                   {reviews.map((rev) => (
-                    <div key={rev.id} className="rounded-lg border border-border-subtle p-3">
+                    <div key={rev.id} className="rounded-lg border border-border-subtle p-4">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold">{rev.authorName || "Khách hàng"}</span>
-                        <span className="inline-flex items-center gap-1">
-                          <Star className="size-3.5 fill-amber-400 text-amber-400" />
+                        <span className="font-semibold text-foreground">
+                          {rev.authorName || "Khách hàng"}
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-semibold tabular-nums">
+                          <Star className="size-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
                           {rev.rating}/5
                         </span>
                       </div>
-                      {rev.comment ? <p className="mt-1.5 text-sm text-muted-foreground">{rev.comment}</p> : null}
+                      {rev.comment ? (
+                        <p className="mt-2 text-sm text-muted-foreground">{rev.comment}</p>
+                      ) : null}
                     </div>
                   ))}
                 </div>
@@ -69,23 +163,52 @@ export default async function ProductDetailPage({
             </div>
           </div>
 
-          <aside className="h-fit rounded-xl border border-border bg-surface p-6">
-            <p className="text-2xl font-bold text-primary">{formatVnd(product.unitPrice)}</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {product.availableQty > 0 ? `Còn ${product.availableQty} sản phẩm` : "Tạm hết hàng"}
-            </p>
-            {product.merchantName ? (
-              <p className="mt-3 text-xs text-muted-foreground">
-                Nhà bán: <span className="font-medium text-foreground">{product.merchantName}</span>
+          {/* Right sticky purchase sidebar (35%) */}
+          <aside className="lg:sticky lg:top-20 lg:col-span-4">
+            <div className="rounded-xl border border-border bg-surface p-6">
+              <p className="text-2xl font-bold text-primary-text sm:text-3xl tabular-nums">
+                {formatVnd(product.unitPrice)}
               </p>
-            ) : null}
-            <AddToCartButton
-              productId={product.id}
-              authenticated={Boolean(auth)}
-              returnPath={`/products/${product.id}`}
-              disabled={product.availableQty <= 0}
-              className="mt-5 w-full gap-2"
-            />
+              <p className="mt-1.5 text-sm text-muted-foreground">
+                {product.availableQty > 0
+                  ? `Còn ${product.availableQty} sản phẩm trong kho`
+                  : "Tạm hết hàng"}
+              </p>
+
+              {product.merchantName ? (
+                <div className="mt-4 rounded-lg bg-surface-secondary px-3.5 py-2.5 text-xs text-muted-foreground">
+                  Nhà bán:{" "}
+                  <span className="font-semibold text-foreground">{product.merchantName}</span>
+                </div>
+              ) : null}
+
+              <ProductPurchaseActions
+                productId={product.id}
+                productName={product.name}
+                authenticated={Boolean(auth)}
+                returnPath={`/products/${product.id}`}
+                availableQty={product.availableQty}
+              />
+
+              <ul className="mt-5 space-y-2 border-t border-border pt-4 text-xs text-muted-foreground">
+                {product.warrantyMonths != null && product.warrantyMonths > 0 ? (
+                  <li className="flex items-center gap-2">
+                    <ShieldCheck className="size-4 shrink-0 text-success" aria-hidden="true" />
+                    <span>Bảo hành điện tử {product.warrantyMonths} tháng</span>
+                  </li>
+                ) : null}
+                {product.returnWindowDays != null && product.returnWindowDays > 0 ? (
+                  <li className="flex items-center gap-2">
+                    <RotateCcw className="size-4 shrink-0 text-primary-text" aria-hidden="true" />
+                    <span>Hỗ trợ đổi trả trong {product.returnWindowDays} ngày</span>
+                  </li>
+                ) : null}
+                <li className="flex items-center gap-2">
+                  <PackageCheck className="size-4 shrink-0 text-primary-text" aria-hidden="true" />
+                  <span>Không bắt buộc có hồ sơ thiết bị để mua sản phẩm</span>
+                </li>
+              </ul>
+            </div>
           </aside>
         </div>
       </main>

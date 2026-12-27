@@ -3,8 +3,22 @@
 import * as React from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, ImagePlus, PauseCircle, Play, RefreshCw, XCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  Clock,
+  Cpu,
+  ExternalLink,
+  ImagePlus,
+  MapPin,
+  PauseCircle,
+  Phone,
+  Play,
+  RefreshCw,
+  User,
+  XCircle,
+} from "lucide-react";
 import { toast } from "sonner";
+import { formatDeviceType } from "@/features/storefront/lib/catalog-format";
 import { technicianClientApi } from "@/features/technician/api/technician.http";
 import { formatDateTime } from "@/shared/lib/utils";
 import { StatusBadge } from "@/shared/ui/status-badge";
@@ -206,6 +220,101 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
         </CardContent>
       </Card>
 
+      {/* Field operational info: address, contact, device */}
+      {(() => {
+        const snap = job.addressSnapshot;
+        const formattedAddress =
+          snap?.formattedAddress ||
+          [snap?.addressLine, snap?.wardName, snap?.provinceName].filter(Boolean).join(", ") ||
+          job.address ||
+          null;
+        const mapsUrl =
+          snap?.latitude != null && snap?.longitude != null
+            ? `https://www.google.com/maps/search/?api=1&query=${snap.latitude},${snap.longitude}`
+            : formattedAddress
+              ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(formattedAddress)}`
+              : null;
+        const customerName = snap?.recipientName || job.requesterName || null;
+        const customerPhone = snap?.phoneNumber || null;
+
+        return (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Thông tin hiện trường</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5 sm:col-span-2">
+                <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <MapPin className="size-3.5 text-primary-text" aria-hidden="true" />
+                  Địa chỉ thi công
+                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-medium text-foreground">
+                    {formattedAddress || "Chưa có địa chỉ chi tiết"}
+                  </p>
+                  {mapsUrl ? (
+                    <Button asChild size="sm" variant="outline" className="gap-1.5">
+                      <a href={mapsUrl} target="_blank" rel="noopener noreferrer">
+                        <ExternalLink className="size-3.5" aria-hidden="true" />
+                        Mở Google Maps
+                      </a>
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+
+              {customerName ? (
+                <div className="space-y-1">
+                  <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                    <User className="size-3.5" aria-hidden="true" />
+                    Khách hàng
+                  </p>
+                  <p className="text-sm font-medium text-foreground">{customerName}</p>
+                </div>
+              ) : null}
+
+              {customerPhone ? (
+                <div className="space-y-1">
+                  <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                    <Phone className="size-3.5" aria-hidden="true" />
+                    Điện thoại liên hệ
+                  </p>
+                  <a
+                    href={`tel:${customerPhone}`}
+                    className="inline-flex items-center gap-1 text-sm font-semibold text-primary-text hover:underline"
+                  >
+                    {customerPhone}
+                  </a>
+                </div>
+              ) : null}
+
+              <div className="space-y-1">
+                <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <Clock className="size-3.5" aria-hidden="true" />
+                  Khung giờ hẹn
+                </p>
+                <p className="text-sm text-foreground">
+                  {job.preferredStart ? formatDateTime(job.preferredStart) : "Chưa xếp giờ"}
+                  {job.preferredEnd ? ` — ${formatDateTime(job.preferredEnd)}` : ""}
+                </p>
+              </div>
+
+              {job.deviceType ? (
+                <div className="space-y-1">
+                  <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                    <Cpu className="size-3.5" aria-hidden="true" />
+                    Thiết bị
+                  </p>
+                  <p className="text-sm text-foreground">
+                    {formatDeviceType(job.deviceType) || job.deviceType}
+                  </p>
+                </div>
+              ) : null}
+            </CardContent>
+          </Card>
+        );
+      })()}
+
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Mô tả yêu cầu</CardTitle>
@@ -216,6 +325,43 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
           </p>
         </CardContent>
       </Card>
+
+      {job.workUpdates && job.workUpdates.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Nhật ký thi công</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {job.workUpdates.map((wu) => (
+              <div key={wu.id} className="rounded-lg border border-border-subtle p-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <StatusBadge status={wu.kind} />
+                  {wu.createdAt ? (
+                    <span className="text-muted-foreground">{formatDateTime(wu.createdAt)}</span>
+                  ) : null}
+                </div>
+                {wu.note ? <p className="mt-1.5 text-muted-foreground">{wu.note}</p> : null}
+                {wu.evidence && wu.evidence.length > 0 ? (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {wu.evidence.map((ev) =>
+                      ev.signedUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          key={ev.id}
+                          src={ev.signedUrl}
+                          alt="Ảnh minh chứng thi công"
+                          loading="lazy"
+                          className="h-20 w-24 rounded-md border border-border object-cover"
+                        />
+                      ) : null
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
 
       {canAcceptOrDecline || canStartWork || canWaitOrComplete || canResumeParts ? (
         <Card>

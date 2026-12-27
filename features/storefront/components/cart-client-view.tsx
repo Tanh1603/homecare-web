@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { GatewayApiError } from "@/shared/api/api-envelope";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
 import { formatVnd } from "@/shared/lib/utils";
+import { MediaFrame } from "@/features/storefront/components/media-frame";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import {
@@ -161,7 +162,7 @@ export function CartClientView() {
             <Button
               size="sm"
               variant="ghost"
-              className="text-destructive"
+              className="text-destructive-text hover:text-destructive-text"
               onClick={() => clearMut.mutate(cart.version)}
               disabled={clearMut.isPending}
             >
@@ -182,21 +183,31 @@ export function CartClientView() {
         {cart.items.map((item) => (
           <Card key={item.id}>
             <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0 flex-1">
-                <Link
-                  href={`/products/${item.productId}`}
-                  className="font-semibold text-foreground hover:text-primary"
-                >
-                  {item.name}
-                </Link>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {item.brand} · {formatVnd(item.unitPrice)} · Còn {item.availableQty}
-                </p>
-                {item.issues.length > 0 ? (
-                  <p className="mt-1 text-xs font-medium text-destructive">
-                    Cần kiểm tra tồn kho / trạng thái sản phẩm
+              <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                <MediaFrame
+                  src={item.imageUrl}
+                  alt={item.name}
+                  aspect="1/1"
+                  fit="contain"
+                  kind="product"
+                  className="size-[72px] shrink-0 rounded-lg border border-border"
+                />
+                <div className="min-w-0 flex-1">
+                  <Link
+                    href={`/products/${item.productId}`}
+                    className="font-semibold text-foreground hover:text-primary-text"
+                  >
+                    {item.name}
+                  </Link>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {item.brand} · {formatVnd(item.unitPrice)} · Còn {item.availableQty}
                   </p>
-                ) : null}
+                  {item.issues.length > 0 ? (
+                    <p className="mt-1 text-xs font-medium text-destructive-text">
+                      Cần kiểm tra tồn kho / trạng thái sản phẩm
+                    </p>
+                  ) : null}
+                </div>
               </div>
 
               <div className="flex items-center gap-3">
@@ -237,7 +248,7 @@ export function CartClientView() {
                     <Plus className="size-3.5" />
                   </Button>
                 </div>
-                <span className="w-24 text-right text-sm font-semibold text-primary">
+                <span className="w-24 text-right text-sm font-semibold text-primary-text tabular-nums">
                   {formatVnd(item.lineSubtotal)}
                 </span>
                 <Button
@@ -250,7 +261,7 @@ export function CartClientView() {
                     removeMut.mutate({ itemId: item.id, expectedVersion: cart.version })
                   }
                 >
-                  <Trash2 className="size-4 text-muted-foreground hover:text-destructive" />
+                  <Trash2 className="size-4 text-muted-foreground hover:text-destructive-text" />
                 </Button>
               </div>
             </CardContent>
@@ -261,7 +272,7 @@ export function CartClientView() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-sm">
-                <Wrench className="size-4 text-primary" aria-hidden="true" />
+                <Wrench className="size-4 text-primary-text" aria-hidden="true" />
                 Dịch vụ lắp đặt kèm theo (tùy chọn)
               </CardTitle>
               <CardDescription>
@@ -331,7 +342,7 @@ export function CartClientView() {
           <Separator />
           <div className="flex justify-between text-base font-bold">
             <span>Tạm tính</span>
-            <span className="text-primary">{formatVnd(cart.subtotal)}</span>
+            <span className="text-primary-text tabular-nums">{formatVnd(cart.subtotal)}</span>
           </div>
         </CardContent>
         <CardFooter>

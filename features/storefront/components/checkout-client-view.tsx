@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
+import { AddressFormDialog } from "@/features/storefront/components/address-form-dialog";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
+import { isQuoteService } from "@/features/storefront/lib/catalog-format";
 import { cn, formatVnd } from "@/shared/lib/utils";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
@@ -59,7 +61,7 @@ export function CheckoutClientView() {
     (!installLoading &&
       !installError &&
       selectedInstallService !== null &&
-      selectedInstallService.pricingMode !== "QUOTE_REQUIRED" &&
+      !isQuoteService(selectedInstallService) &&
       typeof selectedInstallService.basePrice === "number" &&
       Number.isFinite(selectedInstallService.basePrice) &&
       selectedInstallService.basePrice >= 0);
@@ -69,6 +71,7 @@ export function CheckoutClientView() {
     : null;
 
   const [selectedAddressId, setSelectedAddressId] = React.useState<string>("");
+  const [addrDialogOpen, setAddrDialogOpen] = React.useState(false);
   const [paymentMethod, setPaymentMethod] = React.useState<"COD" | "VNPAY">("COD");
   const [consentedOfferingKey, setConsentedOfferingKey] = React.useState<string | null>(null);
   const idempotencyRef = React.useRef<{ fingerprint: string; key: string } | null>(null);
@@ -203,16 +206,32 @@ export function CheckoutClientView() {
     <div className="grid gap-6 lg:grid-cols-3">
       <div className="flex flex-col gap-6 lg:col-span-2">
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between gap-2">
             <CardTitle className="text-base">
               {hasInstallation ? "Địa chỉ giao hàng & lắp đặt" : "Địa chỉ giao hàng"}
             </CardTitle>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setAddrDialogOpen(true)}
+              className="h-8 text-xs"
+            >
+              + Thêm địa chỉ
+            </Button>
           </CardHeader>
           <CardContent>
             {addresses.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                Chưa có địa chỉ nào. Vui lòng thêm địa chỉ trong trang Tài khoản.
-              </p>
+              <div className="flex flex-col items-start gap-2 text-sm text-muted-foreground">
+                <p>Chưa có địa chỉ nào. Hãy thêm địa chỉ nhận hàng để tiếp tục.</p>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setAddrDialogOpen(true)}
+                >
+                  Thêm địa chỉ ngay
+                </Button>
+              </div>
             ) : (
               <RadioGroup
                 value={effectiveAddressId}
@@ -300,7 +319,7 @@ export function CheckoutClientView() {
                       <p className="text-xs text-muted-foreground">
                         Đơn vị thực hiện: {selectedInstallService!.providerName || selectedInstallService!.providerId}
                       </p>
-                      <p className="mt-1 text-xs font-semibold text-primary">
+                      <p className="mt-1 text-xs font-semibold text-primary-text">
                         Phí lắp đặt: {formatVnd(selectedInstallService!.basePrice)}
                       </p>
                     </div>
@@ -415,7 +434,7 @@ export function CheckoutClientView() {
           <Separator />
           <div className="flex justify-between text-base font-bold">
             <span>Tổng thanh toán</span>
-            <span className="text-primary">
+            <span className="text-primary-text tabular-nums">
               {grandTotal !== null ? formatVnd(grandTotal) : "Đang cập nhật"}
             </span>
           </div>
@@ -433,6 +452,12 @@ export function CheckoutClientView() {
           </Button>
         </CardFooter>
       </Card>
+
+      <AddressFormDialog
+        open={addrDialogOpen}
+        onOpenChange={setAddrDialogOpen}
+        onSaved={(saved) => setSelectedAddressId(saved.id)}
+      />
     </div>
   );
 }
