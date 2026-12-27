@@ -4,18 +4,26 @@ import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  ArrowUp,
+  Check,
   Copy,
   Cpu,
+  ExternalLink,
+  History,
   ImagePlus,
   MapPin,
+  MessageSquare,
   MessageSquarePlus,
+  PackageSearch,
+  PanelLeftClose,
+  PanelLeftOpen,
   RefreshCw,
   RotateCcw,
-  Send,
   ShieldCheck,
   Sparkles,
   Square,
-  User,
+  Stethoscope,
+  Wrench,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -38,24 +46,8 @@ import {
   type InChatBookingResult,
 } from "@/features/storefront/components/ai-inline-cards";
 import { Badge } from "@/shared/ui/badge";
-import { Bubble, BubbleContent } from "@/shared/ui/bubble";
 import { Button } from "@/shared/ui/button";
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/shared/ui/card";
-import { EmptyState } from "@/shared/ui/empty-state";
 import { ErrorState } from "@/shared/ui/error-state";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupTextarea,
-} from "@/shared/ui/input-group";
-import { Message, MessageAvatar, MessageContent } from "@/shared/ui/message";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -64,7 +56,6 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@/shared/ui/message-scroller";
-import { Separator } from "@/shared/ui/separator";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { Spinner } from "@/shared/ui/spinner";
 
@@ -72,11 +63,38 @@ const AI_POLL_INTERVAL_MS = 2_000;
 const CONFIRM_SHORTCUT_RE =
   /^(ok|oke|okay|đồng ý|đặt luôn|đặt luôn đi|xác nhận|chốt)$/i;
 
-const QUICK_SUGGESTIONS = [
-  "Máy lạnh kêu to và không mát",
-  "Liệt kê thiết bị trong nhà của tôi",
-  "Tìm dịch vụ vệ sinh máy lạnh 1 HP",
-  "Gợi ý linh kiện tụ điều hòa Daikin",
+interface PromptStarter {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  description: string;
+  prompt: string;
+}
+
+const PROMPT_STARTERS: PromptStarter[] = [
+  {
+    icon: Stethoscope,
+    label: "Chẩn đoán sự cố & mã lỗi",
+    description: "Kiểm tra nguyên nhân máy lạnh kêu to, kém mát hoặc báo lỗi",
+    prompt: "Máy lạnh kêu to và không mát",
+  },
+  {
+    icon: Cpu,
+    label: "Thiết bị trong gia đình",
+    description: "Xem danh sách thiết bị đã lưu, bảo hành & lịch bảo dưỡng",
+    prompt: "Liệt kê thiết bị trong nhà của tôi",
+  },
+  {
+    icon: Wrench,
+    label: "Tìm & đặt dịch vụ ngay",
+    description: "So sánh đơn vị uy tín và đặt lịch trực tiếp trong hội thoại",
+    prompt: "Tìm dịch vụ vệ sinh máy lạnh 1 HP",
+  },
+  {
+    icon: PackageSearch,
+    label: "Tra cứu linh kiện phù hợp",
+    description: "Gợi ý linh kiện thay thế tương thích với model thiết bị",
+    prompt: "Gợi ý linh kiện tụ điều hòa Daikin",
+  },
 ];
 
 function strVal(v: unknown): string | null {
@@ -85,7 +103,10 @@ function strVal(v: unknown): string | null {
 
 function strArray(v: unknown): string[] {
   return Array.isArray(v)
-    ? v.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+    ? v.filter(
+        (item): item is string =>
+          typeof item === "string" && item.trim().length > 0
+      )
     : [];
 }
 
@@ -104,6 +125,93 @@ interface StructuredSelectionPayload {
   selection_kind: string;
   selected_ref?: string | null;
   address_id?: string | null;
+}
+
+function FormattedAiReply({ text }: { text: string }) {
+  const paragraphs = text.split(/\n{2,}/);
+  return (
+    <div className="space-y-3 text-[15px] leading-7 text-foreground">
+      {paragraphs.map((para, pIdx) => {
+        const lines = para.split("\n").filter((l) => l.trim().length > 0);
+        if (lines.length === 0) return null;
+        const bulletLines = lines.filter((l) => /^\s*[•\-*]\s+/.test(l));
+        if (bulletLines.length === lines.length) {
+          return (
+            <ul key={pIdx} className="space-y-1.5 pl-4 text-foreground/95">
+              {lines.map((line, lIdx) => (
+                <li
+                  key={lIdx}
+                  className="list-disc marker:text-muted-foreground/70"
+                >
+                  {line.replace(/^\s*[•\-*]\s+/, "")}
+                </li>
+              ))}
+            </ul>
+          );
+        }
+        if (bulletLines.length > 0) {
+          const [first, ...rest] = lines;
+          return (
+            <div key={pIdx} className="space-y-1.5">
+              {first && !/^\s*[•\-*]\s+/.test(first) ? (
+                <p className="font-semibold text-foreground">{first}</p>
+              ) : null}
+              <ul className="space-y-1.5 pl-4 text-foreground/95">
+                {(first && /^\s*[•\-*]\s+/.test(first) ? lines : rest).map(
+                  (line, lIdx) =>
+                    /^\s*[•\-*]\s+/.test(line) ? (
+                      <li
+                        key={lIdx}
+                        className="list-disc marker:text-muted-foreground/70"
+                      >
+                        {line.replace(/^\s*[•\-*]\s+/, "")}
+                      </li>
+                    ) : (
+                      <p
+                        key={lIdx}
+                        className="-ml-4 pt-1 text-sm text-muted-foreground"
+                      >
+                        {line}
+                      </p>
+                    )
+                )}
+              </ul>
+            </div>
+          );
+        }
+        return (
+          <p key={pIdx} className="whitespace-pre-wrap">
+            {para}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+function CopyReplyButton({ text }: { text: string }) {
+  const [copied, setCopied] = React.useState(false);
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      className="h-7 gap-1.5 rounded-lg px-2 text-xs text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+      onClick={() => {
+        void navigator.clipboard?.writeText(text);
+        setCopied(true);
+        toast.success("Đã sao chép nội dung trả lời");
+        window.setTimeout(() => setCopied(false), 1800);
+      }}
+    >
+      {copied ? (
+        <Check className="size-3.5 text-primary" aria-hidden="true" />
+      ) : (
+        <Copy className="size-3.5" aria-hidden="true" />
+      )}
+      <span>{copied ? "Đã chép" : "Sao chép"}</span>
+    </Button>
+  );
 }
 
 function AiSecondaryBlockCard({
@@ -125,22 +233,28 @@ function AiSecondaryBlockCard({
 
   if (block.type === "device_choice") {
     return (
-      <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2">
-        <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-            <Cpu className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-            <span className="truncate">{title}</span>
-          </p>
-          {subtitle ? (
-            <p className="truncate text-[11px] text-muted-foreground">{subtitle}</p>
-          ) : null}
+      <div className="flex flex-col gap-2.5 rounded-xl border border-border/80 bg-surface px-3.5 py-2.5 transition-colors hover:border-primary/40 hover:bg-muted/30 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <Cpu className="size-4" aria-hidden="true" />
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium text-foreground">
+              {title}
+            </p>
+            {subtitle ? (
+              <p className="truncate text-xs text-muted-foreground">
+                {subtitle}
+              </p>
+            ) : null}
+          </div>
         </div>
         <Button
           type="button"
           size="sm"
           variant="outline"
           disabled={disabled}
-          className="h-7 shrink-0 px-2.5 text-xs"
+          className="h-9 w-full shrink-0 rounded-lg px-3 text-xs sm:h-8 sm:w-auto"
           onClick={() => {
             if (selectionRef) {
               onSelectStructured({
@@ -162,22 +276,28 @@ function AiSecondaryBlockCard({
   if (block.type === "saved_address_choice") {
     const addressId = strVal(block.address_id) || resourceId;
     return (
-      <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2">
-        <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-            <MapPin className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-            <span className="truncate">{title}</span>
-          </p>
-          {subtitle ? (
-            <p className="truncate text-[11px] text-muted-foreground">{subtitle}</p>
-          ) : null}
+      <div className="flex flex-col gap-2.5 rounded-xl border border-border/80 bg-surface px-3.5 py-2.5 transition-colors hover:border-primary/40 hover:bg-muted/30 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <MapPin className="size-4" aria-hidden="true" />
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium text-foreground">
+              {title}
+            </p>
+            {subtitle ? (
+              <p className="truncate text-xs text-muted-foreground">
+                {subtitle}
+              </p>
+            ) : null}
+          </div>
         </div>
         <Button
           type="button"
           size="sm"
           variant="outline"
           disabled={disabled || !addressId}
-          className="h-7 shrink-0 px-2.5 text-xs"
+          className="h-9 w-full shrink-0 rounded-lg px-3 text-xs sm:h-8 sm:w-auto"
           onClick={() => {
             if (addressId) {
               onSelectStructured({
@@ -208,99 +328,148 @@ function AiSecondaryBlockCard({
       : [];
     return (
       <div
-        className={`rounded-xl border p-3.5 text-xs space-y-2.5 ${
+        className={`space-y-3 rounded-2xl border p-4 text-sm ${
           isHazard
             ? "border-destructive/50 bg-destructive/5"
-            : "border-primary/30 bg-primary/5"
+            : "border-border/80 bg-surface shadow-xs"
         }`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <p className="flex items-center gap-1.5 font-semibold text-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-2 font-semibold text-foreground">
             {isHazard ? (
-              <AlertTriangle className="size-4 text-destructive" aria-hidden="true" />
+              <AlertTriangle
+                className="size-4 shrink-0 text-destructive"
+                aria-hidden="true"
+              />
             ) : (
-              <Sparkles className="size-4 text-primary" aria-hidden="true" />
+              <Stethoscope
+                className="size-4 shrink-0 text-primary"
+                aria-hidden="true"
+              />
             )}
-            {title}
+            <span>{title}</span>
           </p>
-          <Badge variant={isHazard ? "destructive" : "secondary"} className="text-[10px]">
-            {isHazard ? "Cảnh báo nguy hiểm" : "Cần kiểm tra kỹ thuật"}
+          <Badge
+            variant={isHazard ? "destructive" : "secondary"}
+            className="rounded-full px-2.5 text-[11px]"
+          >
+            {isHazard ? "Cảnh báo nguy hiểm" : "Đánh giá sơ bộ"}
           </Badge>
         </div>
+
         {observations.length > 0 ? (
-          <div>
-            <p className="font-medium text-foreground">Ghi nhận:</p>
-            <ul className="mt-0.5 list-disc pl-4 text-muted-foreground space-y-0.5">
+          <div className="space-y-1">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Ghi nhận
+            </p>
+            <ul className="list-disc space-y-1 pl-4 text-sm text-foreground/90">
               {observations.map((obs, i) => (
                 <li key={i}>{obs}</li>
               ))}
             </ul>
           </div>
         ) : null}
+
         {causes.length > 0 ? (
-          <div>
-            <p className="font-medium text-foreground">Nguyên nhân có thể:</p>
-            <ul className="mt-0.5 list-disc pl-4 text-muted-foreground space-y-0.5">
+          <div className="space-y-1">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Nguyên nhân có thể
+            </p>
+            <ul className="list-disc space-y-1 pl-4 text-sm text-foreground/90">
               {causes.map((c, i) => (
                 <li key={i}>{c}</li>
               ))}
             </ul>
           </div>
         ) : null}
+
         {missing.length > 0 ? (
-          <div>
-            <p className="font-medium text-foreground">Thông tin cần bổ sung:</p>
-            <ul className="mt-0.5 list-disc pl-4 text-muted-foreground space-y-0.5">
+          <div className="space-y-1">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Thông tin cần bổ sung
+            </p>
+            <ul className="list-disc space-y-1 pl-4 text-sm text-muted-foreground">
               {missing.map((m, i) => (
                 <li key={i}>{m}</li>
               ))}
             </ul>
           </div>
         ) : null}
+
         {nextStep ? (
-          <p className="rounded bg-background/80 px-2.5 py-1.5 font-medium text-foreground">
+          <div
+            className={`rounded-xl px-3 py-2.5 text-sm font-medium ${
+              isHazard
+                ? "bg-destructive/10 text-destructive"
+                : "bg-muted/60 text-foreground"
+            }`}
+          >
             Bước tiếp theo: {nextStep}
-          </p>
+          </div>
         ) : null}
+
         {rawSources.length > 0 ? (
-          <details className="rounded-lg border border-border bg-background/70 px-2.5 py-2">
-            <summary className="cursor-pointer font-medium text-foreground">
+          <div className="space-y-2 border-t border-border/60 pt-3">
+            <p className="text-xs font-semibold text-muted-foreground">
               Nguồn tham khảo ({rawSources.length})
-            </summary>
-            <ul className="mt-2 space-y-2">
-              {rawSources.map((src, i) => (
-                <li key={i} className="space-y-0.5 border-t border-border/60 pt-1.5 first:border-t-0 first:pt-0">
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {rawSources.map((src, i) => {
+                const pub = strVal(src.publisher);
+                const model = strVal(src.applicable_models);
+                const excerpt = strVal(src.excerpt);
+                return (
                   <a
+                    key={i}
                     href={String(src.url)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="font-medium text-primary hover:underline"
+                    className="group flex flex-col gap-1 rounded-xl border border-border/70 bg-background/80 p-2.5 text-xs transition-colors hover:border-primary/40 hover:bg-muted/40"
                   >
-                    {strVal(src.title) || String(src.url)}
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="line-clamp-2 font-medium text-foreground group-hover:text-primary">
+                        {strVal(src.title) || String(src.url)}
+                      </span>
+                      <ExternalLink
+                        className="mt-0.5 size-3.5 shrink-0 text-muted-foreground group-hover:text-primary"
+                        aria-hidden="true"
+                      />
+                    </div>
+                    {pub || model ? (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                        {pub ? (
+                          <span className="rounded bg-muted px-1.5 py-0.5 font-medium">
+                            {pub}
+                          </span>
+                        ) : null}
+                        {model ? <span>Model: {model}</span> : null}
+                      </div>
+                    ) : null}
+                    {excerpt ? (
+                      <p className="line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
+                        {excerpt}
+                      </p>
+                    ) : null}
                   </a>
-                  {strVal(src.publisher) ? (
-                    <p className="text-[11px] text-muted-foreground">
-                      Nguồn: {strVal(src.publisher)}
-                      {strVal(src.applicable_models) ? ` · Model: ${strVal(src.applicable_models)}` : ""}
-                    </p>
-                  ) : null}
-                  {strVal(src.excerpt) ? (
-                    <p className="text-[11px] text-muted-foreground">{strVal(src.excerpt)}</p>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </details>
+                );
+              })}
+            </div>
+          </div>
         ) : null}
+
         {!isHazard ? (
-          <div className="pt-0.5">
+          <div className="pt-1">
             <Button
               type="button"
               size="sm"
               variant="default"
               disabled={disabled}
-              className="h-7 px-2.5 text-xs"
-              onClick={() => onQuickPrompt("Tìm dịch vụ sửa chữa phù hợp với tình trạng vừa chẩn đoán")}
+              className="h-8 rounded-lg px-3.5 text-xs"
+              onClick={() =>
+                onQuickPrompt(
+                  "Tìm dịch vụ sửa chữa phù hợp với tình trạng vừa chẩn đoán"
+                )
+              }
             >
               Tìm dịch vụ phù hợp
             </Button>
@@ -313,26 +482,36 @@ function AiSecondaryBlockCard({
   if (block.type === "warranty_card" || block.type === "maintenance_card") {
     const dueOrEnd = strVal(block.ends_on) || strVal(block.due_on);
     return (
-      <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-xs">
-        <div className="min-w-0">
-          <p className="flex items-center gap-1.5 font-semibold text-foreground">
-            <ShieldCheck className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-            <span className="truncate">{title}</span>
-          </p>
-          <p className="truncate text-[11px] text-muted-foreground">
-            {[subtitle, dueOrEnd ? `Hạn: ${dueOrEnd}` : null].filter(Boolean).join(" · ")}
-          </p>
+      <div className="flex flex-col gap-2.5 rounded-xl border border-border/80 bg-surface px-3.5 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <ShieldCheck className="size-4" aria-hidden="true" />
+          </div>
+          <div className="min-w-0">
+            <p className="truncate font-medium text-foreground">{title}</p>
+            <p className="truncate text-xs text-muted-foreground">
+              {[subtitle, dueOrEnd ? `Hạn: ${dueOrEnd}` : null]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          </div>
         </div>
-        <div className="flex items-center gap-1.5">
-          {status ? <Badge variant="outline">{status}</Badge> : null}
+        <div className="flex shrink-0 items-center justify-end gap-2">
+          {status ? (
+            <Badge variant="outline" className="text-[11px]">
+              {status}
+            </Badge>
+          ) : null}
           {block.type === "maintenance_card" ? (
             <Button
               type="button"
               size="sm"
               variant="outline"
               disabled={disabled}
-              className="h-7 px-2 text-xs"
-              onClick={() => onQuickPrompt(`Tìm dịch vụ bảo dưỡng cho ${title}`)}
+              className="h-9 rounded-lg px-3 text-xs sm:h-8"
+              onClick={() =>
+                onQuickPrompt(`Tìm dịch vụ bảo dưỡng cho ${title}`)
+              }
             >
               Đặt dịch vụ
             </Button>
@@ -359,40 +538,52 @@ function AiTaskStatus({
   const isWorking =
     status === "QUEUED" || status === "RUNNING" || status === "STREAMING";
   return (
-    <Bubble variant={status === "FAILED" ? "destructive" : "outline"}>
-      <BubbleContent className="inline-flex flex-wrap items-center gap-2 text-xs">
-        {isWorking ? <Spinner className="size-3.5" /> : null}
-        <span>
-          {status === "FAILED"
-            ? "Trợ lý gặp lỗi khi xử lý lượt này. Bạn có thể thử gửi lại."
-            : status === "CANCELLED"
-              ? "Lượt xử lý đã bị hủy."
-              : "Trợ lý đang phân tích yêu cầu..."}
-        </span>
-        {status === "FAILED" && onRetry ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            className="h-6 px-2 text-[11px]"
-            onClick={onRetry}
-          >
-            <RotateCcw className="size-3" aria-hidden="true" />
-            Gửi lại
-          </Button>
-        ) : null}
-      </BubbleContent>
-    </Bubble>
+    <div
+      className={`inline-flex flex-wrap items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm ${
+        status === "FAILED"
+          ? "border-destructive/40 bg-destructive/5 text-destructive"
+          : "border-border/70 bg-muted/40 text-muted-foreground"
+      }`}
+    >
+      {isWorking ? <Spinner className="size-4 text-primary" /> : null}
+      <span>
+        {status === "FAILED"
+          ? "Trợ lý gặp lỗi khi xử lý lượt này. Bạn có thể thử gửi lại."
+          : status === "CANCELLED"
+            ? "Lượt xử lý đã bị hủy."
+            : "Trợ lý đang phân tích yêu cầu..."}
+      </span>
+      {status === "FAILED" && onRetry ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          className="h-7 gap-1.5 rounded-lg px-2.5 text-xs"
+          onClick={onRetry}
+        >
+          <RotateCcw className="size-3" aria-hidden="true" />
+          Gửi lại
+        </Button>
+      ) : null}
+    </div>
   );
 }
 
 export function CustomerAiView() {
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = React.useState(true);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = React.useState(false);
   const [draft, setDraft] = React.useState("");
-  const [pendingImage, setPendingImage] = React.useState<PendingAiImage | null>(null);
+  const [pendingImage, setPendingImage] = React.useState<PendingAiImage | null>(
+    null
+  );
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
-  const pendingDraftRef = React.useRef<{ text: string; messageId: string } | null>(null);
+  const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const pendingDraftRef = React.useRef<{
+    text: string;
+    messageId: string;
+  } | null>(null);
 
   // Inline form state scoped by conversationId -> cardKey -> serviceId
   const [openFormsByConv, setOpenFormsByConv] = React.useState<
@@ -402,7 +593,9 @@ export function CustomerAiView() {
   const [resultsByConv, setResultsByConv] = React.useState<
     Record<string, Record<string, InChatBookingResult>>
   >({});
-  const [clarificationHint, setClarificationHint] = React.useState<string | null>(null);
+  const [clarificationHint, setClarificationHint] = React.useState<
+    string | null
+  >(null);
 
   const {
     data: conversations = [],
@@ -416,6 +609,7 @@ export function CustomerAiView() {
   });
 
   const activeId = selectedId ?? conversations[0]?.id ?? null;
+  const activeConversation = conversations.find((c) => c.id === activeId);
 
   const {
     data: messagesView,
@@ -426,7 +620,8 @@ export function CustomerAiView() {
     queryKey: ["customer-ai-messages", activeId],
     queryFn: () => customerClientApi.listAiMessages(activeId!),
     enabled: Boolean(activeId),
-    refetchInterval: (query) => (query.state.data?.busy ? AI_POLL_INTERVAL_MS : false),
+    refetchInterval: (query) =>
+      query.state.data?.busy ? AI_POLL_INTERVAL_MS : false,
     refetchIntervalInBackground: false,
   });
 
@@ -435,6 +630,14 @@ export function CustomerAiView() {
     [messagesView?.items]
   );
   const isBusy = Boolean(messagesView?.busy) && !msgError;
+
+  // Auto-grow composer textarea
+  React.useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [draft]);
 
   const convKey = activeId ?? "__draft__";
   const persistedForConv = React.useMemo(
@@ -473,7 +676,9 @@ export function CustomerAiView() {
     for (let i = turns.length - 1; i >= 0; i--) {
       const prompt = (turns[i]?.prompt ?? "").toLowerCase();
       const blocks = turns[i]?.ui_blocks ?? [];
-      const devices = blocks.filter((b) => b.type === "device_choice" && strVal(b.resource_id));
+      const devices = blocks.filter(
+        (b) => b.type === "device_choice" && strVal(b.resource_id)
+      );
       if (devices.length === 1) return strVal(devices[0]?.resource_id);
       for (const d of devices) {
         const dTitle = (strVal(d.title) ?? "").toLowerCase();
@@ -518,12 +723,17 @@ export function CustomerAiView() {
     onSuccess: (conv) => {
       toast.success("Đã tạo cuộc trò chuyện tư vấn mới");
       setSelectedId(conv.id);
+      setMobileDrawerOpen(false);
       setClarificationHint(null);
       pendingDraftRef.current = null;
-      void queryClient.invalidateQueries({ queryKey: ["customer-ai-conversations"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["customer-ai-conversations"],
+      });
     },
     onError: (err) =>
-      toast.error(err instanceof Error ? err.message : "Dịch vụ AI tạm thời chưa sẵn sàng"),
+      toast.error(
+        err instanceof Error ? err.message : "Dịch vụ AI tạm thời chưa sẵn sàng"
+      ),
   });
 
   const sendMut = useMutation({
@@ -543,11 +753,19 @@ export function CustomerAiView() {
         convId = created.id;
         expectedVersion = 0;
         setSelectedId(convId);
-        void queryClient.invalidateQueries({ queryKey: ["customer-ai-conversations"] });
+        void queryClient.invalidateQueries({
+          queryKey: ["customer-ai-conversations"],
+        });
       }
 
-      if (!pendingDraftRef.current || pendingDraftRef.current.text !== payload.text) {
-        pendingDraftRef.current = { text: payload.text, messageId: crypto.randomUUID() };
+      if (
+        !pendingDraftRef.current ||
+        pendingDraftRef.current.text !== payload.text
+      ) {
+        pendingDraftRef.current = {
+          text: payload.text,
+          messageId: crypto.randomUUID(),
+        };
       }
       const messageId = pendingDraftRef.current.messageId;
 
@@ -570,10 +788,16 @@ export function CustomerAiView() {
       setDraft("");
       setPendingImage(null);
       setClarificationHint(null);
-      void queryClient.invalidateQueries({ queryKey: ["customer-ai-messages", convId] });
+      void queryClient.invalidateQueries({
+        queryKey: ["customer-ai-messages", convId],
+      });
     },
     onError: (err) =>
-      toast.error(err instanceof Error ? err.message : "Không thể gửi tin nhắn tới trợ lý AI"),
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Không thể gửi tin nhắn tới trợ lý AI"
+      ),
   });
 
   const cancelMut = useMutation({
@@ -584,7 +808,9 @@ export function CustomerAiView() {
     onSuccess: () => {
       toast.info("Đã gửi yêu cầu dừng phản hồi AI");
       if (activeId) {
-        void queryClient.invalidateQueries({ queryKey: ["customer-ai-messages", activeId] });
+        void queryClient.invalidateQueries({
+          queryKey: ["customer-ai-messages", activeId],
+        });
       }
     },
     onError: () => toast.error("Không thể dừng lượt xử lý hiện tại"),
@@ -605,7 +831,7 @@ export function CustomerAiView() {
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = typeof reader.result === "string" ? reader.result : "";
-      const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] ?? "" : "";
+      const base64 = dataUrl.includes(",") ? (dataUrl.split(",")[1] ?? "") : "";
       if (!base64) return;
       setPendingImage({
         name: file.name,
@@ -621,11 +847,14 @@ export function CustomerAiView() {
     const trimmed = text.trim();
     if ((!trimmed && !pendingImage) || sendMut.isPending || isBusy) return;
 
-    const finalMessage = trimmed || "Hãy phân tích hình ảnh thiết bị này giúp tôi.";
+    const finalMessage =
+      trimmed || "Hãy phân tích hình ảnh thiết bị này giúp tôi.";
 
-    // Conversation shortcut: "OK" / "đặt luôn" / "xác nhận" opens inline confirmation form
-    // (never auto-submits; asks for clarification if multiple proposals are active)
-    if (!pendingImage && CONFIRM_SHORTCUT_RE.test(finalMessage) && latestServiceProposals.length > 0) {
+    if (
+      !pendingImage &&
+      CONFIRM_SHORTCUT_RE.test(finalMessage) &&
+      latestServiceProposals.length > 0
+    ) {
       setDraft("");
       if (latestServiceProposals.length === 1) {
         const target = latestServiceProposals[0]!;
@@ -639,7 +868,11 @@ export function CustomerAiView() {
     }
 
     setClarificationHint(null);
-    sendMut.mutate({ text: finalMessage, turn_type: "text", image: pendingImage });
+    sendMut.mutate({
+      text: finalMessage,
+      turn_type: "text",
+      image: pendingImage,
+    });
   }
 
   function sendStructuredSelection(payload: StructuredSelectionPayload) {
@@ -659,197 +892,336 @@ export function CustomerAiView() {
     sendPrompt(draft);
   }
 
-  return (
-    <div className="grid gap-6 lg:grid-cols-[260px_1fr]">
-      <Card className="h-fit">
-        <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
-          <CardTitle className="text-sm">Lịch sử tư vấn</CardTitle>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => refetchConvs()}
-            disabled={convFetching}
-            aria-label="Làm mới"
-          >
-            <RefreshCw className={convFetching ? "animate-spin" : undefined} />
-          </Button>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <Button
-            size="sm"
-            className="w-full"
-            onClick={() => createMut.mutate()}
-            disabled={createMut.isPending}
-          >
-            <MessageSquarePlus data-icon="inline-start" />
-            Cuộc trò chuyện mới
-          </Button>
+  const sidebarContent = (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center justify-between gap-2 px-3 py-3">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-9 flex-1 justify-start gap-2 rounded-xl border-border/80 bg-background text-xs font-medium shadow-2xs hover:bg-muted/60"
+          onClick={() => createMut.mutate()}
+          disabled={createMut.isPending}
+        >
+          <MessageSquarePlus className="size-4 text-primary" aria-hidden="true" />
+          <span>Cuộc trò chuyện mới</span>
+        </Button>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="size-9 shrink-0 rounded-xl text-muted-foreground hover:text-foreground"
+          onClick={() => refetchConvs()}
+          disabled={convFetching}
+          aria-label="Làm mới lịch sử"
+        >
+          <RefreshCw
+            className={`size-4 ${convFetching ? "animate-spin" : ""}`}
+            aria-hidden="true"
+          />
+        </Button>
+      </div>
 
-          {convLoading ? (
-            <div className="flex flex-col gap-2">
-              <Skeleton className="h-8 w-full" />
-              <Skeleton className="h-8 w-full" />
-            </div>
-          ) : convError ? (
-            <ErrorState title="Lỗi tải lịch sử AI" onRetry={() => refetchConvs()} />
-          ) : conversations.length === 0 ? (
-            <p className="text-xs text-muted-foreground">Chưa có cuộc trò chuyện nào.</p>
-          ) : (
-            <ul className="flex max-h-80 flex-col gap-1 overflow-y-auto pr-1">
-              {conversations.map((c) => (
+      <div className="px-3 pb-1.5 pt-1">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Lịch sử tư vấn
+        </p>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+        {convLoading ? (
+          <div className="space-y-1.5 px-1">
+            <Skeleton className="h-9 w-full rounded-lg" />
+            <Skeleton className="h-9 w-full rounded-lg" />
+            <Skeleton className="h-9 w-4/5 rounded-lg" />
+          </div>
+        ) : convError ? (
+          <div className="p-2">
+            <ErrorState
+              title="Lỗi tải lịch sử AI"
+              onRetry={() => refetchConvs()}
+            />
+          </div>
+        ) : conversations.length === 0 ? (
+          <p className="px-2 py-6 text-center text-xs text-muted-foreground">
+            Chưa có cuộc trò chuyện nào.
+          </p>
+        ) : (
+          <ul className="space-y-0.5">
+            {conversations.map((c) => {
+              const isActive = activeId === c.id;
+              return (
                 <li key={c.id}>
-                  <Button
+                  <button
                     type="button"
-                    size="sm"
-                    variant={activeId === c.id ? "secondary" : "ghost"}
-                    className="w-full justify-start truncate text-xs"
                     onClick={() => {
                       setSelectedId(c.id);
+                      setMobileDrawerOpen(false);
                       setClarificationHint(null);
                       pendingDraftRef.current = null;
                     }}
+                    className={`group flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
+                      isActive
+                        ? "bg-muted font-medium text-foreground"
+                        : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                    }`}
                   >
-                    {c.title || `Tư vấn #${c.id.slice(0, 8)}`}
-                  </Button>
+                    <MessageSquare
+                      className={`size-3.5 shrink-0 ${
+                        isActive ? "text-primary" : "text-muted-foreground/70"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">
+                      {c.title || `Tư vấn #${c.id.slice(0, 8)}`}
+                    </span>
+                  </button>
                 </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
 
-      <Card className="flex min-h-[600px] flex-col">
-        <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Sparkles className="size-4 text-primary" aria-hidden="true" />
-            Trợ lý AI HomeCare
-            {isBusy ? (
-              <Badge variant="secondary" className="gap-1.5">
-                <Spinner className="size-3" />
-                Đang xử lý...
-              </Badge>
-            ) : null}
-          </CardTitle>
-          {activeId ? (
+  const showWelcome = !activeId || (!msgLoading && !msgError && turns.length === 0);
+
+  return (
+    <div className="relative flex min-h-0 flex-1 overflow-hidden bg-background sm:rounded-2xl sm:border sm:border-border/75 sm:shadow-xs">
+      {/* Desktop collapsible sidebar */}
+      {sidebarOpen ? (
+        <aside className="hidden w-[264px] shrink-0 border-r border-border/70 bg-muted/25 lg:flex lg:flex-col">
+          {sidebarContent}
+        </aside>
+      ) : null}
+
+      {/* Mobile slide-over history drawer */}
+      {mobileDrawerOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Lịch sử tư vấn AI"
+        >
+          <div
+            className="fixed inset-0 bg-background/80 backdrop-blur-xs"
+            onClick={() => setMobileDrawerOpen(false)}
+          />
+          <aside className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-border bg-background shadow-xl">
+            <div className="flex items-center justify-between border-b border-border/70 px-3 py-2.5">
+              <span className="text-sm font-semibold text-foreground">
+                AI Tư vấn HomeCare
+              </span>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="size-8 rounded-lg"
+                onClick={() => setMobileDrawerOpen(false)}
+                aria-label="Đóng lịch sử"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </Button>
+            </div>
+            <div className="min-h-0 flex-1">{sidebarContent}</div>
+          </aside>
+        </div>
+      ) : null}
+
+      {/* Main chat canvas */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {/* Minimal ChatGPT-style top bar */}
+        <header className="flex h-13 shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-background/95 px-3 backdrop-blur-xs sm:px-5">
+          <div className="flex min-w-0 items-center gap-2">
             <Button
-              size="sm"
+              type="button"
+              size="icon"
               variant="ghost"
-              onClick={() => refetchMessages()}
-              aria-label="Tải lại hội thoại"
+              className="hidden size-8 shrink-0 rounded-lg text-muted-foreground hover:text-foreground lg:inline-flex"
+              onClick={() => setSidebarOpen((v) => !v)}
+              aria-label={sidebarOpen ? "Thu gọn thanh bên" : "Mở thanh bên"}
             >
-              <RefreshCw />
+              {sidebarOpen ? (
+                <PanelLeftClose className="size-4" aria-hidden="true" />
+              ) : (
+                <PanelLeftOpen className="size-4" aria-hidden="true" />
+              )}
             </Button>
-          ) : null}
-        </CardHeader>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-9 shrink-0 rounded-xl text-muted-foreground hover:text-foreground lg:hidden"
+              onClick={() => setMobileDrawerOpen(true)}
+              aria-label="Mở lịch sử tư vấn"
+            >
+              <History className="size-4" aria-hidden="true" />
+            </Button>
 
-        <Separator />
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <Sparkles className="size-3.5" aria-hidden="true" />
+              </div>
+              <h1 className="truncate text-sm font-semibold text-foreground">
+                {activeConversation?.title || "Trợ lý AI HomeCare"}
+              </h1>
+              {isBusy ? (
+                <Badge
+                  variant="secondary"
+                  className="gap-1.5 rounded-full px-2.5 text-[11px]"
+                >
+                  <Spinner className="size-3" />
+                  Đang xử lý...
+                </Badge>
+              ) : null}
+            </div>
+          </div>
 
-        <CardContent className="flex flex-1 flex-col gap-3 pt-4">
-          {!activeId ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-4">
-              <EmptyState
-                icon={Sparkles}
-                title="Bắt đầu tư vấn cùng AI"
-                description="Mô tả sự cố thiết bị để nhận gợi ý dịch vụ sửa chữa, linh kiện tương thích và đặt lịch ngay trong khung chat. Mọi thao tác đều cần bạn xác nhận."
-              />
-              <div className="flex flex-wrap justify-center gap-2">
-                {QUICK_SUGGESTIONS.map((item) => (
-                  <Button
-                    key={item}
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={sendMut.isPending || isBusy}
-                    className="h-auto rounded-full px-3 py-1.5 text-xs font-normal"
-                    onClick={() => sendPrompt(item)}
-                  >
-                    {item}
-                  </Button>
-                ))}
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-9 rounded-xl text-muted-foreground hover:text-foreground lg:hidden"
+              onClick={() => createMut.mutate()}
+              disabled={createMut.isPending}
+              aria-label="Tạo cuộc trò chuyện mới"
+            >
+              <MessageSquarePlus className="size-4" aria-hidden="true" />
+            </Button>
+            {!sidebarOpen ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="hidden h-8 gap-1.5 rounded-lg px-2.5 text-xs lg:inline-flex"
+                onClick={() => createMut.mutate()}
+                disabled={createMut.isPending}
+              >
+                <MessageSquarePlus className="size-3.5" aria-hidden="true" />
+                <span>Mới</span>
+              </Button>
+            ) : null}
+            {activeId ? (
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="size-9 rounded-xl text-muted-foreground hover:text-foreground sm:size-8 sm:rounded-lg"
+                onClick={() => refetchMessages()}
+                aria-label="Tải lại hội thoại"
+              >
+                <RefreshCw className="size-4" aria-hidden="true" />
+              </Button>
+            ) : null}
+          </div>
+        </header>
+
+        {/* Scrollable message stream / Welcome screen */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {showWelcome ? (
+            <div className="flex flex-1 flex-col overflow-y-auto px-4 py-6 sm:px-6 sm:py-10">
+              <div className="mx-auto my-auto w-full max-w-2xl space-y-6 sm:space-y-8">
+                <div className="space-y-2.5 text-center sm:space-y-3">
+                  <div className="mx-auto flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/20 sm:size-12">
+                    <Sparkles className="size-5 sm:size-6" aria-hidden="true" />
+                  </div>
+                  <h2 className="text-xl font-semibold tracking-tight text-foreground sm:text-3xl">
+                    Tôi có thể giúp gì cho thiết bị nhà bạn?
+                  </h2>
+                  <p className="mx-auto max-w-lg text-xs leading-relaxed text-muted-foreground sm:text-sm">
+                    Chẩn đoán mã lỗi từ mô tả hoặc hình ảnh, tra cứu thiết bị &
+                    bảo hành, gợi ý linh kiện và đặt lịch kỹ thuật viên ngay
+                    trong hội thoại.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
+                  {PROMPT_STARTERS.map((starter) => {
+                    const Icon = starter.icon;
+                    return (
+                      <button
+                        key={starter.prompt}
+                        type="button"
+                        disabled={sendMut.isPending || isBusy}
+                        onClick={() => sendPrompt(starter.prompt)}
+                        className="group flex flex-col items-start gap-1 rounded-2xl border border-border/80 bg-surface p-3.5 text-left transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-sm disabled:pointer-events-none disabled:opacity-50 sm:gap-1.5 sm:p-4"
+                      >
+                        <div className="flex items-center gap-2 text-sm font-medium text-foreground group-hover:text-primary">
+                          <Icon
+                            className="size-4 shrink-0 text-primary"
+                            aria-hidden="true"
+                          />
+                          <span>{starter.label}</span>
+                        </div>
+                        <p className="text-xs leading-relaxed text-muted-foreground">
+                          {starter.description}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           ) : msgLoading ? (
-            <div className="flex flex-col gap-3">
-              <Skeleton className="h-12 w-3/4 rounded-xl" />
-              <Skeleton className="ml-auto h-12 w-2/3 rounded-xl" />
+            <div className="mx-auto w-full max-w-3xl flex-1 space-y-6 px-4 py-8 sm:px-6">
+              <div className="ml-auto w-2/3 space-y-2">
+                <Skeleton className="h-11 w-full rounded-2xl" />
+              </div>
+              <div className="flex gap-3">
+                <Skeleton className="size-8 shrink-0 rounded-full" />
+                <div className="flex-1 space-y-2.5">
+                  <Skeleton className="h-4 w-5/6 rounded" />
+                  <Skeleton className="h-4 w-3/4 rounded" />
+                  <Skeleton className="h-4 w-1/2 rounded" />
+                </div>
+              </div>
             </div>
           ) : msgError ? (
-            <ErrorState title="Không tải được tin nhắn" onRetry={() => refetchMessages()} />
-          ) : turns.length === 0 ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-4">
-              <EmptyState
-                icon={Sparkles}
-                title="Cuộc trò chuyện mới"
-                description="Chọn một gợi ý nhanh hoặc nhập câu hỏi bên dưới để bắt đầu."
+            <div className="mx-auto flex w-full max-w-xl flex-1 items-center justify-center px-4">
+              <ErrorState
+                title="Không tải được tin nhắn"
+                onRetry={() => refetchMessages()}
               />
-              <div className="flex flex-wrap justify-center gap-2">
-                {QUICK_SUGGESTIONS.map((item) => (
-                  <Button
-                    key={item}
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={sendMut.isPending || isBusy}
-                    className="h-auto rounded-full px-3 py-1.5 text-xs font-normal"
-                    onClick={() => sendPrompt(item)}
-                  >
-                    {item}
-                  </Button>
-                ))}
-              </div>
             </div>
           ) : (
             <MessageScrollerProvider>
-              <MessageScroller className="max-h-[540px] flex-1">
+              <MessageScroller className="min-h-0 flex-1">
                 <MessageScrollerViewport>
-                  <MessageScrollerContent className="gap-4 py-1 pr-2">
+                  <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 px-4 py-6 sm:px-6">
                     {turns.map((turn) => (
-                      <MessageScrollerItem key={turn.message_id} className="flex flex-col gap-3">
-                        <Message align="end">
-                          <MessageAvatar className="size-8 bg-secondary text-secondary-foreground">
-                            <User className="size-3.5" aria-hidden="true" />
-                          </MessageAvatar>
-                          <MessageContent>
-                            <Bubble align="end" variant="default">
-                              <BubbleContent className="whitespace-pre-wrap text-sm">
-                                {turn.prompt}
-                              </BubbleContent>
-                            </Bubble>
-                          </MessageContent>
-                        </Message>
+                      <MessageScrollerItem
+                        key={turn.message_id}
+                        className="flex flex-col gap-5"
+                      >
+                        {/* User turn — clean right-aligned pill */}
+                        <div className="flex justify-end">
+                          <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-[15px] leading-relaxed text-primary-foreground shadow-2xs sm:max-w-[75%]">
+                            <p className="whitespace-pre-wrap">{turn.prompt}</p>
+                          </div>
+                        </div>
 
-                        <Message align="start">
-                          <MessageAvatar className="size-8 bg-primary/10 text-primary">
-                            <Sparkles className="size-3.5" aria-hidden="true" />
-                          </MessageAvatar>
-                          <MessageContent className="w-full max-w-2xl space-y-2.5">
+                        {/* Assistant turn — open, readable, ChatGPT/Claude style */}
+                        <div className="flex items-start gap-2.5 sm:gap-4">
+                          <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border border-border/80 bg-surface text-primary shadow-2xs sm:size-8">
+                            <Sparkles className="size-3.5 sm:size-4" aria-hidden="true" />
+                          </div>
+
+                          <div className="min-w-0 flex-1 space-y-3">
                             {turn.reply ? (
-                              <div className="space-y-1">
-                                <Bubble align="start" variant="secondary">
-                                  <BubbleContent className="whitespace-pre-wrap text-sm leading-relaxed">
-                                    {turn.reply}
-                                  </BubbleContent>
-                                </Bubble>
-                                <div className="flex items-center gap-1">
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="ghost"
-                                    className="h-6 px-2 text-[11px] text-muted-foreground"
-                                    onClick={() => {
-                                      void navigator.clipboard?.writeText(turn.reply ?? "");
-                                      toast.success("Đã sao chép nội dung trả lời");
-                                    }}
-                                  >
-                                    <Copy className="size-3" aria-hidden="true" />
-                                    Sao chép
-                                  </Button>
+                              <div className="space-y-1.5">
+                                <FormattedAiReply text={turn.reply} />
+                                <div className="flex items-center gap-1 pt-0.5">
+                                  <CopyReplyButton text={turn.reply} />
                                 </div>
                               </div>
                             ) : (
                               <AiTaskStatus
                                 status={
-                                  turn.status === "COMPLETED" ? "RUNNING" : turn.status
+                                  turn.status === "COMPLETED"
+                                    ? "RUNNING"
+                                    : turn.status
                                 }
                                 onRetry={
                                   turn.status === "FAILED"
@@ -860,18 +1232,22 @@ export function CustomerAiView() {
                             )}
 
                             {turn.ui_blocks && turn.ui_blocks.length > 0 ? (
-                              <div className="space-y-2.5">
+                              <div className="space-y-3 pt-1">
                                 {turn.ui_blocks.map((blk, idx) => {
                                   const rid = strVal(blk.resource_id);
                                   if (blk.type === "service_card") {
                                     const cardKey = `${turn.message_id}:svc:${idx}:${rid ?? idx}`;
-                                    const completed = activeConvResults[cardKey];
-                                    const formServiceId = activeConvForms[cardKey];
+                                    const completed =
+                                      activeConvResults[cardKey];
+                                    const formServiceId =
+                                      activeConvForms[cardKey];
                                     return (
                                       <div key={cardKey} className="space-y-2.5">
                                         <AiExpandableServiceCard
                                           block={blk}
-                                          hasCompletedBooking={Boolean(completed)}
+                                          hasCompletedBooking={Boolean(
+                                            completed
+                                          )}
                                           isFormOpen={Boolean(formServiceId)}
                                           onStartBooking={(sid) =>
                                             openInlineBookingForm(cardKey, sid)
@@ -882,14 +1258,20 @@ export function CustomerAiView() {
                                             key={`form-${convKey}-${cardKey}`}
                                             cardKey={cardKey}
                                             serviceId={formServiceId}
-                                            initialDeviceId={latestDetectedDeviceId}
+                                            initialDeviceId={
+                                              latestDetectedDeviceId
+                                            }
                                             initialPrompt={turn.prompt}
-                                            onCancel={() => closeInlineBookingForm(cardKey)}
+                                            onCancel={() =>
+                                              closeInlineBookingForm(cardKey)
+                                            }
                                             onSuccess={recordCompletedBooking}
                                           />
                                         ) : null}
                                         {completed ? (
-                                          <AiInlineBookingResultCard result={completed} />
+                                          <AiInlineBookingResultCard
+                                            result={completed}
+                                          />
                                         ) : null}
                                       </div>
                                     );
@@ -957,32 +1339,30 @@ export function CustomerAiView() {
                                       key={`${turn.message_id}-blk-${idx}`}
                                       block={blk}
                                       onQuickPrompt={sendPrompt}
-                                      onSelectStructured={sendStructuredSelection}
+                                      onSelectStructured={
+                                        sendStructuredSelection
+                                      }
                                       disabled={sendMut.isPending || isBusy}
                                     />
                                   );
                                 })}
                               </div>
                             ) : null}
-                          </MessageContent>
-                        </Message>
+                          </div>
+                        </div>
                       </MessageScrollerItem>
                     ))}
 
                     {clarificationHint ? (
                       <MessageScrollerItem key="clarification-hint">
-                        <Message align="start">
-                          <MessageAvatar className="size-8 bg-primary/10 text-primary">
-                            <Sparkles className="size-3.5" aria-hidden="true" />
-                          </MessageAvatar>
-                          <MessageContent className="max-w-xl">
-                            <Bubble align="start" variant="outline">
-                              <BubbleContent className="text-xs">
-                                {clarificationHint}
-                              </BubbleContent>
-                            </Bubble>
-                          </MessageContent>
-                        </Message>
+                        <div className="flex items-start gap-3 sm:gap-4">
+                          <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full border border-border/80 bg-surface text-primary">
+                            <Sparkles className="size-4" aria-hidden="true" />
+                          </div>
+                          <div className="rounded-xl border border-border/80 bg-muted/40 px-4 py-2.5 text-sm text-foreground">
+                            {clarificationHint}
+                          </div>
+                        </div>
                       </MessageScrollerItem>
                     ) : null}
                   </MessageScrollerContent>
@@ -991,104 +1371,137 @@ export function CustomerAiView() {
               </MessageScroller>
             </MessageScrollerProvider>
           )}
-        </CardContent>
+        </div>
 
-        <Separator />
-
-        <CardFooter className="flex-col items-stretch gap-2 pt-4">
-          {pendingImage ? (
-            <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-secondary/60 px-2.5 py-1.5 text-xs">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={pendingImage.previewUrl}
-                alt={pendingImage.name}
-                className="h-10 w-10 rounded object-cover"
+        {/* Floating ChatGPT/Claude-style bottom composer */}
+        <div className="shrink-0 bg-gradient-to-t from-background via-background to-background/80 px-3 pb-3 pt-2 sm:px-6 sm:pb-4">
+          <div className="mx-auto w-full max-w-3xl space-y-2">
+            <form
+              onSubmit={handleSend}
+              className="rounded-2xl border border-border/80 bg-surface shadow-sm transition-all focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15"
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={handleImageSelect}
               />
-              <span className="min-w-0 flex-1 truncate text-foreground">
-                {pendingImage.name}
-              </span>
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                aria-label="Gỡ ảnh đính kèm"
-                className="h-7 w-7"
-                onClick={() => setPendingImage(null)}
-              >
-                <X className="size-3.5" aria-hidden="true" />
-              </Button>
-            </div>
-          ) : null}
 
-          <form onSubmit={handleSend} className="w-full">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              className="hidden"
-              onChange={handleImageSelect}
-            />
-            <InputGroup className="bg-background">
-              <InputGroupAddon align="inline-start">
-                <InputGroupButton
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label="Đính kèm ảnh thiết bị"
-                  disabled={sendMut.isPending || isBusy}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <ImagePlus className="size-4" aria-hidden="true" />
-                </InputGroupButton>
-              </InputGroupAddon>
-              <InputGroupTextarea
+              {pendingImage ? (
+                <div className="flex items-center gap-2.5 border-b border-border/60 px-3.5 py-2.5">
+                  <div className="relative">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={pendingImage.previewUrl}
+                      alt={pendingImage.name}
+                      className="size-12 rounded-xl border border-border object-cover"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Gỡ ảnh đính kèm"
+                      onClick={() => setPendingImage(null)}
+                      className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-foreground text-background shadow-xs transition-transform hover:scale-105"
+                    >
+                      <X className="size-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-medium text-foreground">
+                      {pendingImage.name}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Ảnh thiết bị sẵn sàng phân tích
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+
+              <textarea
+                ref={textareaRef}
                 rows={1}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder="Mô tả thiết bị, mã lỗi hoặc đính kèm ảnh để AI chẩn đoán..."
                 disabled={sendMut.isPending || isBusy}
-                className="min-h-10 py-2.5 text-sm"
+                className="max-h-40 min-h-[48px] w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
-                    if (!sendMut.isPending && !isBusy && (draft.trim() || pendingImage)) {
+                    if (
+                      !sendMut.isPending &&
+                      !isBusy &&
+                      (draft.trim() || pendingImage)
+                    ) {
                       handleSend(e);
                     }
                   }
                 }}
               />
-              <InputGroupAddon align="inline-end">
-                {isBusy && messagesView?.active_run_id ? (
-                  <InputGroupButton
+
+              <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5 pt-1">
+                <div className="flex items-center gap-1">
+                  <Button
                     type="button"
-                    variant="destructive"
+                    variant="ghost"
                     size="sm"
-                    disabled={cancelMut.isPending}
-                    onClick={() => cancelMut.mutate()}
+                    aria-label="Đính kèm ảnh thiết bị"
+                    disabled={sendMut.isPending || isBusy}
+                    className="h-8 gap-1.5 rounded-xl px-2.5 text-xs text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                    onClick={() => fileInputRef.current?.click()}
                   >
-                    <Square className="size-3" aria-hidden="true" />
-                    <span>Dừng</span>
-                  </InputGroupButton>
-                ) : (
-                  <InputGroupButton
-                    type="submit"
-                    variant="default"
-                    size="sm"
-                    disabled={sendMut.isPending || isBusy || (!draft.trim() && !pendingImage)}
-                  >
-                    {sendMut.isPending ? (
-                      <Spinner className="size-3.5" />
-                    ) : (
-                      <Send data-icon="inline-start" aria-hidden="true" />
-                    )}
-                    <span>Gửi</span>
-                  </InputGroupButton>
-                )}
-              </InputGroupAddon>
-            </InputGroup>
-          </form>
-        </CardFooter>
-      </Card>
+                    <ImagePlus className="size-4" aria-hidden="true" />
+                    <span className="hidden sm:inline">Đính kèm ảnh</span>
+                  </Button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="hidden text-[11px] text-muted-foreground/80 sm:inline">
+                    Enter để gửi · Shift+Enter xuống dòng
+                  </span>
+                  {isBusy && messagesView?.active_run_id ? (
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      disabled={cancelMut.isPending}
+                      className="h-8 gap-1.5 rounded-xl px-3 text-xs"
+                      onClick={() => cancelMut.mutate()}
+                    >
+                      <Square className="size-3 fill-current" aria-hidden="true" />
+                      <span>Dừng</span>
+                    </Button>
+                  ) : (
+                    <Button
+                      type="submit"
+                      variant="default"
+                      size="icon"
+                      aria-label="Gửi"
+                      disabled={
+                        sendMut.isPending ||
+                        isBusy ||
+                        (!draft.trim() && !pendingImage)
+                      }
+                      className="size-9 rounded-xl shadow-2xs transition-transform active:scale-95 sm:size-8"
+                    >
+                      {sendMut.isPending ? (
+                        <Spinner className="size-4" />
+                      ) : (
+                        <ArrowUp className="size-4" aria-hidden="true" />
+                      )}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </form>
+
+            <p className="text-center text-[11px] text-muted-foreground/80">
+              Trợ lý AI chỉ hỗ trợ tra cứu và tư vấn — mọi yêu cầu đặt lịch đều
+              cần bạn xác nhận.
+            </p>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
