@@ -24,6 +24,15 @@ describe("catalog-format", () => {
       formatServicePrice({
         priceType: "QUOTE_REQUIRED",
         basePrice: 0,
+        inspectionFee: 150_000,
+        inspectionFeePolicy: "NO_FEE",
+      })
+    ).toBe("Báo giá sau khảo sát");
+
+    expect(
+      formatServicePrice({
+        priceType: "QUOTE_REQUIRED",
+        basePrice: 0,
         inspectionFee: null,
       })
     ).toBe("Báo giá sau khảo sát");

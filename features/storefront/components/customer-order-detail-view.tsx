@@ -62,11 +62,31 @@ export function CustomerOrderDetailView({
   const [returnQty, setReturnQty] = React.useState(1);
   const [returnReason, setReturnReason] = React.useState("");
 
+  const [reconcilingUntil] = React.useState<number>(() =>
+    paymentReturnNotice ? Date.now() + 30_000 : 0
+  );
+  const [reconcileTick, setReconcileTick] = React.useState(0);
+
   const { data: order, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ["customer-order", orderId],
     queryFn: () => customerClientApi.getOrder(orderId),
     refetchOnWindowFocus: true,
+    refetchInterval: (query) => {
+      if (!paymentReturnNotice) return false;
+      const st = query.state.data?.paymentStatus;
+      if (st === "PAID" || st === "SUCCEEDED") return false;
+      if (Date.now() > reconcilingUntil) return false;
+      return 3000;
+    },
   });
+
+  React.useEffect(() => {
+    if (!paymentReturnNotice) return;
+    const remaining = reconcilingUntil - Date.now();
+    if (remaining <= 0) return;
+    const timer = window.setTimeout(() => setReconcileTick((t) => t + 1), remaining + 100);
+    return () => window.clearTimeout(timer);
+  }, [paymentReturnNotice, reconcilingUntil]);
 
   const { data: returns = [], refetch: refetchReturns } = useQuery({
     queryKey: ["customer-order-returns", orderId],
@@ -156,10 +176,18 @@ export function CustomerOrderDetailView({
     );
   }
 
+  const isPaid =
+    order.paymentStatus === "PAID" || order.paymentStatus === "SUCCEEDED";
+  const isActivelyReconciling =
+    Boolean(paymentReturnNotice) &&
+    !isPaid &&
+    reconcileTick === 0 &&
+    Date.now() < reconcilingUntil;
+
   const canRetryVnpay =
     order.paymentMethod === "VNPAY" &&
-    order.paymentStatus !== "PAID" &&
-    order.paymentStatus !== "SUCCEEDED" &&
+    !isPaid &&
+    !isActivelyReconciling &&
     !["CANCELLED", "COMPLETED"].includes(order.status);
 
   const canReviewOrReturn = ["DELIVERED", "COMPLETED"].includes(order.status.toUpperCase());
@@ -170,8 +198,11 @@ export function CustomerOrderDetailView({
         <Alert>
           <AlertCircle />
           <AlertDescription>
-            Trạng thái thanh toán đang được đối soát trực tiếp với hệ thống HomeCare.
-            Vui lòng không dựa vào tham số chuyển hướng trình duyệt; nhấn &quot;Làm mới&quot; để cập nhật trạng thái mới nhất từ máy chủ.
+            {isPaid
+              ? "Thanh toán VNPAY đã được hệ thống HomeCare xác nhận thành công."
+              : isActivelyReconciling
+                ? "Đang xác minh thanh toán với hệ thống HomeCare (tự động cập nhật mỗi 3 giây)..."
+                : "Trạng thái thanh toán đang được đối soát với hệ thống HomeCare. Nhấn \"Làm mới\" để kiểm tra lại hoặc thực hiện thanh toán lại nếu giao dịch chưa hoàn tất."}
           </AlertDescription>
         </Alert>
       ) : null}

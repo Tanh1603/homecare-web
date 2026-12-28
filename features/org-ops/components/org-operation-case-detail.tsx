@@ -226,10 +226,13 @@ export function OrgOperationCaseDetail({
     router.refresh();
   }, [organizationId, paymentTargetId, queryClient, router]);
 
+  const [acceptedLocally, setAcceptedLocally] = React.useState(false);
+
   const acceptMutation = useMutation({
     mutationFn: ({ agreedFixedPrice }: { agreedFixedPrice?: number }) =>
       orgOpsHttpApi.acceptServiceRequest(organizationId, request!.id, agreedFixedPrice ?? 0),
     onSuccess: () => {
+      setAcceptedLocally(true);
       setOverlay({ kind: "NONE" });
       toast.success("Đã tiếp nhận yêu cầu dịch vụ.");
       refreshAll();
@@ -334,7 +337,7 @@ export function OrgOperationCaseDetail({
     null;
   let waitingMessage: string | null = null;
 
-  if (request?.status === "AWAITING_PROVIDER") {
+  if (request?.status === "AWAITING_PROVIDER" && !acceptedLocally) {
     primaryBtn = {
       label: request.priceType === "FIXED" ? "Nhận việc theo giá cố định" : "Tiếp nhận yêu cầu",
       icon: <CheckCircle2 className="h-4 w-4" />,
@@ -351,6 +354,8 @@ export function OrgOperationCaseDetail({
         }
       },
     };
+  } else if (request?.status === "AWAITING_PROVIDER" && acceptedLocally) {
+    waitingMessage = "Đã tiếp nhận yêu cầu — đang đồng bộ bước tiếp theo (điều phối khảo sát / báo giá)...";
   } else if (
     request &&
     (request.status === "AWAITING_QUOTATION" ||

@@ -225,11 +225,27 @@ export interface AiUiBlock {
   [key: string]: unknown;
 }
 
+export interface AiTurnAttachment {
+  url: string;
+  media_id?: string | null;
+  name?: string | null;
+  mime_type?: string | null;
+}
+
+export interface AiConversationSummary {
+  id: string;
+  title?: string | null;
+  preview?: string | null;
+  pinned?: boolean;
+  createdAt?: string | null;
+}
+
 export interface AiMessageTurnView {
   run_id: string;
   message_id: string;
   version: number;
   prompt: string;
+  attachments?: AiTurnAttachment[];
   reply?: string | null;
   reply_kind?: string | null;
   requested_fields?: string[];
@@ -855,19 +871,42 @@ export const customerClientApi = {
   markAllNotificationsRead: () =>
     notificationsClientApi.markAllNotificationsRead(),
 
-  listAiConversations: async () =>
-    itemsOf(
-      await requestGateway<Array<{ id: string; title?: string | null; createdAt?: string | null }> | PageEnvelope<{ id: string; title?: string | null; createdAt?: string | null }>>({
-        url: "/ai/conversations",
+  listAiConversations: async (q?: string) => {
+    const params = new URLSearchParams({ limit: "50" });
+    if (q && q.trim()) params.set("q", q.trim());
+    return itemsOf(
+      await requestGateway<
+        AiConversationSummary[] | PageEnvelope<AiConversationSummary>
+      >({
+        url: `/ai/conversations?${params.toString()}`,
         method: "GET",
         headers: gatewayHeaders({ personal: true }),
       })
-    ),
+    );
+  },
 
   createAiConversation: () =>
-    requestGateway<{ id: string; title?: string | null }>({
+    requestGateway<AiConversationSummary>({
       url: "/ai/conversations",
       method: "POST",
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  updateAiConversation: (
+    conversationId: string,
+    body: { title?: string | null; pinned?: boolean }
+  ) =>
+    requestGateway<AiConversationSummary>({
+      url: `/ai/conversations/${encodeURIComponent(conversationId)}`,
+      method: "PATCH",
+      data: body,
+      headers: gatewayHeaders({ personal: true }),
+    }),
+
+  deleteAiConversation: (conversationId: string) =>
+    requestGateway<{ deleted?: boolean }>({
+      url: `/ai/conversations/${encodeURIComponent(conversationId)}`,
+      method: "DELETE",
       headers: gatewayHeaders({ personal: true }),
     }),
 
@@ -892,6 +931,7 @@ export const customerClientApi = {
       control_action?: string | null;
       image_base64?: string | null;
       image_mime_type?: string | null;
+      attachments?: AiTurnAttachment[];
     }
   ) =>
     requestGateway<AiRunView>({
