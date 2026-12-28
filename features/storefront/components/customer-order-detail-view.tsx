@@ -65,7 +65,9 @@ export function CustomerOrderDetailView({
   const [reconcilingUntil] = React.useState<number>(() =>
     paymentReturnNotice ? Date.now() + 30_000 : 0
   );
-  const [reconcileTick, setReconcileTick] = React.useState(0);
+  const [reconcileWindowActive, setReconcileWindowActive] = React.useState(
+    Boolean(paymentReturnNotice)
+  );
 
   const { data: order, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ["customer-order", orderId],
@@ -82,9 +84,11 @@ export function CustomerOrderDetailView({
 
   React.useEffect(() => {
     if (!paymentReturnNotice) return;
-    const remaining = reconcilingUntil - Date.now();
-    if (remaining <= 0) return;
-    const timer = window.setTimeout(() => setReconcileTick((t) => t + 1), remaining + 100);
+    const remaining = Math.max(0, reconcilingUntil - Date.now());
+    const timer = window.setTimeout(
+      () => setReconcileWindowActive(false),
+      remaining + 100
+    );
     return () => window.clearTimeout(timer);
   }, [paymentReturnNotice, reconcilingUntil]);
 
@@ -179,10 +183,7 @@ export function CustomerOrderDetailView({
   const isPaid =
     order.paymentStatus === "PAID" || order.paymentStatus === "SUCCEEDED";
   const isActivelyReconciling =
-    Boolean(paymentReturnNotice) &&
-    !isPaid &&
-    reconcileTick === 0 &&
-    Date.now() < reconcilingUntil;
+    Boolean(paymentReturnNotice) && !isPaid && reconcileWindowActive;
 
   const canRetryVnpay =
     order.paymentMethod === "VNPAY" &&
