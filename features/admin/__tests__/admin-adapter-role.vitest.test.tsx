@@ -34,7 +34,14 @@ describe("resolveSupabaseRole", () => {
         { id: "u-multi", app_metadata: { user_roles: ["CUSTOMER", "ORGANIZATION"] } },
         ["TECHNICIAN"]
       )
-    ).toBe("ORGANIZATION");
+    ).toBe("TECHNICIAN");
+
+    expect(
+      resolveSupabaseRole(
+        { id: "u-admin", app_metadata: { user_roles: ["ADMIN", "ORGANIZATION"] } },
+        ["TECHNICIAN"]
+      )
+    ).toBe("ADMIN");
   });
 });
 
