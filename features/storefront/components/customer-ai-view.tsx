@@ -838,18 +838,19 @@ export function CustomerAiView() {
   }, [activeId]);
 
   // Force scroll to latest message whenever user sends a new turn or opens an inline form.
+  const optimisticMessageId = optimisticTurn?.messageId ?? null;
   const openFormsCount = Object.keys(
     openFormsByConv[activeId ?? "__draft__"] ?? {}
   ).length;
   React.useEffect(() => {
-    if (!optimisticTurn && openFormsCount === 0) return;
+    if (!optimisticMessageId && openFormsCount === 0) return;
     requestAnimationFrame(() => {
       bottomAnchorRef.current?.scrollIntoView?.({
         behavior: "smooth",
         block: "end",
       });
     });
-  }, [optimisticTurn?.messageId, openFormsCount]);
+  }, [optimisticMessageId, openFormsCount]);
 
   const {
     data: messagesView,
@@ -875,17 +876,16 @@ export function CustomerAiView() {
   // Real-time SSE streaming from /api/gateway/ai/conversations/{id}/runs/{run_id}/stream
   React.useEffect(() => {
     if (!activeId || !activeRunId || !isBusy) {
-      setStreamProgress((prev) => (prev && prev.runId === activeRunId ? null : prev));
       return;
     }
     const convId = activeId;
     const runId = activeRunId;
     const controller = new AbortController();
     let cancelled = false;
-    setStreamProgress({ runId, statusLabel: null, deltaText: "" });
 
     async function consumeSse() {
       try {
+        setStreamProgress({ runId, statusLabel: null, deltaText: "" });
         const res = await fetch(
           `/api/gateway/ai/conversations/${convId}/runs/${runId}/stream`,
           {
