@@ -127,64 +127,152 @@ interface StructuredSelectionPayload {
   address_id?: string | null;
 }
 
-function FormattedAiReply({ text }: { text: string }) {
-  const paragraphs = text.split(/\n{2,}/);
+const LEGACY_AI_ENUM_LABELS: Record<string, string> = {
+  WATER_PURIFIER: "Máy lọc nước",
+  WASHING_MACHINE: "Máy giặt",
+  FRIDGE: "Tủ lạnh",
+  AC: "Máy lạnh",
+  ACTIVE: "Đang hoạt động",
+  INACTIVE: "Ngừng hoạt động",
+  NO_FEE: "Miễn phí khảo sát",
+  CREDIT_FULL: "Khấu trừ 100% khi thi công",
+  WAIVED_ON_PROCEED: "Miễn phí khi đồng ý thi công",
+  NON_CREDITABLE: "Không khấu trừ vào chi phí thi công",
+};
+
+function humanizeLegacyEnums(raw: string): string {
+  return raw.replace(
+    /\b(WATER_PURIFIER|WASHING_MACHINE|FRIDGE|AC|ACTIVE|INACTIVE|NO_FEE|CREDIT_FULL|WAIVED_ON_PROCEED|NON_CREDITABLE)\b/g,
+    (match) => LEGACY_AI_ENUM_LABELS[match] ?? match
+  );
+}
+
+const CONVERSATION_TOO_LONG_TEXT =
+  "Cuộc trò chuyện này đã quá dài để xử lý tiếp. Bạn vui lòng tạo cuộc trò chuyện mới nhé.";
+
+function isConversationTooLongText(text?: string | null): boolean {
+  if (!text) return false;
+  const lower = text.toLowerCase();
   return (
-    <div className="space-y-3 text-[15px] leading-7 text-foreground">
-      {paragraphs.map((para, pIdx) => {
-        const lines = para.split("\n").filter((l) => l.trim().length > 0);
-        if (lines.length === 0) return null;
-        const bulletLines = lines.filter((l) => /^\s*[•\-*]\s+/.test(l));
-        if (bulletLines.length === lines.length) {
-          return (
-            <ul key={pIdx} className="space-y-1.5 pl-4 text-foreground/95">
-              {lines.map((line, lIdx) => (
-                <li
-                  key={lIdx}
-                  className="list-disc marker:text-muted-foreground/70"
-                >
-                  {line.replace(/^\s*[•\-*]\s+/, "")}
-                </li>
-              ))}
-            </ul>
-          );
-        }
-        if (bulletLines.length > 0) {
-          const [first, ...rest] = lines;
-          return (
-            <div key={pIdx} className="space-y-1.5">
-              {first && !/^\s*[•\-*]\s+/.test(first) ? (
-                <p className="font-semibold text-foreground">{first}</p>
-              ) : null}
-              <ul className="space-y-1.5 pl-4 text-foreground/95">
-                {(first && /^\s*[•\-*]\s+/.test(first) ? lines : rest).map(
-                  (line, lIdx) =>
-                    /^\s*[•\-*]\s+/.test(line) ? (
-                      <li
-                        key={lIdx}
-                        className="list-disc marker:text-muted-foreground/70"
-                      >
-                        {line.replace(/^\s*[•\-*]\s+/, "")}
-                      </li>
-                    ) : (
-                      <p
-                        key={lIdx}
-                        className="-ml-4 pt-1 text-sm text-muted-foreground"
-                      >
-                        {line}
-                      </p>
-                    )
-                )}
+    lower.includes("quá dài để xử lý") ||
+    lower.includes("usagelimitexceeded") ||
+    lower.includes("conversation_too_long")
+  );
+}
+
+function FormattedAiReply({
+  text,
+  defaultCollapsed = false,
+}: {
+  text: string;
+  defaultCollapsed?: boolean;
+}) {
+  const normalized = humanizeLegacyEnums(text);
+  const lineCount = normalized.split("\n").length;
+  const isLong = normalized.length > 700 || lineCount > 12;
+  const [expanded, setExpanded] = React.useState(!defaultCollapsed);
+  const paragraphs = normalized.split(/\n{2,}/);
+  const isCollapsed = isLong && !expanded;
+
+  return (
+    <div className="space-y-2">
+      <div
+        className={`relative space-y-3 text-[15px] leading-7 text-foreground ${
+          isCollapsed ? "max-h-72 overflow-hidden" : ""
+        }`}
+      >
+        {paragraphs.map((para, pIdx) => {
+          const lines = para.split("\n").filter((l) => l.trim().length > 0);
+          if (lines.length === 0) return null;
+          const bulletLines = lines.filter((l) => /^\s*[•\-*]\s+/.test(l));
+          if (bulletLines.length === lines.length) {
+            return (
+              <ul key={pIdx} className="space-y-1.5 pl-4 text-foreground/95">
+                {lines.map((line, lIdx) => (
+                  <li
+                    key={lIdx}
+                    className="list-disc marker:text-muted-foreground/70"
+                  >
+                    {line.replace(/^\s*[•\-*]\s+/, "")}
+                  </li>
+                ))}
               </ul>
-            </div>
+            );
+          }
+          if (bulletLines.length > 0) {
+            const [first, ...rest] = lines;
+            return (
+              <div key={pIdx} className="space-y-1.5">
+                {first && !/^\s*[•\-*]\s+/.test(first) ? (
+                  <p className="font-semibold text-foreground">{first}</p>
+                ) : null}
+                <ul className="space-y-1.5 pl-4 text-foreground/95">
+                  {(first && /^\s*[•\-*]\s+/.test(first) ? lines : rest).map(
+                    (line, lIdx) =>
+                      /^\s*[•\-*]\s+/.test(line) ? (
+                        <li
+                          key={lIdx}
+                          className="list-disc marker:text-muted-foreground/70"
+                        >
+                          {line.replace(/^\s*[•\-*]\s+/, "")}
+                        </li>
+                      ) : (
+                        <p
+                          key={lIdx}
+                          className="-ml-4 pt-1 text-sm text-muted-foreground"
+                        >
+                          {line}
+                        </p>
+                      )
+                  )}
+                </ul>
+              </div>
+            );
+          }
+          return (
+            <p key={pIdx} className="whitespace-pre-wrap">
+              {para}
+            </p>
           );
-        }
-        return (
-          <p key={pIdx} className="whitespace-pre-wrap">
-            {para}
-          </p>
-        );
-      })}
+        })}
+        {isCollapsed ? (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-background via-background/85 to-transparent" />
+        ) : null}
+      </div>
+      {isLong ? (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10"
+        >
+          {expanded ? "Thu gọn" : "Mở rộng toàn bộ"}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function ExpandableUserBubble({ text }: { text: string }) {
+  const isLong = text.length > 320 || text.split("\n").length > 6;
+  const [expanded, setExpanded] = React.useState(false);
+  return (
+    <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-[15px] leading-relaxed text-primary-foreground shadow-2xs sm:max-w-[75%]">
+      <p
+        className={`whitespace-pre-wrap ${
+          isLong && !expanded ? "line-clamp-5" : ""
+        }`}
+      >
+        {text}
+      </p>
+      {isLong ? (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="mt-1.5 text-xs font-medium text-primary-foreground/90 underline underline-offset-2 hover:text-primary-foreground"
+        >
+          {expanded ? "Thu gọn" : "Xem thêm"}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -530,10 +618,16 @@ function AiSecondaryBlockCard({
 
 function AiTaskStatus({
   status,
+  statusLabel,
+  isTooLong = false,
   onRetry,
+  onNewChat,
 }: {
   status: "QUEUED" | "RUNNING" | "STREAMING" | "FAILED" | "CANCELLED";
+  statusLabel?: string | null;
+  isTooLong?: boolean;
   onRetry?: () => void;
+  onNewChat?: () => void;
 }) {
   const isWorking =
     status === "QUEUED" || status === "RUNNING" || status === "STREAMING";
@@ -541,19 +635,34 @@ function AiTaskStatus({
     <div
       className={`inline-flex flex-wrap items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm ${
         status === "FAILED"
-          ? "border-destructive/40 bg-destructive/5 text-destructive"
+          ? isTooLong
+            ? "border-amber-500/40 bg-amber-500/10 text-foreground"
+            : "border-destructive/40 bg-destructive/5 text-destructive"
           : "border-border/70 bg-muted/40 text-muted-foreground"
       }`}
     >
       {isWorking ? <Spinner className="size-4 text-primary" /> : null}
       <span>
         {status === "FAILED"
-          ? "Trợ lý gặp lỗi khi xử lý lượt này. Bạn có thể thử gửi lại."
+          ? isTooLong
+            ? CONVERSATION_TOO_LONG_TEXT
+            : "Trợ lý gặp lỗi khi xử lý lượt này. Bạn có thể thử gửi lại."
           : status === "CANCELLED"
             ? "Lượt xử lý đã bị hủy."
-            : "Trợ lý đang phân tích yêu cầu..."}
+            : statusLabel || "Trợ lý đang phân tích yêu cầu..."}
       </span>
-      {status === "FAILED" && onRetry ? (
+      {status === "FAILED" && isTooLong && onNewChat ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="default"
+          className="h-7 gap-1.5 rounded-lg px-3 text-xs"
+          onClick={onNewChat}
+        >
+          <MessageSquarePlus className="size-3.5" aria-hidden="true" />
+          Tạo chat mới
+        </Button>
+      ) : status === "FAILED" && onRetry ? (
         <Button
           type="button"
           size="sm"
@@ -596,6 +705,11 @@ export function CustomerAiView() {
   const [clarificationHint, setClarificationHint] = React.useState<
     string | null
   >(null);
+  const [streamProgress, setStreamProgress] = React.useState<{
+    runId: string;
+    statusLabel: string | null;
+    deltaText: string;
+  } | null>(null);
 
   const {
     data: conversations = [],
@@ -630,13 +744,112 @@ export function CustomerAiView() {
     [messagesView?.items]
   );
   const isBusy = Boolean(messagesView?.busy) && !msgError;
+  const activeRunId = messagesView?.active_run_id ?? null;
 
-  // Auto-grow composer textarea
+  // Real-time SSE streaming from /api/gateway/ai/conversations/{id}/runs/{run_id}/stream
+  React.useEffect(() => {
+    if (!activeId || !activeRunId || !isBusy) {
+      setStreamProgress((prev) => (prev && prev.runId === activeRunId ? null : prev));
+      return;
+    }
+    const convId = activeId;
+    const runId = activeRunId;
+    const controller = new AbortController();
+    let cancelled = false;
+    setStreamProgress({ runId, statusLabel: null, deltaText: "" });
+
+    async function consumeSse() {
+      try {
+        const res = await fetch(
+          `/api/gateway/ai/conversations/${convId}/runs/${runId}/stream`,
+          {
+            method: "GET",
+            headers: { Accept: "text/event-stream" },
+            cache: "no-store",
+            signal: controller.signal,
+          }
+        );
+        if (!res.ok || !res.body) return;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (!cancelled) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split(/\r?\n\r?\n/);
+          buffer = frames.pop() ?? "";
+
+          for (const frame of frames) {
+            if (!frame.trim() || frame.startsWith(":")) continue;
+            let eventName = "message";
+            const dataLines: string[] = [];
+            for (const line of frame.split(/\r?\n/)) {
+              if (line.startsWith("event:")) {
+                eventName = line.slice(6).trim();
+              } else if (line.startsWith("data:")) {
+                dataLines.push(line.slice(5).trim());
+              }
+            }
+            if (dataLines.length === 0) continue;
+            const rawData = dataLines.join("\n");
+            let parsed: Record<string, unknown> | null = null;
+            try {
+              parsed = JSON.parse(rawData) as Record<string, unknown>;
+            } catch {
+              parsed = null;
+            }
+            if (!parsed || cancelled) continue;
+
+            if (eventName === "status") {
+              const label = typeof parsed.label === "string" ? parsed.label : null;
+              if (label) {
+                setStreamProgress((prev) =>
+                  prev && prev.runId === runId
+                    ? { ...prev, statusLabel: label }
+                    : { runId, statusLabel: label, deltaText: "" }
+                );
+              }
+            } else if (eventName === "delta") {
+              const chunk = typeof parsed.text === "string" ? parsed.text : "";
+              if (chunk) {
+                setStreamProgress((prev) =>
+                  prev && prev.runId === runId
+                    ? { ...prev, deltaText: prev.deltaText + chunk }
+                    : { runId, statusLabel: null, deltaText: chunk }
+                );
+              }
+            } else if (
+              eventName === "done" ||
+              eventName === "error" ||
+              eventName === "cancelled"
+            ) {
+              void queryClient.invalidateQueries({
+                queryKey: ["customer-ai-messages", convId],
+              });
+              return;
+            }
+          }
+        }
+      } catch {
+        // Fallback polling continues cleanly if SSE disconnects or is unavailable
+      }
+    }
+
+    void consumeSse();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [activeId, activeRunId, isBusy, queryClient]);
+
+  // Auto-grow composer textarea up to 240px (like ChatGPT / Claude)
   React.useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
   }, [draft]);
 
   const convKey = activeId ?? "__draft__";
@@ -991,7 +1204,7 @@ export function CustomerAiView() {
     <div className="relative flex min-h-0 flex-1 overflow-hidden bg-background sm:rounded-2xl sm:border sm:border-border/75 sm:shadow-xs">
       {/* Desktop collapsible sidebar */}
       {sidebarOpen ? (
-        <aside className="hidden w-[264px] shrink-0 border-r border-border/70 bg-muted/25 lg:flex lg:flex-col">
+        <aside className="hidden w-66 shrink-0 border-r border-border/70 bg-muted/25 lg:flex lg:flex-col">
           {sidebarContent}
         </aside>
       ) : null}
@@ -1190,16 +1403,19 @@ export function CustomerAiView() {
               <MessageScroller className="min-h-0 flex-1">
                 <MessageScrollerViewport>
                   <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 px-4 py-6 sm:px-6">
-                    {turns.map((turn) => (
+                    {turns.map((turn, turnIdx) => {
+                      const isLatestTurn = turnIdx === turns.length - 1;
+                      const isTooLongError =
+                        turn.status === "FAILED" &&
+                        isConversationTooLongText(turn.reply);
+                      return (
                       <MessageScrollerItem
                         key={turn.message_id}
                         className="flex flex-col gap-5"
                       >
                         {/* User turn — clean right-aligned pill */}
                         <div className="flex justify-end">
-                          <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-[15px] leading-relaxed text-primary-foreground shadow-2xs sm:max-w-[75%]">
-                            <p className="whitespace-pre-wrap">{turn.prompt}</p>
-                          </div>
+                          <ExpandableUserBubble text={turn.prompt} />
                         </div>
 
                         {/* Assistant turn — open, readable, ChatGPT/Claude style */}
@@ -1209,11 +1425,32 @@ export function CustomerAiView() {
                           </div>
 
                           <div className="min-w-0 flex-1 space-y-3">
-                            {turn.reply ? (
+                            {isTooLongError ? (
+                              <AiTaskStatus
+                                status="FAILED"
+                                isTooLong
+                                onNewChat={() => createMut.mutate()}
+                              />
+                            ) : turn.reply ? (
                               <div className="space-y-1.5">
-                                <FormattedAiReply text={turn.reply} />
+                                <FormattedAiReply
+                                  text={turn.reply}
+                                  defaultCollapsed={
+                                    !isLatestTurn && turn.reply.length > 1000
+                                  }
+                                />
                                 <div className="flex items-center gap-1 pt-0.5">
                                   <CopyReplyButton text={turn.reply} />
+                                </div>
+                              </div>
+                            ) : streamProgress &&
+                              streamProgress.runId === turn.run_id &&
+                              streamProgress.deltaText ? (
+                              <div className="space-y-2">
+                                <FormattedAiReply text={streamProgress.deltaText} />
+                                <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                                  <Spinner className="size-3 text-primary" />
+                                  <span>Đang truyền phản hồi...</span>
                                 </div>
                               </div>
                             ) : (
@@ -1223,11 +1460,18 @@ export function CustomerAiView() {
                                     ? "RUNNING"
                                     : turn.status
                                 }
+                                statusLabel={
+                                  streamProgress &&
+                                  streamProgress.runId === turn.run_id
+                                    ? streamProgress.statusLabel
+                                    : null
+                                }
                                 onRetry={
                                   turn.status === "FAILED"
                                     ? () => sendPrompt(turn.prompt)
                                     : undefined
                                 }
+                                onNewChat={() => createMut.mutate()}
                               />
                             )}
 
@@ -1351,7 +1595,7 @@ export function CustomerAiView() {
                           </div>
                         </div>
                       </MessageScrollerItem>
-                    ))}
+                    );})}
 
                     {clarificationHint ? (
                       <MessageScrollerItem key="clarification-hint">
@@ -1374,7 +1618,7 @@ export function CustomerAiView() {
         </div>
 
         {/* Floating ChatGPT/Claude-style bottom composer */}
-        <div className="shrink-0 bg-gradient-to-t from-background via-background to-background/80 px-3 pb-3 pt-2 sm:px-6 sm:pb-4">
+        <div className="shrink-0 bg-linear-to-t from-background via-background to-background/80 px-3 pb-3 pt-2 sm:px-6 sm:pb-4">
           <div className="mx-auto w-full max-w-3xl space-y-2">
             <form
               onSubmit={handleSend}
@@ -1424,7 +1668,7 @@ export function CustomerAiView() {
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder="Mô tả thiết bị, mã lỗi hoặc đính kèm ảnh để AI chẩn đoán..."
                 disabled={sendMut.isPending || isBusy}
-                className="max-h-40 min-h-[48px] w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                className="max-h-60 min-h-12 w-full resize-none overflow-y-auto bg-transparent px-4 pb-1 pt-3.5 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();

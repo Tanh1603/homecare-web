@@ -100,15 +100,15 @@ export default async function ProductDetailPage({
           {/* Left column (65%) */}
           <div className="space-y-6 lg:col-span-8">
             <div className="overflow-hidden rounded-xl border border-border bg-surface">
-              <div className="mx-auto max-w-lg p-4">
+              <div className="bg-muted/20 p-4 sm:p-6">
                 <MediaFrame
                   src={product.imageUrl}
                   alt={product.name}
-                  aspect="1/1"
+                  aspect="16/9"
                   fit="contain"
                   kind="product"
                   priority
-                  className="rounded-lg"
+                  className="rounded-lg bg-background"
                 />
               </div>
 

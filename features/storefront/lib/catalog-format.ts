@@ -234,7 +234,8 @@ export function formatCompatibilityMode(mode: string | null | undefined): string
   switch (mode.toUpperCase()) {
     case "NONE":
     case "COMPATIBILITY_NONE":
-      return "Áp dụng cho mọi thiết bị phù hợp";
+    case "NOT_APPLICABLE":
+      return "Áp dụng chung (không giới hạn thiết bị)";
     case "OPTIONAL":
       return "Khuyến nghị chọn thiết bị trước khi đặt";
     case "REQUIRED":

@@ -15,6 +15,7 @@ const STATUS_CONFIG: Record<
   UNPAID: { label: "Chưa thanh toán", variant: "warning" },
   IN_PROGRESS: { label: "Đang xử lý", variant: "default" },
   ASSIGNED: { label: "Đã điều phối", variant: "default" },
+  UNASSIGNED: { label: "Chưa phân công", variant: "secondary" },
   ALLOCATED: { label: "Đã phân bổ", variant: "default" },
   OFFERED: { label: "Chờ nhận ca", variant: "warning" },
   COMMITTED: { label: "Đã nhận ca", variant: "success" },

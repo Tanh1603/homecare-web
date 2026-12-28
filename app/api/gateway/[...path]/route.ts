@@ -84,6 +84,14 @@ async function proxyToGateway(
   if (ifMatch) {
     headers.set("If-Match", ifMatch);
   }
+  const acceptHeader = request.headers.get("accept");
+  if (acceptHeader) {
+    headers.set("Accept", acceptHeader);
+  }
+  const lastEventId = request.headers.get("last-event-id");
+  if (lastEventId) {
+    headers.set("Last-Event-ID", lastEventId);
+  }
 
   const contentType = request.headers.get("content-type") ?? "";
   let body: BodyInit | undefined;
@@ -137,6 +145,19 @@ async function proxyToGateway(
     }
     if (isNullBodyStatus) {
       return new NextResponse(null, {
+        status: upstream.status,
+        headers: responseHeaders,
+      });
+    }
+    if (
+      upstreamContentType?.toLowerCase().includes("text/event-stream") &&
+      upstream.body
+    ) {
+      responseHeaders.set("Content-Type", "text/event-stream; charset=utf-8");
+      responseHeaders.set("Cache-Control", "no-cache, no-transform");
+      responseHeaders.set("Connection", "keep-alive");
+      responseHeaders.set("X-Accel-Buffering", "no");
+      return new NextResponse(upstream.body, {
         status: upstream.status,
         headers: responseHeaders,
       });
