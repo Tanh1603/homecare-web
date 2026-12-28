@@ -12,10 +12,15 @@ export function isQuoteService(service: Pick<ServiceItem, "priceType" | "pricing
 }
 
 export function formatServicePrice(
-  service: Pick<ServiceItem, "priceType" | "pricingMode" | "basePrice" | "inspectionFee">
+  service: Pick<
+    ServiceItem,
+    "priceType" | "pricingMode" | "basePrice" | "inspectionFee" | "inspectionFeePolicy"
+  >
 ): string {
   if (isQuoteService(service)) {
-    if (service.inspectionFee != null && service.inspectionFee > 0) {
+    const policy = (service.inspectionFeePolicy ?? "").toUpperCase();
+    const isNoFee = policy === "NO_FEE" || policy === "FREE";
+    if (!isNoFee && service.inspectionFee != null && service.inspectionFee > 0) {
       return `Phí khảo sát ${formatVnd(service.inspectionFee)}`;
     }
     return "Báo giá sau khảo sát";
@@ -105,22 +110,27 @@ export function formatDurationMinutes(minutes: number | null | undefined): strin
   return rem > 0 ? `${hours} giờ ${rem} phút` : `${hours} giờ`;
 }
 
-export function formatInspectionFeePolicy(policy: string | null | undefined): string | null {
+export function formatInspectionFeePolicy(
+  policy: string | null | undefined,
+  inspectionFee?: number | null
+): string | null {
   if (!policy) return null;
+  const feePrefix =
+    inspectionFee != null && inspectionFee > 0 ? `${formatVnd(inspectionFee)} — ` : "";
   switch (policy.toUpperCase()) {
     case "NO_FEE":
     case "FREE":
       return "Miễn phí khảo sát";
     case "CREDIT_FULL":
     case "DEDUCTED_FROM_TOTAL":
-      return "Khấu trừ 100% vào tổng chi phí khi thi công";
+      return `${feePrefix}Khấu trừ 100% vào tổng chi phí khi thi công`;
     case "WAIVED_ON_PROCEED":
     case "WAIVED_IF_ACCEPTED":
-      return "Miễn phí khảo sát khi đồng ý thi công";
+      return `${feePrefix}Miễn phí khảo sát khi đồng ý thi công`;
     case "NON_CREDITABLE":
     case "NON_REFUNDABLE":
     case "ALWAYS_CHARGED":
-      return "Phí khảo sát không khấu trừ vào đơn thi công";
+      return `${feePrefix}Không khấu trừ vào chi phí thi công`;
     default:
       return policy;
   }

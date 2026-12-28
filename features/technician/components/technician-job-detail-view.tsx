@@ -198,7 +198,11 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
           <div className="flex flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge status={job.status} domain="booking" />
-              {job.assignmentStatus ? (
+              {job.assignmentStatus &&
+              !(
+                job.assignmentStatus === "UNASSIGNED" &&
+                ["COMPLETED", "ACCEPTED", "CANCELLED"].includes(job.status)
+              ) ? (
                 <StatusBadge status={job.assignmentStatus} />
               ) : null}
               <span className="font-mono text-xs text-muted-foreground">

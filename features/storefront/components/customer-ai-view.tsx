@@ -17,20 +17,31 @@ import {
   PackageSearch,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
+  Pin,
+  PinOff,
   RefreshCw,
   RotateCcw,
+  Search,
   ShieldCheck,
   Sparkles,
   Square,
   Stethoscope,
+  Trash2,
   Wrench,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   customerClientApi,
+  type AiConversationMessagesView,
+  type AiTurnAttachment,
   type AiUiBlock,
 } from "@/features/storefront/api/storefront.client";
+import {
+  normalizeMediaUrl,
+  uploadMediaFile,
+} from "@/shared/api/media-upload";
 import {
   AiExpandableBookingCard,
   AiExpandableOrderCard,
@@ -111,13 +122,45 @@ function strArray(v: unknown): string[] {
 }
 
 const MAX_AI_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_AI_IMAGES_PER_TURN = 3;
 const ALLOWED_IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 interface PendingAiImage {
+  file: File;
   name: string;
   mimeType: string;
   base64: string;
   previewUrl: string;
+}
+
+interface SendTurnPayload {
+  text: string;
+  messageId?: string;
+  turn_type?: "text" | "selection" | "control";
+  selection_kind?: string | null;
+  selected_ref?: string | null;
+  address_id?: string | null;
+  images?: PendingAiImage[];
+  uploadedAttachments?: AiTurnAttachment[];
+}
+
+function buildSendPayloadSignature(payload: SendTurnPayload): string {
+  const imgSig = (payload.images ?? [])
+    .map((i) => `${i.name}:${i.mimeType}:${i.base64.length}:${i.base64.slice(0, 24)}`)
+    .join("|");
+  const attSig = (payload.uploadedAttachments ?? [])
+    .map((a) => a.media_id ?? a.url)
+    .join("|");
+  return `${payload.text}::${imgSig}::${attSig}`;
+}
+
+interface OptimisticTurn {
+  messageId: string;
+  prompt: string;
+  attachments: AiTurnAttachment[];
+  status: "sending" | "failed";
+  errorMessage?: string;
+  retryPayload: SendTurnPayload;
 }
 
 interface StructuredSelectionPayload {
@@ -252,27 +295,58 @@ function FormattedAiReply({
   );
 }
 
-function ExpandableUserBubble({ text }: { text: string }) {
+function ExpandableUserBubble({
+  text,
+  attachments,
+}: {
+  text: string;
+  attachments?: AiTurnAttachment[];
+}) {
   const isLong = text.length > 320 || text.split("\n").length > 6;
   const [expanded, setExpanded] = React.useState(false);
   return (
-    <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-[15px] leading-relaxed text-primary-foreground shadow-2xs sm:max-w-[75%]">
-      <p
-        className={`whitespace-pre-wrap ${
-          isLong && !expanded ? "line-clamp-5" : ""
-        }`}
-      >
-        {text}
-      </p>
-      {isLong ? (
-        <button
-          type="button"
-          onClick={() => setExpanded((v) => !v)}
-          className="mt-1.5 text-xs font-medium text-primary-foreground/90 underline underline-offset-2 hover:text-primary-foreground"
-        >
-          {expanded ? "Thu gọn" : "Xem thêm"}
-        </button>
+    <div className="flex max-w-[85%] flex-col items-end gap-2 sm:max-w-[75%]">
+      {attachments && attachments.length > 0 ? (
+        <div className="flex flex-wrap justify-end gap-2">
+          {attachments.map((att, idx) => {
+            const href = normalizeMediaUrl(att.url);
+            return (
+              <a
+                key={`${att.media_id ?? att.url}-${idx}`}
+                href={href}
+                target="_blank"
+                rel="noreferrer"
+                className="block overflow-hidden rounded-xl border border-border/80 bg-muted/40 shadow-2xs"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={href}
+                  alt={att.name || `Ảnh đính kèm ${idx + 1}`}
+                  className="size-28 object-cover transition-transform hover:scale-105"
+                />
+              </a>
+            );
+          })}
+        </div>
       ) : null}
+      <div className="rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-[15px] leading-relaxed text-primary-foreground shadow-2xs">
+        <p
+          className={`whitespace-pre-wrap ${
+            isLong && !expanded ? "line-clamp-5" : ""
+          }`}
+        >
+          {text}
+        </p>
+        {isLong ? (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="mt-1.5 text-xs font-medium text-primary-foreground/90 underline underline-offset-2 hover:text-primary-foreground"
+          >
+            {expanded ? "Thu gọn" : "Xem thêm"}
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -684,14 +758,34 @@ export function CustomerAiView() {
   const [sidebarOpen, setSidebarOpen] = React.useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = React.useState(false);
   const [draft, setDraft] = React.useState("");
-  const [pendingImage, setPendingImage] = React.useState<PendingAiImage | null>(
-    null
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [debouncedSearch, setDebouncedSearch] = React.useState("");
+  const [renamingId, setRenamingId] = React.useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = React.useState("");
+  const [pendingImages, setPendingImages] = React.useState<PendingAiImage[]>(
+    []
   );
+  const [optimisticTurn, setOptimisticTurn] =
+    React.useState<OptimisticTurn | null>(null);
+
+  React.useEffect(() => {
+    const timer = window.setTimeout(
+      () => setDebouncedSearch(searchQuery.trim()),
+      250
+    );
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const bottomAnchorRef = React.useRef<HTMLDivElement | null>(null);
+  const draftsByConvRef = React.useRef<
+    Record<string, { draft: string; images: PendingAiImage[] }>
+  >({});
+  const prevActiveIdRef = React.useRef<string | null>(null);
   const pendingDraftRef = React.useRef<{
-    text: string;
+    signature: string;
     messageId: string;
+    uploadedAttachments?: AiTurnAttachment[];
   } | null>(null);
 
   // Inline form state scoped by conversationId -> cardKey -> serviceId
@@ -718,12 +812,44 @@ export function CustomerAiView() {
     refetch: refetchConvs,
     isFetching: convFetching,
   } = useQuery({
-    queryKey: ["customer-ai-conversations"],
-    queryFn: () => customerClientApi.listAiConversations(),
+    queryKey: ["customer-ai-conversations", debouncedSearch],
+    queryFn: () => customerClientApi.listAiConversations(debouncedSearch || undefined),
   });
 
   const activeId = selectedId ?? conversations[0]?.id ?? null;
   const activeConversation = conversations.find((c) => c.id === activeId);
+
+  // Isolate draft text and attached images per conversation when switching threads.
+  React.useEffect(() => {
+    const prevKey = prevActiveIdRef.current ?? "__new__";
+    const nextKey = activeId ?? "__new__";
+    if (prevKey === nextKey) return;
+    draftsByConvRef.current[prevKey] = {
+      draft,
+      images: pendingImages,
+    };
+    const restored = draftsByConvRef.current[nextKey];
+    setDraft(restored?.draft ?? "");
+    setPendingImages(restored?.images ?? []);
+    setOptimisticTurn(null);
+    pendingDraftRef.current = null;
+    prevActiveIdRef.current = activeId;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId]);
+
+  // Force scroll to latest message whenever user sends a new turn or opens an inline form.
+  const openFormsCount = Object.keys(
+    openFormsByConv[activeId ?? "__draft__"] ?? {}
+  ).length;
+  React.useEffect(() => {
+    if (!optimisticTurn && openFormsCount === 0) return;
+    requestAnimationFrame(() => {
+      bottomAnchorRef.current?.scrollIntoView?.({
+        behavior: "smooth",
+        block: "end",
+      });
+    });
+  }, [optimisticTurn?.messageId, openFormsCount]);
 
   const {
     data: messagesView,
@@ -949,15 +1075,93 @@ export function CustomerAiView() {
       ),
   });
 
+  const updateConvMut = useMutation({
+    mutationFn: (vars: {
+      id: string;
+      title?: string | null;
+      pinned?: boolean;
+    }) =>
+      customerClientApi.updateAiConversation(vars.id, {
+        ...(vars.title !== undefined ? { title: vars.title } : {}),
+        ...(vars.pinned !== undefined ? { pinned: vars.pinned } : {}),
+      }),
+    onSuccess: (_res, vars) => {
+      if (vars.title !== undefined) {
+        setRenamingId(null);
+        setRenameDraft("");
+        toast.success("Đã đổi tên cuộc trò chuyện");
+      } else if (vars.pinned !== undefined) {
+        toast.success(
+          vars.pinned ? "Đã ghim cuộc trò chuyện" : "Đã bỏ ghim cuộc trò chuyện"
+        );
+      }
+      void queryClient.invalidateQueries({
+        queryKey: ["customer-ai-conversations"],
+      });
+    },
+    onError: () => toast.error("Không thể cập nhật cuộc trò chuyện"),
+  });
+
+  const deleteConvMut = useMutation({
+    mutationFn: (id: string) => customerClientApi.deleteAiConversation(id),
+    onSuccess: (_res, deletedId) => {
+      toast.success("Đã xóa cuộc trò chuyện");
+      if (selectedId === deletedId || activeId === deletedId) {
+        setSelectedId(null);
+      }
+      void queryClient.invalidateQueries({
+        queryKey: ["customer-ai-conversations"],
+      });
+    },
+    onError: () => toast.error("Không thể xóa cuộc trò chuyện"),
+  });
+
   const sendMut = useMutation({
-    mutationFn: async (payload: {
-      text: string;
-      turn_type?: "text" | "selection" | "control";
-      selection_kind?: string | null;
-      selected_ref?: string | null;
-      address_id?: string | null;
-      image?: PendingAiImage | null;
-    }) => {
+    onMutate: (payload: SendTurnPayload) => {
+      const signature = buildSendPayloadSignature(payload);
+      const messageId =
+        payload.messageId ??
+        (pendingDraftRef.current &&
+        pendingDraftRef.current.signature === signature
+          ? pendingDraftRef.current.messageId
+          : crypto.randomUUID());
+      const reusedUploaded =
+        payload.uploadedAttachments ??
+        (pendingDraftRef.current?.messageId === messageId
+          ? pendingDraftRef.current.uploadedAttachments
+          : undefined);
+      pendingDraftRef.current = {
+        signature,
+        messageId,
+        uploadedAttachments: reusedUploaded,
+      };
+      const previewAttachments: AiTurnAttachment[] =
+        reusedUploaded && reusedUploaded.length > 0
+          ? reusedUploaded
+          : (payload.images ?? [])
+              .slice(0, MAX_AI_IMAGES_PER_TURN)
+              .map((img) => ({
+                url: img.previewUrl,
+                name: img.name,
+                mime_type: img.mimeType,
+              }));
+      // Optimistic UI: clear composer immediately and render user bubble + assistant loader.
+      setDraft("");
+      setPendingImages([]);
+      setClarificationHint(null);
+      setOptimisticTurn({
+        messageId,
+        prompt: payload.text,
+        attachments: previewAttachments,
+        status: "sending",
+        retryPayload: {
+          ...payload,
+          messageId,
+          uploadedAttachments: reusedUploaded,
+        },
+      });
+    },
+    mutationFn: async (payload: SendTurnPayload) => {
       let convId = activeId;
       let expectedVersion = messagesView?.version ?? 0;
 
@@ -965,24 +1169,85 @@ export function CustomerAiView() {
         const created = await customerClientApi.createAiConversation();
         convId = created.id;
         expectedVersion = 0;
+        prevActiveIdRef.current = convId;
         setSelectedId(convId);
         void queryClient.invalidateQueries({
           queryKey: ["customer-ai-conversations"],
         });
       }
 
-      if (
-        !pendingDraftRef.current ||
-        pendingDraftRef.current.text !== payload.text
-      ) {
-        pendingDraftRef.current = {
-          text: payload.text,
-          messageId: crypto.randomUUID(),
-        };
-      }
-      const messageId = pendingDraftRef.current.messageId;
+      const signature = buildSendPayloadSignature(payload);
+      const messageId =
+        payload.messageId ??
+        (pendingDraftRef.current &&
+        pendingDraftRef.current.signature === signature
+          ? pendingDraftRef.current.messageId
+          : crypto.randomUUID());
+      const existingUploaded =
+        payload.uploadedAttachments ??
+        (pendingDraftRef.current?.messageId === messageId
+          ? pendingDraftRef.current.uploadedAttachments
+          : undefined);
 
-      await customerClientApi.createAiRun(convId, {
+      const selectedImages = (payload.images ?? []).slice(
+        0,
+        MAX_AI_IMAGES_PER_TURN
+      );
+      const uploadedAttachments: AiTurnAttachment[] =
+        existingUploaded && existingUploaded.length > 0
+          ? existingUploaded
+          : [];
+
+      if (uploadedAttachments.length === 0 && selectedImages.length > 0) {
+        for (const img of selectedImages) {
+          try {
+            const uploaded = await uploadMediaFile({
+              purpose: "PUBLIC_IMAGE",
+              scope: "personal",
+              file: img.file,
+            });
+            const mediaUrl =
+              uploaded.publicUrl ||
+              (uploaded.mediaId
+                ? `/api/v1/media/${uploaded.mediaId}/content`
+                : null);
+            if (mediaUrl) {
+              uploadedAttachments.push({
+                url: mediaUrl,
+                media_id: uploaded.mediaId ?? null,
+                name: img.name,
+                mime_type: img.mimeType,
+              });
+            }
+          } catch {
+            // Non-fatal: still send first image base64 for vision diagnosis
+          }
+        }
+        if (uploadedAttachments.length > 0) {
+          pendingDraftRef.current = {
+            signature,
+            messageId,
+            uploadedAttachments,
+          };
+          setOptimisticTurn((prev) =>
+            prev && prev.messageId === messageId
+              ? {
+                  ...prev,
+                  attachments: uploadedAttachments,
+                  retryPayload: {
+                    ...prev.retryPayload,
+                    messageId,
+                    uploadedAttachments,
+                  },
+                }
+              : prev
+          );
+        }
+      }
+
+      const primaryImage = selectedImages[0] ?? null;
+
+      const run = await customerClientApi.createAiRun(convId, {
         message_id: messageId,
         expected_version: expectedVersion,
         message: payload.text,
@@ -990,27 +1255,76 @@ export function CustomerAiView() {
         selection_kind: payload.selection_kind ?? undefined,
         selected_ref: payload.selected_ref ?? undefined,
         address_id: payload.address_id ?? undefined,
-        image_base64: payload.image?.base64 ?? undefined,
-        image_mime_type: payload.image?.mimeType ?? undefined,
+        image_base64: primaryImage?.base64 ?? undefined,
+        image_mime_type: primaryImage?.mimeType ?? undefined,
+        attachments:
+          uploadedAttachments.length > 0 ? uploadedAttachments : undefined,
       });
 
-      return convId;
+      return {
+        convId,
+        run,
+        messageId,
+        prompt: payload.text,
+        attachments: uploadedAttachments,
+      };
     },
-    onSuccess: (convId) => {
+    onSuccess: ({ convId, run, messageId, prompt, attachments }) => {
       pendingDraftRef.current = null;
-      setDraft("");
-      setPendingImage(null);
-      setClarificationHint(null);
+      // Seed cache immediately with server turn so chat never flickers back to Welcome or blanks out.
+      queryClient.setQueryData<AiConversationMessagesView>(
+        ["customer-ai-messages", convId],
+        (prev) => {
+          const existing = prev?.items ?? [];
+          if (existing.some((t) => t.message_id === messageId)) {
+            return prev;
+          }
+          const nextVersion = run.version ?? (prev?.version ?? 0) + 1;
+          const nextTurn = {
+            run_id: run.run_id,
+            message_id: messageId,
+            version: nextVersion,
+            prompt,
+            attachments,
+            reply: run.reply ?? null,
+            reply_kind: null,
+            requested_fields: [],
+            ui_blocks: run.ui_blocks ?? [],
+            status: run.status,
+            created_at: new Date().toISOString(),
+            completed_at: null,
+          };
+          return {
+            conversation_id: convId,
+            version: nextVersion,
+            busy:
+              run.status === "QUEUED" ||
+              run.status === "RUNNING" ||
+              run.status === "STREAMING",
+            active_run_id: run.run_id,
+            items: [...existing, nextTurn],
+            has_more: prev?.has_more ?? false,
+          };
+        }
+      );
+      setOptimisticTurn(null);
       void queryClient.invalidateQueries({
         queryKey: ["customer-ai-messages", convId],
       });
+      void queryClient.invalidateQueries({
+        queryKey: ["customer-ai-conversations"],
+      });
     },
-    onError: (err) =>
-      toast.error(
+    onError: (err) => {
+      const msg =
         err instanceof Error
           ? err.message
-          : "Không thể gửi tin nhắn tới trợ lý AI"
-      ),
+          : "Không thể gửi tin nhắn tới trợ lý AI";
+      toast.error(msg);
+      setOptimisticTurn((prev) =>
+        prev ? { ...prev, status: "failed", errorMessage: msg } : null
+      );
+    },
   });
 
   const cancelMut = useMutation({
@@ -1030,41 +1344,62 @@ export function CustomerAiView() {
   });
 
   function handleImageSelect(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files ?? []);
     e.target.value = "";
-    if (!file) return;
-    if (!ALLOWED_IMAGE_MIMES.has(file.type)) {
-      toast.error("Chỉ hỗ trợ ảnh định dạng JPEG, PNG hoặc WEBP.");
+    if (files.length === 0) return;
+    const remainingSlots = MAX_AI_IMAGES_PER_TURN - pendingImages.length;
+    if (remainingSlots <= 0) {
+      toast.error(`Tối đa ${MAX_AI_IMAGES_PER_TURN} ảnh cho mỗi lượt gửi.`);
       return;
     }
-    if (file.size <= 0 || file.size > MAX_AI_IMAGE_BYTES) {
-      toast.error("Ảnh vượt quá giới hạn 5 MB.");
-      return;
+    if (files.length > remainingSlots) {
+      toast.info(
+        `Chỉ đính kèm tối đa ${MAX_AI_IMAGES_PER_TURN} ảnh mỗi lượt (đã lấy ${remainingSlots} ảnh đầu tiên).`
+      );
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === "string" ? reader.result : "";
-      const base64 = dataUrl.includes(",") ? (dataUrl.split(",")[1] ?? "") : "";
-      if (!base64) return;
-      setPendingImage({
-        name: file.name,
-        mimeType: file.type,
-        base64,
-        previewUrl: dataUrl,
-      });
-    };
-    reader.readAsDataURL(file);
+    for (const file of files.slice(0, remainingSlots)) {
+      if (!ALLOWED_IMAGE_MIMES.has(file.type)) {
+        toast.error(`"${file.name}": chỉ hỗ trợ JPEG, PNG hoặc WEBP.`);
+        continue;
+      }
+      if (file.size <= 0 || file.size > MAX_AI_IMAGE_BYTES) {
+        toast.error(`"${file.name}": vượt quá giới hạn 5 MB.`);
+        continue;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = typeof reader.result === "string" ? reader.result : "";
+        const base64 = dataUrl.includes(",") ? (dataUrl.split(",")[1] ?? "") : "";
+        if (!base64) return;
+        setPendingImages((prev) =>
+          prev.length >= MAX_AI_IMAGES_PER_TURN
+            ? prev
+            : [
+                ...prev,
+                {
+                  file,
+                  name: file.name,
+                  mimeType: file.type,
+                  base64,
+                  previewUrl: dataUrl,
+                },
+              ]
+        );
+      };
+      reader.readAsDataURL(file);
+    }
   }
 
   function sendPrompt(text: string) {
     const trimmed = text.trim();
-    if ((!trimmed && !pendingImage) || sendMut.isPending || isBusy) return;
+    if ((!trimmed && pendingImages.length === 0) || sendMut.isPending || isBusy)
+      return;
 
     const finalMessage =
       trimmed || "Hãy phân tích hình ảnh thiết bị này giúp tôi.";
 
     if (
-      !pendingImage &&
+      pendingImages.length === 0 &&
       CONFIRM_SHORTCUT_RE.test(finalMessage) &&
       latestServiceProposals.length > 0
     ) {
@@ -1084,7 +1419,7 @@ export function CustomerAiView() {
     sendMut.mutate({
       text: finalMessage,
       turn_type: "text",
-      image: pendingImage,
+      images: pendingImages,
     });
   }
 
@@ -1135,7 +1470,24 @@ export function CustomerAiView() {
         </Button>
       </div>
 
-      <div className="px-3 pb-1.5 pt-1">
+      <div className="px-3 pb-2">
+        <div className="relative">
+          <Search
+            className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Tìm cuộc trò chuyện..."
+            aria-label="Tìm kiếm lịch sử tư vấn AI"
+            className="h-8 w-full rounded-lg border border-border/80 bg-background pl-8 pr-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none"
+          />
+        </div>
+      </div>
+
+      <div className="px-3 pb-1.5 pt-0.5">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
           Lịch sử tư vấn
         </p>
@@ -1157,38 +1509,147 @@ export function CustomerAiView() {
           </div>
         ) : conversations.length === 0 ? (
           <p className="px-2 py-6 text-center text-xs text-muted-foreground">
-            Chưa có cuộc trò chuyện nào.
+            {debouncedSearch
+              ? "Không tìm thấy cuộc trò chuyện phù hợp."
+              : "Chưa có cuộc trò chuyện nào."}
           </p>
         ) : (
           <ul className="space-y-0.5">
             {conversations.map((c) => {
               const isActive = activeId === c.id;
+              const isRenaming = renamingId === c.id;
+              const displayTitle =
+                c.title || c.preview || "Cuộc trò chuyện mới";
               return (
-                <li key={c.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedId(c.id);
-                      setMobileDrawerOpen(false);
-                      setClarificationHint(null);
-                      pendingDraftRef.current = null;
-                    }}
-                    className={`group flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
-                      isActive
-                        ? "bg-muted font-medium text-foreground"
-                        : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-                    }`}
-                  >
-                    <MessageSquare
-                      className={`size-3.5 shrink-0 ${
-                        isActive ? "text-primary" : "text-muted-foreground/70"
+                <li key={c.id} className="group relative">
+                  {isRenaming ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const trimmed = renameDraft.trim();
+                        if (!trimmed) {
+                          setRenamingId(null);
+                          return;
+                        }
+                        updateConvMut.mutate({ id: c.id, title: trimmed });
+                      }}
+                      className="flex items-center gap-1 rounded-xl bg-muted px-2 py-1.5"
+                    >
+                      <input
+                        autoFocus
+                        value={renameDraft}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") {
+                            setRenamingId(null);
+                          }
+                        }}
+                        maxLength={120}
+                        aria-label="Đổi tên cuộc trò chuyện"
+                        className="min-w-0 flex-1 rounded bg-background px-1.5 py-0.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                      />
+                      <button
+                        type="submit"
+                        aria-label="Lưu tên"
+                        disabled={updateConvMut.isPending}
+                        className="rounded p-1 text-primary hover:bg-background"
+                      >
+                        <Check className="size-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Hủy đổi tên"
+                        onClick={() => setRenamingId(null)}
+                        className="rounded p-1 text-muted-foreground hover:bg-background"
+                      >
+                        <X className="size-3.5" aria-hidden="true" />
+                      </button>
+                    </form>
+                  ) : (
+                    <div
+                      className={`flex w-full items-center gap-1 rounded-xl pr-1 transition-colors ${
+                        isActive
+                          ? "bg-muted font-medium text-foreground"
+                          : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                       }`}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">
-                      {c.title || `Tư vấn #${c.id.slice(0, 8)}`}
-                    </span>
-                  </button>
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedId(c.id);
+                          setMobileDrawerOpen(false);
+                          setClarificationHint(null);
+                          pendingDraftRef.current = null;
+                        }}
+                        className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left text-xs"
+                      >
+                        {c.pinned ? (
+                          <Pin
+                            className="size-3.5 shrink-0 text-primary"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <MessageSquare
+                            className={`size-3.5 shrink-0 ${
+                              isActive
+                                ? "text-primary"
+                                : "text-muted-foreground/70"
+                            }`}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span className="truncate">{displayTitle}</span>
+                      </button>
+                      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                        <button
+                          type="button"
+                          title={c.pinned ? "Bỏ ghim" : "Ghim lên đầu"}
+                          aria-label={c.pinned ? "Bỏ ghim" : "Ghim lên đầu"}
+                          disabled={updateConvMut.isPending}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            updateConvMut.mutate({
+                              id: c.id,
+                              pinned: !c.pinned,
+                            });
+                          }}
+                          className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground"
+                        >
+                          {c.pinned ? (
+                            <PinOff className="size-3" aria-hidden="true" />
+                          ) : (
+                            <Pin className="size-3" aria-hidden="true" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          title="Đổi tên"
+                          aria-label="Đổi tên"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setRenamingId(c.id);
+                            setRenameDraft(displayTitle);
+                          }}
+                          className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground"
+                        >
+                          <Pencil className="size-3" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Xóa cuộc trò chuyện"
+                          aria-label="Xóa cuộc trò chuyện"
+                          disabled={deleteConvMut.isPending}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            deleteConvMut.mutate(c.id);
+                          }}
+                          className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        >
+                          <Trash2 className="size-3" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </li>
               );
             })}
@@ -1198,7 +1659,9 @@ export function CustomerAiView() {
     </div>
   );
 
-  const showWelcome = !activeId || (!msgLoading && !msgError && turns.length === 0);
+  const showWelcome =
+    !optimisticTurn &&
+    (!activeId || (!msgLoading && !msgError && turns.length === 0));
 
   return (
     <div className="relative flex min-h-0 flex-1 overflow-hidden bg-background sm:rounded-2xl sm:border sm:border-border/75 sm:shadow-xs">
@@ -1377,7 +1840,7 @@ export function CustomerAiView() {
                 </div>
               </div>
             </div>
-          ) : msgLoading ? (
+          ) : msgLoading && !optimisticTurn ? (
             <div className="mx-auto w-full max-w-3xl flex-1 space-y-6 px-4 py-8 sm:px-6">
               <div className="ml-auto w-2/3 space-y-2">
                 <Skeleton className="h-11 w-full rounded-2xl" />
@@ -1415,7 +1878,10 @@ export function CustomerAiView() {
                       >
                         {/* User turn — clean right-aligned pill */}
                         <div className="flex justify-end">
-                          <ExpandableUserBubble text={turn.prompt} />
+                          <ExpandableUserBubble
+                            text={turn.prompt}
+                            attachments={turn.attachments}
+                          />
                         </div>
 
                         {/* Assistant turn — open, readable, ChatGPT/Claude style */}
@@ -1468,7 +1934,11 @@ export function CustomerAiView() {
                                 }
                                 onRetry={
                                   turn.status === "FAILED"
-                                    ? () => sendPrompt(turn.prompt)
+                                    ? () =>
+                                        sendMut.mutate({
+                                          text: turn.prompt,
+                                          uploadedAttachments: turn.attachments,
+                                        })
                                     : undefined
                                 }
                                 onNewChat={() => createMut.mutate()}
@@ -1597,6 +2067,62 @@ export function CustomerAiView() {
                       </MessageScrollerItem>
                     );})}
 
+                    {optimisticTurn &&
+                    !turns.some(
+                      (t) => t.message_id === optimisticTurn.messageId
+                    ) ? (
+                      <MessageScrollerItem
+                        key={`optimistic-${optimisticTurn.messageId}`}
+                        className="flex flex-col gap-4"
+                      >
+                        <div className="flex flex-col items-end gap-1.5">
+                          <ExpandableUserBubble
+                            text={optimisticTurn.prompt}
+                            attachments={optimisticTurn.attachments}
+                          />
+                          {optimisticTurn.status === "failed" ? (
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-destructive">
+                              <span>Gửi thất bại</span>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                className="h-6 gap-1 rounded-md px-2 text-[11px]"
+                                onClick={() =>
+                                  sendMut.mutate(optimisticTurn.retryPayload)
+                                }
+                              >
+                                <RotateCcw className="size-3" aria-hidden="true" />
+                                Thử lại
+                              </Button>
+                              <button
+                                type="button"
+                                className="text-[11px] text-muted-foreground underline hover:text-foreground"
+                                onClick={() => setOptimisticTurn(null)}
+                              >
+                                Xóa
+                              </button>
+                            </div>
+                          ) : null}
+                        </div>
+
+                        {optimisticTurn.status === "sending" ? (
+                          <div className="flex items-start gap-2.5 sm:gap-4">
+                            <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border border-border/80 bg-surface text-primary shadow-2xs sm:size-8">
+                              <Sparkles
+                                className="size-3.5 sm:size-4"
+                                aria-hidden="true"
+                              />
+                            </div>
+                            <AiTaskStatus
+                              status="QUEUED"
+                              statusLabel="Đang gửi & phân tích yêu cầu..."
+                            />
+                          </div>
+                        ) : null}
+                      </MessageScrollerItem>
+                    ) : null}
+
                     {clarificationHint ? (
                       <MessageScrollerItem key="clarification-hint">
                         <div className="flex items-start gap-3 sm:gap-4">
@@ -1609,6 +2135,7 @@ export function CustomerAiView() {
                         </div>
                       </MessageScrollerItem>
                     ) : null}
+                    <div ref={bottomAnchorRef} aria-hidden="true" className="h-px shrink-0" />
                   </MessageScrollerContent>
                 </MessageScrollerViewport>
                 <MessageScrollerButton />
@@ -1627,37 +2154,39 @@ export function CustomerAiView() {
               <input
                 ref={fileInputRef}
                 type="file"
+                multiple
                 accept="image/jpeg,image/png,image/webp"
                 className="hidden"
                 onChange={handleImageSelect}
               />
 
-              {pendingImage ? (
-                <div className="flex items-center gap-2.5 border-b border-border/60 px-3.5 py-2.5">
-                  <div className="relative">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={pendingImage.previewUrl}
-                      alt={pendingImage.name}
-                      className="size-12 rounded-xl border border-border object-cover"
-                    />
-                    <button
-                      type="button"
-                      aria-label="Gỡ ảnh đính kèm"
-                      onClick={() => setPendingImage(null)}
-                      className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-foreground text-background shadow-xs transition-transform hover:scale-105"
-                    >
-                      <X className="size-3" aria-hidden="true" />
-                    </button>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-medium text-foreground">
-                      {pendingImage.name}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">
-                      Ảnh thiết bị sẵn sàng phân tích
-                    </p>
-                  </div>
+              {pendingImages.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-2.5 border-b border-border/60 px-3.5 py-2.5">
+                  {pendingImages.map((img, idx) => (
+                    <div key={`${img.name}-${idx}`} className="relative">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={img.previewUrl}
+                        alt={img.name}
+                        className="size-14 rounded-xl border border-border object-cover"
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Gỡ ảnh ${img.name}`}
+                        onClick={() =>
+                          setPendingImages((prev) =>
+                            prev.filter((_, i) => i !== idx)
+                          )
+                        }
+                        className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-foreground text-background shadow-xs transition-transform hover:scale-105"
+                      >
+                        <X className="size-3" aria-hidden="true" />
+                      </button>
+                    </div>
+                  ))}
+                  <p className="text-[11px] text-muted-foreground">
+                    {pendingImages.length}/{MAX_AI_IMAGES_PER_TURN} ảnh sẵn sàng gửi
+                  </p>
                 </div>
               ) : null}
 
@@ -1675,7 +2204,7 @@ export function CustomerAiView() {
                     if (
                       !sendMut.isPending &&
                       !isBusy &&
-                      (draft.trim() || pendingImage)
+                      (draft.trim() || pendingImages.length > 0)
                     ) {
                       handleSend(e);
                     }
@@ -1690,12 +2219,18 @@ export function CustomerAiView() {
                     variant="ghost"
                     size="sm"
                     aria-label="Đính kèm ảnh thiết bị"
-                    disabled={sendMut.isPending || isBusy}
+                    disabled={
+                      sendMut.isPending ||
+                      isBusy ||
+                      pendingImages.length >= MAX_AI_IMAGES_PER_TURN
+                    }
                     className="h-8 gap-1.5 rounded-xl px-2.5 text-xs text-muted-foreground hover:bg-muted/70 hover:text-foreground"
                     onClick={() => fileInputRef.current?.click()}
                   >
                     <ImagePlus className="size-4" aria-hidden="true" />
-                    <span className="hidden sm:inline">Đính kèm ảnh</span>
+                    <span className="hidden sm:inline">
+                      Đính kèm ảnh ({pendingImages.length}/{MAX_AI_IMAGES_PER_TURN})
+                    </span>
                   </Button>
                 </div>
 
@@ -1724,7 +2259,7 @@ export function CustomerAiView() {
                       disabled={
                         sendMut.isPending ||
                         isBusy ||
-                        (!draft.trim() && !pendingImage)
+                        (!draft.trim() && pendingImages.length === 0)
                       }
                       className="size-9 rounded-xl shadow-2xs transition-transform active:scale-95 sm:size-8"
                     >
