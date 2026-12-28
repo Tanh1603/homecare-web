@@ -81,17 +81,23 @@ export function CartClientView() {
     };
   }, []);
 
-  const singleInstallableItem = React.useMemo(() => {
-    if (!cart) return null;
+  const { singleInstallableItem, totalInstallableQty } = React.useMemo(() => {
+    if (!cart) return { singleInstallableItem: null, totalInstallableQty: 0 };
     const installables = cart.items.filter((i) => i.installable);
-    const totalInstallableQty = installables.reduce((acc, i) => acc + i.quantity, 0);
-    return totalInstallableQty === 1 ? installables[0] : null;
+    const qty = installables.reduce((acc, i) => acc + i.quantity, 0);
+    return {
+      singleInstallableItem: qty === 1 ? installables[0] : null,
+      totalInstallableQty: qty,
+    };
   }, [cart]);
 
+  const targetInstallCategory = singleInstallableItem?.defaultInstallCategory?.trim() || null;
+
   const { data: affiliatedServices = [] } = useQuery({
-    queryKey: ["affiliated-services", cart?.merchantId],
-    queryFn: () => customerClientApi.listAffiliatedServices(cart!.merchantId!),
-    enabled: Boolean(cart?.merchantId && singleInstallableItem),
+    queryKey: ["affiliated-services", cart?.merchantId, targetInstallCategory],
+    queryFn: () =>
+      customerClientApi.listAffiliatedServices(cart!.merchantId!, targetInstallCategory),
+    enabled: Boolean(cart?.merchantId && singleInstallableItem && targetInstallCategory),
   });
 
   const handleConflict = React.useCallback(
@@ -467,7 +473,25 @@ export function CartClientView() {
           </Card>
         ))}
 
-        {singleInstallableItem && affiliatedServices.length > 0 ? (
+        {totalInstallableQty >= 2 ? (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-sm">
+                <Wrench className="size-4 text-primary-text" aria-hidden="true" />
+                Dịch vụ lắp đặt kèm theo
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Alert>
+                <AlertCircle className="size-4" aria-hidden="true" />
+                <AlertDescription>
+                  Dịch vụ lắp đặt kèm theo hiện chỉ hỗ trợ tối đa 1 thiết bị/đơn hàng. Vui lòng tách
+                  riêng từng thiết bị nếu bạn cần đặt kèm lắp đặt.
+                </AlertDescription>
+              </Alert>
+            </CardContent>
+          </Card>
+        ) : singleInstallableItem && affiliatedServices.length > 0 ? (
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-sm">

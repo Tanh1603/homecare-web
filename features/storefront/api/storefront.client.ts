@@ -348,14 +348,17 @@ export const customerClientApi = {
       headers: gatewayHeaders({ personal: true }),
     }),
 
-  listAffiliatedServices: async (merchantOrgId: string) =>
-    itemsOf(
+  listAffiliatedServices: async (merchantOrgId: string, category?: string | null) => {
+    const qs = new URLSearchParams({ merchantOrgId });
+    if (category && category.trim()) qs.set("category", category.trim());
+    return itemsOf(
       await requestGateway<ServiceItem[] | PageEnvelope<ServiceItem>>({
-        url: `/services/affiliated?merchantOrgId=${encodeURIComponent(merchantOrgId)}`,
+        url: `/services/affiliated?${qs.toString()}`,
         method: "GET",
         headers: gatewayHeaders({ personal: true }),
       })
-    ),
+    );
+  },
 
   clearCartInstallation: (expectedVersion?: number) =>
     requestGateway<CartDto>({

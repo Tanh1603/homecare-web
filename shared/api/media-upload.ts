@@ -145,6 +145,24 @@ export async function confirmMediaUpload(
   });
 }
 
+export async function getMediaReadUrl(
+  mediaId: string,
+  options?: MediaRequestOptions
+): Promise<string | null> {
+  if (!mediaId) return null;
+  const res = await requestGateway<{ readUrl?: string | null; url?: string | null }>({
+    url: `/media/${encodeURIComponent(mediaId)}/read-url`,
+    method: "GET",
+    headers: gatewayHeaders({
+      scope: normalizeScope(options?.scope),
+      organizationId: options?.organizationId,
+    }),
+    signal: options?.signal,
+  });
+  const raw = res?.readUrl || res?.url || null;
+  return raw ? normalizeMediaUrl(raw) : null;
+}
+
 export async function cancelMediaUpload(
   mediaId: string,
   options?: Omit<MediaRequestOptions, "signal">

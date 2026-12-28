@@ -33,18 +33,18 @@ export default async function ProductDetailPage({
   ]);
   if (!product) notFound();
 
+  const targetInstallCat = product.defaultInstallCategory?.trim().toUpperCase();
   const rawAffiliatedServices =
-    product.installable && product.merchantId
+    product.installable && product.merchantId && targetInstallCat
       ? await storefrontServerApi
-          .listAffiliatedServices(product.merchantId)
+          .listAffiliatedServices(product.merchantId, targetInstallCat)
           .catch(() => [])
       : [];
-  const targetInstallCat = product.defaultInstallCategory?.trim().toUpperCase();
   const affiliatedServices = targetInstallCat
     ? rawAffiliatedServices.filter(
         (s) => (s.category ?? "").trim().toUpperCase() === targetInstallCat
       )
-    : rawAffiliatedServices;
+    : [];
 
   const installCategoryName = product.defaultInstallCategory
     ? (categories.find(

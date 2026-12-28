@@ -116,6 +116,8 @@ const BOOKING_STATUS_LABELS: Record<string, string> = {
   OPEN: "Đang chờ báo giá",
   QUOTED: "Đã có báo giá",
   CONFIRMED: "Đã xác nhận",
+  ASSIGNED: "Đã điều phối",
+  MATCHING: "Đang tìm thợ",
   PLANNED: "Đã lên lịch",
   OFFERED: "Đang điều phối KTV",
   COMMITTED: "KTV đã nhận ca",

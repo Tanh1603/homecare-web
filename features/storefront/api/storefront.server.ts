@@ -109,6 +109,7 @@ export interface CartItemDto {
   availableQty: number;
   active: boolean;
   installable: boolean;
+  defaultInstallCategory?: string | null;
   targetDeviceId?: string | null;
   lineSubtotal: number;
   issues: string[];
@@ -343,9 +344,14 @@ export const storefrontServerApi = {
     });
   },
 
-  async listAffiliatedServices(merchantOrgId: string): Promise<ServiceItem[]> {
+  async listAffiliatedServices(
+    merchantOrgId: string,
+    category?: string | null
+  ): Promise<ServiceItem[]> {
+    const qs = new URLSearchParams({ merchantOrgId });
+    if (category && category.trim()) qs.set("category", category.trim());
     const raw = await gatewayFetch<ServiceItem[] | PageEnvelope<ServiceItem>>(
-      `/services/affiliated?merchantOrgId=${encodeURIComponent(merchantOrgId)}`,
+      `/services/affiliated?${qs.toString()}`,
       { scope: "personal" }
     );
     return extractItems(raw);
