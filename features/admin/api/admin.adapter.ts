@@ -114,7 +114,7 @@ export function resolveSupabaseRole(
     }
   }
 
-  for (const preferred of ["ADMIN", "ORGANIZATION", "TECHNICIAN", "CUSTOMER"]) {
+  for (const preferred of ["ADMIN", "TECHNICIAN", "ORGANIZATION", "CUSTOMER"]) {
     if (candidates.some((r) => r.toUpperCase() === preferred)) {
       return preferred;
     }

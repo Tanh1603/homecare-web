@@ -22,7 +22,7 @@ export default async function AdminReviewsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Kiểm duyệt Đánh giá & Đồng bộ Rating (D-31)"
+        title="Kiểm duyệt Đánh giá & Đồng bộ Điểm"
         description="Tìm kiếm, lọc, ẩn/khôi phục đánh giá vi phạm kèm nhật ký kiểm duyệt và đồng bộ lại điểm trung bình đơn vị."
       />
       <AdminReviewsPanel

@@ -292,7 +292,11 @@ export function TechnicianDashboardView() {
                     <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <StatusBadge status={job.status} domain="booking" />
-                        {job.assignmentStatus ? (
+                        {job.assignmentStatus &&
+                        !(
+                          job.assignmentStatus === "UNASSIGNED" &&
+                          (job.status === "ACCEPTED" || job.status === "COMPLETED")
+                        ) ? (
                           <StatusBadge status={job.assignmentStatus} />
                         ) : null}
                         <span className="font-mono text-xs text-muted-foreground">
