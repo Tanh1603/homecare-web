@@ -207,10 +207,10 @@ export function CheckoutClientView() {
     (hasInstallation && (!installPricingResolved || !installConsentAccepted));
 
   return (
-    <div className="grid gap-6 lg:grid-cols-3">
-      <div className="flex flex-col gap-6 lg:col-span-2">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between gap-2">
+    <div className="grid min-w-0 gap-6 lg:grid-cols-3">
+      <div className="flex min-w-0 flex-col gap-6 lg:col-span-2">
+        <Card className="min-w-0 overflow-hidden">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
             <CardTitle className="text-base">
               {hasInstallation ? "Địa chỉ giao hàng & lắp đặt" : "Địa chỉ giao hàng"}
             </CardTitle>
@@ -410,15 +410,15 @@ export function CheckoutClientView() {
         </Card>
       </div>
 
-      <Card className="h-fit">
+      <Card className="h-fit min-w-0 overflow-hidden">
         <CardHeader>
           <CardTitle className="text-base">Xác nhận đơn hàng</CardTitle>
         </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <ul className="flex flex-col gap-2 text-xs text-muted-foreground">
+        <CardContent className="flex min-w-0 flex-col gap-3">
+          <ul className="flex min-w-0 flex-col gap-2 text-xs text-muted-foreground">
             {cart.items.map((item) => (
-              <li key={item.id} className="flex justify-between gap-2">
-                <span className="truncate">
+              <li key={item.id} className="flex min-w-0 items-baseline justify-between gap-2">
+                <span className="min-w-0 flex-1 truncate">
                   {item.name} × {item.quantity}
                 </span>
                 <span className="shrink-0 font-medium text-foreground">

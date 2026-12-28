@@ -39,6 +39,7 @@ import {
   type AiUiBlock,
 } from "@/features/storefront/api/storefront.client";
 import {
+  getMediaReadUrl,
   normalizeMediaUrl,
   uploadMediaFile,
 } from "@/shared/api/media-upload";
@@ -295,6 +296,48 @@ function FormattedAiReply({
   );
 }
 
+function AiAttachmentThumb({
+  att,
+  index,
+}: {
+  att: AiTurnAttachment;
+  index: number;
+}) {
+  const isLocalPreview = att.url.startsWith("data:") || att.url.startsWith("blob:");
+  const { data: signedUrl } = useQuery({
+    queryKey: ["media-read-url", att.media_id],
+    queryFn: () => getMediaReadUrl(att.media_id!),
+    enabled: Boolean(att.media_id && !isLocalPreview),
+    staleTime: 10 * 60 * 1000,
+    retry: 1,
+  });
+  const href = isLocalPreview
+    ? att.url
+    : signedUrl || (att.url.endsWith("/read-url") ? "" : normalizeMediaUrl(att.url));
+  if (!href) {
+    return (
+      <div className="flex size-28 items-center justify-center rounded-xl border border-border/80 bg-muted/40 text-xs text-muted-foreground">
+        Đang tải ảnh…
+      </div>
+    );
+  }
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="block overflow-hidden rounded-xl border border-border/80 bg-muted/40 shadow-2xs"
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={href}
+        alt={att.name || `Ảnh đính kèm ${index + 1}`}
+        className="size-28 object-cover transition-transform hover:scale-105"
+      />
+    </a>
+  );
+}
+
 function ExpandableUserBubble({
   text,
   attachments,
@@ -308,25 +351,13 @@ function ExpandableUserBubble({
     <div className="flex max-w-[85%] flex-col items-end gap-2 sm:max-w-[75%]">
       {attachments && attachments.length > 0 ? (
         <div className="flex flex-wrap justify-end gap-2">
-          {attachments.map((att, idx) => {
-            const href = normalizeMediaUrl(att.url);
-            return (
-              <a
-                key={`${att.media_id ?? att.url}-${idx}`}
-                href={href}
-                target="_blank"
-                rel="noreferrer"
-                className="block overflow-hidden rounded-xl border border-border/80 bg-muted/40 shadow-2xs"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={href}
-                  alt={att.name || `Ảnh đính kèm ${idx + 1}`}
-                  className="size-28 object-cover transition-transform hover:scale-105"
-                />
-              </a>
-            );
-          })}
+          {attachments.map((att, idx) => (
+            <AiAttachmentThumb
+              key={`${att.media_id ?? att.url}-${idx}`}
+              att={att}
+              index={idx}
+            />
+          ))}
         </div>
       ) : null}
       <div className="rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-[15px] leading-relaxed text-primary-foreground shadow-2xs">
@@ -1202,15 +1233,13 @@ export function CustomerAiView() {
         for (const img of selectedImages) {
           try {
             const uploaded = await uploadMediaFile({
-              purpose: "PUBLIC_IMAGE",
+              purpose: "PRIVATE_IMAGE",
               scope: "personal",
               file: img.file,
             });
-            const mediaUrl =
-              uploaded.publicUrl ||
-              (uploaded.mediaId
-                ? `/api/v1/media/${uploaded.mediaId}/content`
-                : null);
+            const mediaUrl = uploaded.mediaId
+              ? `/api/v1/media/${uploaded.mediaId}/read-url`
+              : null;
             if (mediaUrl) {
               uploadedAttachments.push({
                 url: mediaUrl,
@@ -1220,7 +1249,7 @@ export function CustomerAiView() {
               });
             }
           } catch {
-            // Non-fatal: still send first image base64 for vision diagnosis
+            // Non-fatal: still send first image base64 fallback for vision diagnosis
           }
         }
         if (uploadedAttachments.length > 0) {
@@ -1245,7 +1274,8 @@ export function CustomerAiView() {
         }
       }
 
-      const primaryImage = selectedImages[0] ?? null;
+      const primaryImage =
+        uploadedAttachments.length === 0 ? (selectedImages[0] ?? null) : null;
 
       const run = await customerClientApi.createAiRun(convId, {
         message_id: messageId,
