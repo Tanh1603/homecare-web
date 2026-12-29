@@ -130,6 +130,23 @@ export const disputesHttpApi = {
     });
   },
 
+  async orgListDisputes(
+    organizationId: string,
+    status?: string,
+    page = 1,
+    size = 30
+  ): Promise<DisputeItem[]> {
+    const params: Record<string, string> = { page: String(page), size: String(size) };
+    if (status && status !== "ALL") params.status = status;
+    const data = await requestGateway<PageResponse<DisputeItem> | DisputeItem[]>({
+      method: "GET",
+      url: "/disputes",
+      params,
+      headers: gatewayHeaders({ organizationId }),
+    });
+    return extractPageItems(data);
+  },
+
   async orgListBookingDisputes(
     organizationId: string,
     bookingId: string
