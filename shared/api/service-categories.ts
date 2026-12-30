@@ -49,10 +49,11 @@ export const ACTIVE_SERVICE_CATEGORIES_QUERY_KEY = [
 
 export const serviceCategoriesApi = {
   async listActive(): Promise<ServiceCategoryItem[]> {
-    return requestGateway<ServiceCategoryItem[]>({
+    const items = await requestGateway<ServiceCategoryItem[]>({
       url: "/service-categories",
       method: "GET",
     });
+    return Array.isArray(items) ? items : [];
   },
 
   async listFieldsByCode(code: string): Promise<ServiceCategoryFieldItem[]> {

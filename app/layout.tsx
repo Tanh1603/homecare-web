@@ -17,9 +17,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "HomeCare Portal — Admin & Organization",
+  title: "HomeCare — Dịch vụ sửa chữa và chăm sóc thiết bị gia đình",
   description:
-    "Nền tảng quản trị hệ thống và vận hành đối tác dịch vụ gia đình HomeCare",
+    "Nền tảng đặt lịch dịch vụ sửa chữa, bảo trì và mua sắm thiết bị, linh kiện gia đình HomeCare.",
   icons: {
     icon: "/homecare-logo.svg",
     shortcut: "/homecare-logo.svg",

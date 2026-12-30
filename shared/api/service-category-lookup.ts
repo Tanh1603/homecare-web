@@ -343,11 +343,14 @@ const HISTORICAL_CATEGORY_FALLBACK: Readonly<Record<string, string>> = {
 };
 
 export function buildCategoryLookup(
-  categories: readonly ServiceCategoryItem[] = []
+  categories: readonly ServiceCategoryItem[] | null | undefined = []
 ): ReadonlyMap<string, ServiceCategoryItem> {
   const map = new Map<string, ServiceCategoryItem>();
+  if (!Array.isArray(categories)) return map;
   for (const cat of categories) {
-    map.set(cat.code.trim().toUpperCase(), cat);
+    if (cat?.code) {
+      map.set(cat.code.trim().toUpperCase(), cat);
+    }
   }
   return map;
 }

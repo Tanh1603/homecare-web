@@ -1,391 +1,404 @@
-import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
-  Home,
-  LogIn,
-  LogOut,
+  CalendarCheck,
+  Clock,
   Package,
-  UsersRound,
+  Sparkles,
+  Star,
   Wrench,
 } from "lucide-react";
-
-import { getServerAuthContext, type AuthContext } from "@/shared/auth/guards";
-import { ORGANIZATION_SIGNUP_URL } from "@/shared/auth/redirect";
-import { isAdminRole } from "@/shared/auth/roles";
-import { organizationsServerApi } from "@/features/organizations/api/organizations.server";
-import type { OrganizationMembership } from "@/features/organizations/contracts/organization";
-import { GatewayApiError } from "@/shared/api/api-envelope";
-import { createSupabaseServerClient } from "@/shared/lib/supabase/server";
+import { resolveServiceCategoryName } from "@/shared/api/service-category-lookup";
+import { getServerAuthContext } from "@/shared/auth/guards";
+import {
+  formatVnd,
+  storefrontServerApi,
+  type ProductItem,
+  type ServiceCategoryItem,
+  type ServiceItem,
+} from "@/features/storefront/api/storefront.server";
+import {
+  formatDurationMinutes,
+  formatServicePrice,
+  resolveProductRating,
+  resolveServiceImage,
+  resolveServiceRating,
+} from "@/features/storefront/lib/catalog-format";
+import { SiteHeader } from "@/features/storefront/components/site-header";
+import { SiteFooter } from "@/features/storefront/components/site-footer";
+import { MediaFrame } from "@/features/storefront/components/media-frame";
+import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
-import { ErrorState } from "@/shared/ui/error-state";
-import { ThemeToggle } from "@/shared/ui/theme-toggle";
-import { redirect } from "next/navigation";
 
-const HIGHLIGHTS = [
-  {
-    icon: UsersRound,
-    title: "Quản lý đối tác",
-    description: "Hồ sơ, phê duyệt và phân quyền nhanh chóng.",
-  },
-  {
-    icon: Wrench,
-    title: "Điều phối dịch vụ",
-    description: "Kỹ thuật viên, lịch hẹn và đơn dịch vụ.",
-  },
-  {
-    icon: Package,
-    title: "Quản lý sản phẩm",
-    description: "Dịch vụ, linh kiện và vật tư chính hãng.",
-  },
-] as const;
-
-function getEntryErrorMessage(error: unknown): string {
-  const status = error instanceof GatewayApiError
-    ? error.status
-    : typeof error === "object" && error !== null && "status" in error
-      ? Number(error.status)
-      : undefined;
-  const errorCode =
-    error instanceof GatewayApiError
-      ? error.errorCode
-      : typeof error === "object" && error !== null && "code" in error
-        ? String(error.code)
-        : undefined;
-
-  if (isExpiredSessionError(error)) return "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.";
-  if (status === 403) return "Tài khoản hiện không có quyền xem thông tin tổ chức.";
-  if (errorCode === "GATEWAY_UNAVAILABLE" || error instanceof TypeError || status === 502) {
-    return "Không thể kết nối tới HomeCare. Vui lòng kiểm tra kết nối mạng rồi thử lại.";
-  }
-  if (status !== undefined && status >= 500) {
-    return "Máy chủ HomeCare đang gặp sự cố. Thông tin tổ chức chưa thể tải lúc này.";
-  }
-  return "Không thể xác minh trạng thái tài khoản. Vui lòng thử lại sau.";
-}
-
-function isExpiredSessionError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  const status = "status" in error ? Number(error.status) : undefined;
-  const code =
-    error instanceof GatewayApiError
-      ? error.errorCode
-      : "code" in error
-        ? String(error.code)
-        : undefined;
-  return (
-    status === 401 ||
-    code === "session_expired" ||
-    code === "refresh_token_not_found" ||
-    code === "refresh_token_already_used"
-  );
-}
-
-function HomeEntryError({
-  message,
-  loginRequired = false,
-}: {
-  message: string;
-  loginRequired?: boolean;
-}) {
-  return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col justify-center px-5 py-12 sm:px-8">
-      <ErrorState title="Chưa thể mở không gian HomeCare" message={message} />
-      <div className="mt-4 flex justify-center gap-3">
-        {loginRequired ? (
-          <Button asChild>
-            <Link href="/login">Đăng nhập lại</Link>
-          </Button>
-        ) : (
-          <Button asChild variant="outline">
-            <Link href="/">Thử lại</Link>
-          </Button>
-        )}
-      </div>
-    </main>
-  );
-}
+export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  let auth: AuthContext | null;
-  try {
-    auth = await getServerAuthContext();
-  } catch (error) {
-    return (
-      <HomeEntryError
-        message={getEntryErrorMessage(error)}
-        loginRequired={isExpiredSessionError(error)}
-      />
-    );
-  }
+  const auth = await getServerAuthContext().catch(() => null);
 
-  if (auth && isAdminRole(auth.roles)) redirect("/admin");
+  const [categoriesRes, servicesRes, productsRes] = await Promise.allSettled([
+    storefrontServerApi.listCategories(),
+    storefrontServerApi.listServices({ size: 6 }),
+    storefrontServerApi.listProducts({ size: 8 }),
+  ]);
 
-  let memberships: OrganizationMembership[] | undefined;
-  if (auth) {
-    try {
-      memberships = await organizationsServerApi.listMyMemberships();
-    } catch (error) {
-      const status = error instanceof GatewayApiError ? error.status : undefined;
-      return (
-        <div className="flex min-h-dvh flex-col bg-surface text-foreground">
-          <header className="flex h-18 items-center justify-between border-b border-border/80 px-5 sm:px-8">
-            <Link href="/" aria-label="Trang chủ HomeCare" className="text-xl font-bold tracking-[-0.03em]">
-              <Image src="/homecare-logo.svg" alt="HomeCare" width={34} height={34} className="inline-block size-8.5 object-contain" />
-              <span className="ml-2">HomeCare</span>
-            </Link>
-            <div className="flex items-center gap-3">
-              <span className="hidden max-w-52 truncate text-xs text-muted-foreground sm:block">{auth.email}</span>
-              <ThemeToggle singleButton />
-            </div>
-          </header>
-          <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-5 py-12 sm:px-8">
-            <ErrorState title="Chưa thể xác minh tổ chức" message={getEntryErrorMessage(error)} />
-            <div className="mt-4 flex justify-center gap-3">
-              {status === 401 ? (
-                <Button asChild><Link href="/login">Đăng nhập lại</Link></Button>
-              ) : (
-                <Button asChild variant="outline"><Link href="/">Thử lại</Link></Button>
-              )}
-              <form action={signOut}>
-                <Button type="submit" variant="ghost"><LogOut aria-hidden="true" />Đăng xuất</Button>
-              </form>
-            </div>
-          </main>
-        </div>
-      );
-    }
-    if (memberships.length > 0) redirect("/org");
-  }
+  const categories: ServiceCategoryItem[] =
+    categoriesRes.status === "fulfilled" ? categoriesRes.value : [];
+  const services: ServiceItem[] =
+    servicesRes.status === "fulfilled" ? servicesRes.value : [];
+  const products: ProductItem[] =
+    productsRes.status === "fulfilled" ? productsRes.value : [];
 
-  async function signOut() {
-    "use server";
-    const supabase = await createSupabaseServerClient();
-    await supabase.auth.signOut();
-    redirect("/");
-  }
+  const servicesFailed = servicesRes.status === "rejected";
+  const productsFailed = productsRes.status === "rejected";
 
-  if (auth) {
-    return (
-      <div className="flex min-h-dvh flex-col bg-surface text-foreground">
-        <header className="flex h-18 items-center justify-between border-b border-border/80 px-5 sm:px-8">
-          <Link href="/" aria-label="Trang chủ HomeCare" className="text-xl font-bold tracking-[-0.03em]">
-            <Image src="/homecare-logo.svg" alt="HomeCare" width={34} height={34} className="inline-block size-8.5 object-contain" />
-            <span className="ml-2">HomeCare</span>
-          </Link>
-          <div className="flex items-center gap-3">
-            <span title={auth.email} className="hidden max-w-52 truncate text-xs text-muted-foreground sm:block">{auth.email}</span>
-            <ThemeToggle singleButton />
-            <form action={signOut}>
-              <Button type="submit" variant="ghost" size="sm" aria-label={`Đăng xuất tài khoản ${auth.email}`}>
-                <LogOut aria-hidden="true" className="size-4" />
-                Đăng xuất
-              </Button>
-            </form>
-          </div>
-        </header>
-        <main className="mx-auto flex w-full max-w-7xl flex-1 items-center px-5 py-16 sm:px-8 lg:px-10">
-          <section className="max-w-2xl">
-            <p className="text-sm font-semibold text-primary">Xin chào, {auth.email}</p>
-            <h1 className="mt-3 text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
-              Đăng ký tổ chức để bắt đầu cùng HomeCare
-            </h1>
-            <p className="mt-4 max-w-xl text-base leading-7 text-muted-foreground">
-              Tạo hồ sơ tổ chức để quản lý dịch vụ và tham gia mạng lưới đối tác HomeCare.
-            </p>
-            <Button asChild size="lg" className="mt-7">
-              <Link href="/register/org">Đăng ký tổ chức<ArrowRight aria-hidden="true" className="size-4" /></Link>
-            </Button>
-          </section>
-        </main>
-      </div>
-    );
-  }
+  const categoryNameByCode = new Map(
+    categories.map((cat) => [cat.code.trim().toUpperCase(), cat.name])
+  );
+  const categoryThumbByCode = new Map(
+    categories
+      .filter((cat) => Boolean(cat.thumbnailUrl || cat.iconUrl))
+      .map((cat) => [cat.code.trim().toUpperCase(), cat.thumbnailUrl || cat.iconUrl || null])
+  );
+
+  // Pick a real photograph from catalog categories for the main Bento hero banner
+  const heroPhotoUrl =
+    categories.find((c) => Boolean(c.thumbnailUrl))?.thumbnailUrl ||
+    services.find((s) => Boolean(s.thumbnailUrl))?.thumbnailUrl ||
+    null;
 
   return (
-    <div className="flex min-h-dvh flex-col bg-surface text-foreground">
-      {/* Fixed Header: luôn cố định khi cuộn trang */}
-      <header className="fixed inset-x-0 top-0 z-40 h-18 border-b border-border/80 bg-surface/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-full w-full max-w-7xl items-center justify-between px-5 sm:px-8 lg:px-10">
-          <Link
-            href="/"
-            aria-label="Trang chủ HomeCare"
-            className="inline-flex items-center gap-2.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-surface"
-          >
-            <Image
-              src="/homecare-logo.svg"
-              alt="HomeCare"
-              width={34}
-              height={34}
-              priority
-              className="size-8.5 object-contain"
-            />
-            <span className="text-xl font-bold tracking-[-0.03em] text-foreground">
-              HomeCare
-            </span>
-          </Link>
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
+      <SiteHeader
+        authenticated={Boolean(auth)}
+        email={auth?.email}
+        roles={auth?.roles ?? []}
+      />
 
-          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-            <ThemeToggle singleButton />
-          </div>
-        </div>
-      </header>
-
-      <main className="flex flex-1 flex-col pt-18">
-        {/* Full-bleed Hero */}
-        <section className="relative flex flex-1 items-center overflow-hidden bg-surface py-12 sm:py-16 lg:min-h-135 lg:py-20">
-          {/* Subtle mint wave accent at bottom-left */}
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 900 180"
-            preserveAspectRatio="none"
-            className="pointer-events-none absolute bottom-0 left-0 z-0 h-28 w-[72%] max-w-205 text-accent"
-          >
-            <path
-              d="M0 110 C 180 180, 420 40, 900 165 L 900 180 L 0 180 Z"
-              fill="currentColor"
-            />
-          </svg>
-
-          {/* Desktop full-bleed right technician image with seamless left fade */}
-          <div className="pointer-events-none absolute inset-y-0 right-0 hidden w-[56%] lg:block">
-            <Image
-              src="/images/homecare-service-hero.jpg"
-              alt="Kỹ thuật viên HomeCare bảo dưỡng máy lạnh tại nhà"
-              fill
-              priority
-              unoptimized
-              sizes="56vw"
-              className="object-cover object-[center_22%]"
-            />
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 bg-linear-to-r from-surface via-surface/75 via-22% to-transparent"
-            />
-            <div
-              aria-hidden="true"
-              className="absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-surface/70 to-transparent"
-            />
-          </div>
-
-          <div className="relative z-10 mx-auto w-full max-w-7xl px-5 sm:px-8 lg:px-10">
-            <div className="max-w-xl">
-              <div className="inline-flex items-center gap-2 rounded-full bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-foreground">
-                <Home className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Nền tảng dịch vụ gia đình</span>
-              </div>
-
-              <h1 className="mt-6 text-[clamp(2.15rem,3.6vw,3.15rem)] font-bold leading-[1.15] tracking-[-0.03em] text-foreground">
-                Kết nối đối tác,
-                <span className="mt-1 block">
-                  vận hành dịch vụ{" "}
-                  <span className="relative inline-block whitespace-nowrap text-[#16A34A] dark:text-[#22C55E]">
-                    tại nhà
-                    {/* Top-right burst rays */}
-                    <svg
-                      aria-hidden="true"
-                      viewBox="0 0 28 24"
-                      fill="none"
-                      className="pointer-events-none absolute -right-6 -top-3 h-5 w-6 text-[#16A34A] dark:text-[#22C55E]"
-                    >
-                      <path
-                        d="M5 14L9 5M14 14L20 9M17 20L25 19"
-                        stroke="currentColor"
-                        strokeWidth="2.4"
-                        strokeLinecap="round"
-                      />
-                    </svg>
-                    {/* Curved underline */}
-                    <svg
-                      aria-hidden="true"
-                      viewBox="0 0 180 12"
-                      fill="none"
-                      className="pointer-events-none absolute -bottom-1.5 left-0 w-full text-[#16A34A] dark:text-[#22C55E]"
-                    >
-                      <path
-                        d="M3 8.5C48 3 125 2.5 177 6.5"
-                        stroke="currentColor"
-                        strokeWidth="3"
-                        strokeLinecap="round"
-                      />
-                    </svg>
-                  </span>
-                </span>
-              </h1>
-
-              <p className="mt-6 max-w-md text-base leading-7 text-muted-foreground">
-                Quản lý đối tác, kỹ thuật viên, dịch vụ và sản phẩm trên một nền
-                tảng duy nhất.
-              </p>
-
-              <div className="mt-8 flex flex-wrap items-center gap-3">
-                <Button
-                  asChild
-                  size="lg"
-                  className="h-11 gap-2 px-5 text-sm font-semibold"
-                >
-                  <Link href={ORGANIZATION_SIGNUP_URL}>
-                    <ArrowRight aria-hidden="true" className="h-4 w-4" />
-                    Đăng ký đối tác
-                  </Link>
-                </Button>
-                <Button
-                  asChild
-                  variant="outline"
-                  size="lg"
-                  className="h-11 gap-2 px-5 text-sm font-semibold"
-                >
-                  <Link href="/login">
-                    <LogIn
-                      aria-hidden="true"
-                      className="h-4 w-4 text-primary"
-                    />
-                    Đăng nhập
-                  </Link>
-                </Button>
-              </div>
-            </div>
-
-            {/* Mobile hero image */}
-            <div className="relative mt-8 h-65 overflow-hidden rounded-2xl border border-border sm:h-85 lg:hidden">
-              <Image
-                src="/images/homecare-service-hero.jpg"
-                alt="Kỹ thuật viên HomeCare bảo dưỡng máy lạnh tại nhà"
-                fill
-                priority
-                unoptimized
-                sizes="100vw"
-                className="object-cover object-center"
+      <main className="flex-1">
+        {/* Shopee-style Bento 8/4 Hero Banner */}
+        <section className="mx-auto max-w-7xl px-4 pt-5 sm:px-6 sm:pt-6 lg:px-8">
+          <div className="grid gap-4 lg:grid-cols-12">
+            {/* Main Hero Banner (8 cols) */}
+            <div className="relative overflow-hidden rounded-xl border border-border bg-[#0C2B1A] lg:col-span-8">
+              {heroPhotoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={heroPhotoUrl}
+                  alt=""
+                  aria-hidden="true"
+                  className="absolute inset-0 h-full w-full object-cover opacity-50"
+                />
+              ) : null}
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 bg-linear-to-r from-[#071A10]/95 via-[#092415]/80 to-[#092415]/35"
               />
-            </div>
-          </div>
-        </section>
-
-        {/* Bottom Highlights Strip */}
-        <section className="relative z-10 border-t border-border/80 bg-surface">
-          <div className="mx-auto grid w-full max-w-7xl gap-6 px-5 py-7 sm:grid-cols-3 sm:px-8 lg:px-10">
-            {HIGHLIGHTS.map(({ icon: Icon, title, description }) => (
-              <div key={title} className="flex items-center gap-3.5">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent text-primary">
-                  <Icon
-                    aria-hidden="true"
-                    className="h-5 w-5"
-                    strokeWidth={1.9}
-                  />
-                </div>
-                <div className="min-w-0 space-y-0.5">
-                  <h2 className="text-sm font-semibold text-foreground">
-                    {title}
-                  </h2>
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    {description}
+              <div className="relative flex h-full min-h-60 flex-col justify-between p-6 sm:min-h-70 sm:p-8">
+                <div className="max-w-lg">
+                  <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl lg:text-[34px] lg:leading-[1.18]">
+                    Dịch vụ & thiết bị gia đình đáng tin cậy
+                  </h1>
+                  <p className="mt-2.5 text-sm text-white/85 sm:text-base">
+                    Đặt lịch kỹ thuật viên tại nhà minh bạch giá, bảo hành rõ ràng và mua sắm linh kiện chính xác cho ngôi nhà của bạn.
                   </p>
                 </div>
+
+                <div className="mt-6 flex flex-wrap items-center gap-3">
+                  <Button
+                    asChild
+                    className="h-11 bg-[#16A34A] px-5 text-sm font-semibold text-white hover:bg-[#15803D]"
+                  >
+                    <Link href="/services">
+                      <CalendarCheck className="size-4" aria-hidden="true" />
+                      Đặt lịch dịch vụ
+                    </Link>
+                  </Button>
+                  <Button
+                    asChild
+                    variant="outline"
+                    className="h-11 border-white/35 bg-white/10 px-5 text-sm font-semibold text-white backdrop-blur-xs hover:bg-white/20 hover:text-white"
+                  >
+                    <Link href="/products">
+                      <Package className="size-4" aria-hidden="true" />
+                      Xem thiết bị & linh kiện
+                    </Link>
+                  </Button>
+                </div>
               </div>
-            ))}
+            </div>
+
+            {/* 2 Stacked Side Banners (4 cols) */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-4 lg:grid-cols-1">
+              <Link
+                href="/ai"
+                className="group flex flex-col justify-between rounded-xl border border-border bg-[#0F3D24] p-5 text-white transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm"
+              >
+                <div>
+                  <div className="inline-flex size-9 items-center justify-center rounded-lg bg-white/15 text-emerald-200">
+                    <Sparkles className="size-5" aria-hidden="true" />
+                  </div>
+                  <h2 className="mt-3 text-base font-bold leading-snug">
+                    AI Tư vấn chẩn đoán sự cố
+                  </h2>
+                  <p className="mt-1 text-xs text-white/80">
+                    Gửi ảnh hoặc mô tả tình trạng thiết bị để nhận gợi ý dịch vụ và linh kiện phù hợp.
+                  </p>
+                </div>
+                <span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-emerald-300 group-hover:underline">
+                  Hỏi AI ngay
+                  <ArrowRight className="size-3.5" aria-hidden="true" />
+                </span>
+              </Link>
+
+              <Link
+                href="/products?installable=true"
+                className="group flex flex-col justify-between rounded-xl border border-border bg-surface p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-sm"
+              >
+                <div>
+                  <div className="inline-flex size-9 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+                    <Wrench className="size-5" aria-hidden="true" />
+                  </div>
+                  <h2 className="mt-3 text-base font-bold leading-snug text-foreground">
+                    Mua thiết bị kèm lắp đặt
+                  </h2>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Chọn gói lắp đặt đồng bộ ngay trong giỏ hàng, thanh toán linh hoạt COD / VNPay.
+                  </p>
+                </div>
+                <span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-primary-text group-hover:underline">
+                  Xem sản phẩm hỗ trợ lắp đặt
+                  <ArrowRight className="size-3.5" aria-hidden="true" />
+                </span>
+              </Link>
+            </div>
           </div>
         </section>
+
+        {/* Shopee-style Service Categories Grid */}
+        {categories.length > 0 ? (
+          <section className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:px-8">
+            <div className="overflow-hidden rounded-xl border border-border bg-surface">
+              <div className="flex items-center justify-between border-b border-border px-4 py-3 sm:px-5">
+                <h2 className="text-sm font-bold uppercase tracking-wide text-muted-foreground">
+                  Danh mục dịch vụ
+                </h2>
+                <Link
+                  href="/services"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary-text hover:underline"
+                >
+                  Xem tất cả
+                  <ArrowRight className="size-3.5" aria-hidden="true" />
+                </Link>
+              </div>
+              <div className="grid grid-cols-3 divide-x divide-y divide-border-subtle sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
+                {categories.slice(0, 16).map((cat) => (
+                  <Link
+                    key={cat.id}
+                    href={`/services?category=${encodeURIComponent(cat.code || cat.name)}`}
+                    className="group flex flex-col items-center gap-2.5 p-3.5 text-center transition-colors hover:bg-surface-secondary"
+                  >
+                    <MediaFrame
+                      src={cat.thumbnailUrl || cat.iconUrl}
+                      alt={cat.name}
+                      aspect="1/1"
+                      fit="cover"
+                      kind="service"
+                      className="size-14 rounded-xl border border-border/80 transition-transform duration-200 group-hover:scale-105"
+                    />
+                    <span className="line-clamp-2 text-xs font-medium leading-snug text-foreground group-hover:text-primary-text">
+                      {cat.name}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        {/* Featured Services */}
+        <section className="mx-auto max-w-7xl px-4 pt-10 sm:px-6 lg:px-8">
+          <div className="mb-5 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5">
+              <Wrench className="size-5 text-primary-text" aria-hidden="true" />
+              <h2 className="text-xl font-bold tracking-tight sm:text-2xl">
+                Dịch vụ nổi bật
+              </h2>
+            </div>
+            <Link
+              href="/services"
+              className="inline-flex items-center gap-1 text-sm font-semibold text-primary-text hover:underline"
+            >
+              Xem tất cả
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </Link>
+          </div>
+
+          {servicesFailed ? (
+            <div className="rounded-xl border border-destructive/40 bg-surface p-8 text-center text-sm text-destructive-text">
+              Không thể tải danh sách dịch vụ. Vui lòng tải lại trang sau ít phút.
+            </div>
+          ) : services.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-surface p-8 text-center text-sm text-muted-foreground">
+              Chưa có dịch vụ nào khả dụng.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {services.map((svc) => {
+                const catKey = svc.category.trim().toUpperCase();
+                const imgSrc = resolveServiceImage(svc, categoryThumbByCode.get(catKey));
+                const ratingInfo = resolveServiceRating(svc);
+                const duration = formatDurationMinutes(svc.estimatedDurationMinutes);
+                return (
+                  <Link
+                    key={svc.id}
+                    href={`/services/${svc.id}`}
+                    className="group flex flex-col overflow-hidden rounded-xl border border-border bg-surface transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-sm"
+                  >
+                    <MediaFrame
+                      src={imgSrc}
+                      alt={svc.name}
+                      aspect="16/10"
+                      fit="cover"
+                      kind="service"
+                      imgClassName="group-hover:scale-[1.03]"
+                    />
+                    <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <Badge variant="secondary" className="text-xs font-medium">
+                            {svc.categoryName ||
+                              categoryNameByCode.get(catKey) ||
+                              resolveServiceCategoryName(svc.category)}
+                          </Badge>
+                          {ratingInfo ? (
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-foreground tabular-nums">
+                              <Star className="size-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+                              {ratingInfo.rating.toFixed(1)}
+                              <span className="font-normal text-muted-foreground">
+                                ({ratingInfo.count})
+                              </span>
+                            </span>
+                          ) : null}
+                        </div>
+                        <h3 className="mt-3 line-clamp-2 text-base font-semibold text-foreground group-hover:text-primary-text">
+                          {svc.name}
+                        </h3>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                          {svc.providerName ? <span>{svc.providerName}</span> : null}
+                          {duration ? (
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="size-3" aria-hidden="true" />
+                              {duration}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                      <div className="mt-4 flex items-center justify-between border-t border-border-subtle pt-3">
+                        <span className="text-base font-bold text-primary-text tabular-nums">
+                          {formatServicePrice(svc)}
+                        </span>
+                        <span className="text-xs font-medium text-muted-foreground group-hover:text-primary-text">
+                          Chi tiết →
+                        </span>
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Featured Products */}
+        <section className="mx-auto max-w-7xl px-4 pt-12 sm:px-6 lg:px-8">
+          <div className="mb-5 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5">
+              <Package className="size-5 text-primary-text" aria-hidden="true" />
+              <h2 className="text-xl font-bold tracking-tight sm:text-2xl">
+                Thiết bị & linh kiện
+              </h2>
+            </div>
+            <Link
+              href="/products"
+              className="inline-flex items-center gap-1 text-sm font-semibold text-primary-text hover:underline"
+            >
+              Xem tất cả
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </Link>
+          </div>
+
+          {productsFailed ? (
+            <div className="rounded-xl border border-destructive/40 bg-surface p-8 text-center text-sm text-destructive-text">
+              Không thể tải danh sách sản phẩm. Vui lòng tải lại trang sau ít phút.
+            </div>
+          ) : products.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-surface p-8 text-center text-sm text-muted-foreground">
+              Chưa có sản phẩm nào khả dụng.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {products.map((prod) => {
+                const ratingInfo = resolveProductRating(prod);
+                return (
+                  <Link
+                    key={prod.id}
+                    href={`/products/${prod.id}`}
+                    className="group flex flex-col overflow-hidden rounded-xl border border-border bg-surface transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-sm"
+                  >
+                    <MediaFrame
+                      src={prod.imageUrl}
+                      alt={prod.name}
+                      aspect="4/3"
+                      fit="contain"
+                      kind="product"
+                      imgClassName="group-hover:scale-[1.03]"
+                    />
+                    <div className="flex flex-1 flex-col justify-between p-3.5 sm:p-4">
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <Badge variant="outline" className="text-xs font-medium">
+                            {prod.brand}
+                          </Badge>
+                          {prod.installable ? (
+                            <Badge className="bg-accent text-accent-foreground text-xs hover:bg-accent">
+                              Hỗ trợ lắp đặt
+                            </Badge>
+                          ) : null}
+                        </div>
+                        <h3 className="mt-3 line-clamp-2 text-base font-semibold text-foreground group-hover:text-primary-text">
+                          {prod.name}
+                        </h3>
+                        <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                          <span className="truncate">{prod.merchantName || ""}</span>
+                          {ratingInfo ? (
+                            <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-foreground tabular-nums">
+                              <Star className="size-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+                              {ratingInfo.rating.toFixed(1)}
+                              <span className="font-normal text-muted-foreground">
+                                ({ratingInfo.count})
+                              </span>
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                      <div className="mt-4 flex items-center justify-between border-t border-border-subtle pt-3">
+                        <span className="text-base font-bold text-primary-text tabular-nums">
+                          {formatVnd(prod.unitPrice)}
+                        </span>
+                        <span className="text-xs font-medium text-muted-foreground">
+                          {prod.availableQty > 0 ? `Còn ${prod.availableQty}` : "Hết hàng"}
+                        </span>
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </section>
       </main>
+
+      <SiteFooter />
     </div>
   );
 }

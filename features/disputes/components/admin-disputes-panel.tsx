@@ -35,6 +35,21 @@ import { normalizeMediaUrl } from "@/shared/api/media-upload";
 
 const TERMINAL_STATUSES = new Set(["RESOLVED", "ESCALATED", "CLOSED"]);
 
+const DISPUTE_CATEGORY_LABELS: Readonly<Record<string, string>> = {
+  QUALITY_ISSUE: "Chất lượng thi công",
+  PRICING_DISPUTE: "Tranh chấp chi phí",
+  NO_SHOW: "Không đến đúng hẹn",
+  DAMAGE: "Hư hỏng tài sản",
+  WARRANTY_ISSUE: "Vấn đề bảo hành",
+  SERVICE_INCOMPLETE: "Thi công chưa hoàn tất",
+  OTHER: "Khác",
+};
+
+function formatDisputeCategory(category: string | null | undefined): string {
+  if (!category) return "Khác";
+  return DISPUTE_CATEGORY_LABELS[category.trim().toUpperCase()] ?? category;
+}
+
 export function AdminDisputesPanel({
   initialDisputes,
   initialNotificationFailed = [],
@@ -396,7 +411,7 @@ export function AdminDisputesPanel({
           const d = row.original;
           return (
             <div className="text-xs">
-              <p className="font-medium">{d.category}</p>
+              <p className="font-medium">{formatDisputeCategory(d.category)}</p>
               <p className="text-muted-foreground">
                 {d.openedStage === "PRE_ACCEPTANCE" ? "Trước nghiệm thu" : "Sau nghiệm thu"}
               </p>

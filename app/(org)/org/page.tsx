@@ -28,21 +28,34 @@ export default async function OrgDashboardPage() {
   const supportsCommerce =
     ctx.activeOrganization.type === "COMMERCE" ||
     ctx.activeOrganization.type === "BOTH";
-  const [bookings, orders, technicians, warranties, categoryLookup] = await Promise.all([
+  const [bookings, ordersResult, technicians, warranties, categoryLookup] = await Promise.all([
     orgOpsApi.listBookings(orgId),
     supportsCommerce
-      ? orgOpsApi.listOrders(orgId).catch(() => [])
-      : Promise.resolve([]),
+      ? orgOpsApi
+          .listOrders(orgId)
+          .then((data) => ({ data, error: false as const }))
+          .catch(() => ({ data: [] as Awaited<ReturnType<typeof orgOpsApi.listOrders>>, error: true as const }))
+      : Promise.resolve({ data: [] as Awaited<ReturnType<typeof orgOpsApi.listOrders>>, error: false as const }),
     orgOpsApi.listTechnicians(orgId),
     orgOpsApi.listWarranties(orgId),
     orgOpsApi.listServiceCategoryLookup(orgId),
   ]);
 
+  const orders = ordersResult.data;
+  const ordersFailed = ordersResult.error;
+
+  const TERMINAL_BOOKING_STATUSES = new Set([
+    "COMPLETED",
+    "ACCEPTED",
+    "CANCELLED",
+    "CLOSED_UNRESOLVED",
+    "REJECTED",
+  ]);
   const activeBookings = bookings.filter(
-    (b) => !["COMPLETED", "CANCELLED"].includes(b.status.toUpperCase())
+    (b) => !TERMINAL_BOOKING_STATUSES.has(b.status.toUpperCase())
   );
-  const completedBookings = bookings.filter(
-    (b) => b.status.toUpperCase() === "COMPLETED"
+  const completedBookings = bookings.filter((b) =>
+    ["COMPLETED", "ACCEPTED"].includes(b.status.toUpperCase())
   );
   const pendingOrders = orders.filter(
     (o) => !["DELIVERED", "COMPLETED", "CANCELLED"].includes(o.status.toUpperCase())
@@ -84,14 +97,27 @@ export default async function OrgDashboardPage() {
           <div className="p-4 sm:p-5 space-y-1">
             <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
               <span>Đơn hàng linh kiện</span>
-              <Package className="h-4 w-4 text-primary" />
+              <Package className="h-4 w-4 text-primary-text" />
             </div>
-            <p className="text-2xl font-bold tracking-tight tabular-nums text-foreground">
-              {orders.length}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {pendingOrders.length} đơn cần xử lý
-            </p>
+            {ordersFailed ? (
+              <>
+                <p className="text-base font-semibold text-destructive-text">Không thể tải</p>
+                <p className="text-xs text-muted-foreground">
+                  <Link href="/org/commerce?tab=orders" className="text-primary-text hover:underline">
+                    Mở mục đơn hàng để thử lại
+                  </Link>
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-2xl font-bold tracking-tight tabular-nums text-foreground">
+                  {orders.length}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {pendingOrders.length} đơn cần xử lý
+                </p>
+              </>
+            )}
           </div>
         ) : null}
 
@@ -194,7 +220,14 @@ export default async function OrgDashboardPage() {
                   Tất cả
                 </Link>
               </div>
-              {orders.length === 0 ? (
+              {ordersFailed ? (
+                <p className="text-xs text-destructive-text py-2">
+                  Không thể tải danh sách đơn hàng.{" "}
+                  <Link href="/org/commerce?tab=orders" className="underline">
+                    Thử lại
+                  </Link>
+                </p>
+              ) : orders.length === 0 ? (
                 <p className="text-xs text-muted-foreground py-2">
                   Chưa có đơn hàng linh kiện nào.
                 </p>
