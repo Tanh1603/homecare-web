@@ -153,6 +153,7 @@ const PAYMENT_STATUS_LABELS: Record<string, string> = {
   UNPAID: "Chưa thanh toán",
   PENDING: "Chờ thanh toán",
   PAID: "Đã thanh toán",
+  SUCCEEDED: "Đã thanh toán",
   REFUNDED: "Đã hoàn tiền",
   FAILED: "Thanh toán thất bại",
 };
@@ -1374,7 +1375,7 @@ export function AiExpandableOrderCard({ block }: { block: AiUiBlock }) {
     const parts = (subtitle ?? "").split("·").map((s) => s.trim()).filter(Boolean);
     const localized = parts.map((p) => {
       const upper = p.toUpperCase();
-      return PAYMENT_STATUS_LABELS[upper] ?? p;
+      return ORDER_STATUS_LABELS[upper] ?? PAYMENT_STATUS_LABELS[upper] ?? p;
     });
     if (priceVnd != null) localized.push(formatVnd(priceVnd));
     return localized.join(" · ");
