@@ -16,7 +16,9 @@ async function proxyToGateway(
   const { path } = await context.params;
   const targetPath = `/${path.join("/")}${request.nextUrl.search}`;
   const baseUrl =
-    process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080/api/v1";
+    process.env.INTERNAL_API_BASE_URL ||
+    process.env.NEXT_PUBLIC_API_BASE_URL ||
+    "http://localhost:8080/api/v1";
   const targetUrl = `${baseUrl.replace(/\/$/, "")}${targetPath}`;
 
   const authStart = performance.now();
