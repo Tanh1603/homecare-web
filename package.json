@@ -4,6 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:env": "node --env-file=.env.dev ./node_modules/next/dist/bin/next dev -p 3000",
+    "dev:test": "node --env-file=.env.test ./node_modules/next/dist/bin/next dev -p 3001",
+    "dev:prod": "node --env-file=.env.prod ./node_modules/next/dist/bin/next dev -p 3000",
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
