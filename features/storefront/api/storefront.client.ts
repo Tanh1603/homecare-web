@@ -250,7 +250,7 @@ export interface AiMessageTurnView {
   reply_kind?: string | null;
   requested_fields?: string[];
   ui_blocks?: AiUiBlock[];
-  status: "QUEUED" | "RUNNING" | "STREAMING" | "COMPLETED" | "FAILED" | "CANCELLED";
+  status: "QUEUED" | "RUNNING" | "STREAMING" | "COMPLETED" | "FAILED" | "CANCELLED" | "TIMED_OUT";
   created_at: string;
   completed_at?: string | null;
 }
@@ -269,7 +269,7 @@ export interface AiRunView {
   message_id?: string;
   version?: number;
   reply?: string | null;
-  status: "QUEUED" | "RUNNING" | "STREAMING" | "COMPLETED" | "FAILED" | "CANCELLED";
+  status: "QUEUED" | "RUNNING" | "STREAMING" | "COMPLETED" | "FAILED" | "CANCELLED" | "TIMED_OUT";
   ui_blocks?: AiUiBlock[];
 }
 
@@ -928,6 +928,7 @@ export const customerClientApi = {
       message: string;
       address_id?: string | null;
       new_task?: boolean;
+      retry_failed?: boolean;
       turn_type?: "text" | "selection" | "control";
       selection_kind?: string | null;
       selected_ref?: string | null;
