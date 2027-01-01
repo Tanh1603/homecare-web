@@ -43,7 +43,9 @@ export async function gatewayFetchWithMeta<T>(
   options: GatewayFetchOptions = {}
 ): Promise<GatewayFetchResult<T>> {
   const baseUrl =
-    process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080/api/v1";
+    process.env.INTERNAL_API_BASE_URL ||
+    process.env.NEXT_PUBLIC_API_BASE_URL ||
+    "http://localhost:8080/api/v1";
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const url = `${baseUrl.replace(/\/$/, "")}${normalizedPath}`;
   const method = options.method ?? "GET";

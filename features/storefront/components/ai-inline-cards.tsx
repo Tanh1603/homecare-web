@@ -137,6 +137,39 @@ export function formatBookingStatusVi(status?: string | null): string {
   return BOOKING_STATUS_LABELS[upper] ?? status;
 }
 
+const ORDER_STATUS_LABELS: Record<string, string> = {
+  PENDING_PAYMENT: "Chờ thanh toán",
+  CONFIRMED: "Đã xác nhận",
+  PAID: "Đã thanh toán",
+  PARTIALLY_FULFILLED: "Giao một phần",
+  DELIVERED: "Đã giao hàng",
+  FULFILLED: "Đã hoàn tất giao hàng",
+  CANCELLED: "Đã hủy",
+  EXPIRED: "Đã hết hạn",
+  REFUNDED: "Đã hoàn tiền",
+};
+
+const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  UNPAID: "Chưa thanh toán",
+  PENDING: "Chờ thanh toán",
+  PAID: "Đã thanh toán",
+  SUCCEEDED: "Đã thanh toán",
+  REFUNDED: "Đã hoàn tiền",
+  FAILED: "Thanh toán thất bại",
+};
+
+export function formatOrderStatusVi(status?: string | null): string {
+  if (!status) return "Chờ xử lý";
+  const upper = status.trim().toUpperCase();
+  return ORDER_STATUS_LABELS[upper] ?? status;
+}
+
+export function formatPaymentStatusVi(status?: string | null): string {
+  if (!status) return "Chờ xử lý";
+  const upper = status.trim().toUpperCase();
+  return PAYMENT_STATUS_LABELS[upper] ?? status;
+}
+
 function inferPresetFromPrompt(prompt?: string | null): BookingPresetSlot {
   const lower = (prompt ?? "").toLowerCase();
   if (lower.includes("chiều mai") || lower.includes("chieu mai")) {
@@ -1337,20 +1370,29 @@ export function AiExpandableOrderCard({ block }: { block: AiUiBlock }) {
     enabled: expanded && Boolean(resourceId),
   });
 
+  const displayStatus = liveOrder?.status ?? status;
+  const displaySubtitle = React.useMemo(() => {
+    const parts = (subtitle ?? "").split("·").map((s) => s.trim()).filter(Boolean);
+    const localized = parts.map((p) => {
+      const upper = p.toUpperCase();
+      return ORDER_STATUS_LABELS[upper] ?? PAYMENT_STATUS_LABELS[upper] ?? p;
+    });
+    if (priceVnd != null) localized.push(formatVnd(priceVnd));
+    return localized.join(" · ");
+  }, [subtitle, priceVnd]);
+
   return (
     <div className="rounded-xl border border-border bg-surface p-3 text-xs space-y-2">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate font-semibold text-foreground">{title}</p>
           <p className="truncate text-[11px] text-muted-foreground">
-            {[subtitle, priceVnd != null ? formatVnd(priceVnd) : null]
-              .filter(Boolean)
-              .join(" · ")}
+            {displaySubtitle}
           </p>
         </div>
-        {status ? (
+        {displayStatus ? (
           <Badge variant="outline" className="shrink-0 text-[10px]">
-            {liveOrder?.status ?? status}
+            {formatOrderStatusVi(displayStatus)}
           </Badge>
         ) : null}
       </div>
@@ -1361,10 +1403,10 @@ export function AiExpandableOrderCard({ block }: { block: AiUiBlock }) {
             <Skeleton className="h-10 w-full" />
           ) : liveOrder ? (
             <div className="rounded-lg bg-surface-secondary/60 p-2 space-y-0.5">
-              <p>Trạng thái đơn: <span className="font-medium text-foreground">{liveOrder.status}</span></p>
+              <p>Trạng thái đơn: <span className="font-medium text-foreground">{formatOrderStatusVi(liveOrder.status)}</span></p>
               {liveOrder.paymentMethod ? (
                 <p className="text-muted-foreground">
-                  Thanh toán: {liveOrder.paymentMethod} ({liveOrder.paymentStatus || "Chờ xử lý"})
+                  Thanh toán: {liveOrder.paymentMethod} ({formatPaymentStatusVi(liveOrder.paymentStatus)})
                 </p>
               ) : null}
               {liveOrder.totalAmount != null ? (
