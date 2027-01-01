@@ -16,7 +16,7 @@ services:
         - next_env
     image: homecare/web:${WEB_IMAGE_TAG:-${HOMECARE_ENV:-dev}}
     env_file:
-      - path: ${WEB_ENV_FILE:-.env.dev}
+      - path: ${WEB_ENV_FILE:-.env.${HOMECARE_ENV:-dev}}
         required: true
     environment:
       NODE_ENV: production
@@ -37,7 +37,7 @@ services:
 
 secrets:
   next_env:
-    file: ${WEB_ENV_FILE:-.env.dev}
+    file: ${WEB_ENV_FILE:-.env.${HOMECARE_ENV:-dev}}
 
 networks:
   shared:
