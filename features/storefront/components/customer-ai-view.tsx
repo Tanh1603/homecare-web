@@ -282,18 +282,29 @@ function extractConciseLead(
 
 function ScannableAiReply({
   text,
+  leadText,
   blocks,
   defaultCollapsed = false,
 }: {
   text: string;
+  leadText?: string | null;
   blocks?: AiUiBlock[];
   defaultCollapsed?: boolean;
 }) {
   const [showRawText, setShowRawText] = React.useState(false);
-  const { lead, hasExtraDetail } = React.useMemo(
-    () => extractConciseLead(text, blocks),
-    [text, blocks]
-  );
+  const { lead, hasExtraDetail } = React.useMemo(() => {
+    const serverLead = leadText?.trim();
+    if (serverLead) {
+      const hasRichCards = Boolean(
+        blocks?.some((b) => STRUCTURED_DATA_CARD_TYPES.has(b.type))
+      );
+      return {
+        lead: serverLead,
+        hasExtraDetail: hasRichCards && text.trim().length > serverLead.length + 40,
+      };
+    }
+    return extractConciseLead(text, blocks);
+  }, [leadText, text, blocks]);
 
   if (!hasExtraDetail || showRawText) {
     return (
@@ -2163,6 +2174,7 @@ export function CustomerAiView() {
                               <div className="space-y-1.5">
                                 <ScannableAiReply
                                   text={turn.reply}
+                                  leadText={turn.lead_text}
                                   blocks={turn.ui_blocks}
                                   defaultCollapsed={
                                     !isLatestTurn && turn.reply.length > 1000
