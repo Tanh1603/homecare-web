@@ -204,6 +204,11 @@ export function AiExpandableServiceCard({
   const ratingAvg = numVal(block.rating_avg);
   const reviewCount = numVal(block.review_count);
   const durationMin = numVal(block.duration_minutes);
+  const coverageMatched =
+    typeof block.coverage_matched === "boolean" ? block.coverage_matched : null;
+  const isBookable =
+    block.bookable !== false && coverageMatched !== false;
+  const slotUnverified = block.slot_verified === false;
 
   const { data: detail, isLoading: detailLoading } = useQuery({
     queryKey: ["ai-inline-service-detail", resourceId],
@@ -259,7 +264,28 @@ export function AiExpandableServiceCard({
             Giá cố định
           </Badge>
         )}
+        {coverageMatched === true ? (
+          <Badge
+            variant="outline"
+            className="h-5 border-emerald-500/40 bg-emerald-500/10 px-1.5 text-[10px] text-emerald-700 dark:text-emerald-300"
+          >
+            Phục vụ khu vực bạn
+          </Badge>
+        ) : coverageMatched === false ? (
+          <Badge
+            variant="outline"
+            className="h-5 border-amber-500/40 bg-amber-500/10 px-1.5 text-[10px] text-amber-800 dark:text-amber-200"
+          >
+            Ngoài khu vực phục vụ
+          </Badge>
+        ) : null}
       </div>
+
+      {slotUnverified ? (
+        <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200">
+          Chưa xác nhận được lịch trống theo giờ cụ thể — bạn có thể chọn khung giờ phù hợp khi gửi yêu cầu đặt lịch.
+        </p>
+      ) : null}
 
       {expanded ? (
         <div className="space-y-2.5 border-t border-border pt-2.5 text-xs">
@@ -351,7 +377,14 @@ export function AiExpandableServiceCard({
               </>
             )}
           </Button>
-          {!hasCompletedBooking ? (
+          {!isBookable ? (
+            <Badge
+              variant="outline"
+              className="h-7 border-amber-500/40 bg-amber-500/10 px-2 text-[11px] text-amber-800 dark:text-amber-200"
+            >
+              Ngoài khu vực — chỉ tham khảo
+            </Badge>
+          ) : !hasCompletedBooking ? (
             <Button
               type="button"
               size="sm"

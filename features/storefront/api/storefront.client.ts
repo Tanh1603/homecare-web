@@ -247,6 +247,7 @@ export interface AiMessageTurnView {
   prompt: string;
   attachments?: AiTurnAttachment[];
   reply?: string | null;
+  lead_text?: string | null;
   reply_kind?: string | null;
   requested_fields?: string[];
   ui_blocks?: AiUiBlock[];
@@ -269,6 +270,7 @@ export interface AiRunView {
   message_id?: string;
   version?: number;
   reply?: string | null;
+  lead_text?: string | null;
   status: "QUEUED" | "RUNNING" | "STREAMING" | "COMPLETED" | "FAILED" | "CANCELLED" | "TIMED_OUT";
   ui_blocks?: AiUiBlock[];
 }
