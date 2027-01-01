@@ -143,6 +143,7 @@ interface SendTurnPayload {
   address_id?: string | null;
   images?: PendingAiImage[];
   uploadedAttachments?: AiTurnAttachment[];
+  retryFailed?: boolean;
 }
 
 function buildSendPayloadSignature(payload: SendTurnPayload): string {
@@ -188,19 +189,6 @@ function humanizeLegacyEnums(raw: string): string {
   return raw.replace(
     /\b(WATER_PURIFIER|WASHING_MACHINE|FRIDGE|AC|ACTIVE|INACTIVE|NO_FEE|CREDIT_FULL|WAIVED_ON_PROCEED|NON_CREDITABLE)\b/g,
     (match) => LEGACY_AI_ENUM_LABELS[match] ?? match
-  );
-}
-
-const CONVERSATION_TOO_LONG_TEXT =
-  "Cuộc trò chuyện này đã quá dài để xử lý tiếp. Bạn vui lòng tạo cuộc trò chuyện mới nhé.";
-
-function isConversationTooLongText(text?: string | null): boolean {
-  if (!text) return false;
-  const lower = text.toLowerCase();
-  return (
-    lower.includes("quá dài để xử lý") ||
-    lower.includes("usagelimitexceeded") ||
-    lower.includes("conversation_too_long")
   );
 }
 
@@ -724,50 +712,39 @@ function AiSecondaryBlockCard({
 function AiTaskStatus({
   status,
   statusLabel,
-  isTooLong = false,
+  errorText,
   onRetry,
-  onNewChat,
 }: {
-  status: "QUEUED" | "RUNNING" | "STREAMING" | "FAILED" | "CANCELLED";
+  status: "QUEUED" | "RUNNING" | "STREAMING" | "FAILED" | "CANCELLED" | "TIMED_OUT";
   statusLabel?: string | null;
-  isTooLong?: boolean;
+  errorText?: string | null;
   onRetry?: () => void;
-  onNewChat?: () => void;
 }) {
   const isWorking =
     status === "QUEUED" || status === "RUNNING" || status === "STREAMING";
+  const isRetriable =
+    status === "FAILED" || status === "TIMED_OUT" || status === "CANCELLED";
   return (
     <div
       className={`inline-flex flex-wrap items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm ${
-        status === "FAILED"
-          ? isTooLong
-            ? "border-amber-500/40 bg-amber-500/10 text-foreground"
-            : "border-destructive/40 bg-destructive/5 text-destructive"
+        status === "FAILED" || status === "TIMED_OUT"
+          ? "border-destructive/40 bg-destructive/5 text-destructive"
           : "border-border/70 bg-muted/40 text-muted-foreground"
       }`}
     >
       {isWorking ? <Spinner className="size-4 text-primary" /> : null}
       <span>
         {status === "FAILED"
-          ? isTooLong
-            ? CONVERSATION_TOO_LONG_TEXT
-            : "Trợ lý gặp lỗi khi xử lý lượt này. Bạn có thể thử gửi lại."
-          : status === "CANCELLED"
-            ? "Lượt xử lý đã bị hủy."
-            : statusLabel || "Trợ lý đang phân tích yêu cầu..."}
+          ? errorText?.trim() ||
+            "Trợ lý gặp lỗi khi xử lý lượt này. Bạn có thể thử gửi lại."
+          : status === "TIMED_OUT"
+            ? errorText?.trim() ||
+              "Lượt xử lý đã quá thời gian chờ. Bạn có thể thử gửi lại."
+            : status === "CANCELLED"
+              ? "Lượt xử lý đã bị hủy."
+              : statusLabel || "Trợ lý đang phân tích yêu cầu..."}
       </span>
-      {status === "FAILED" && isTooLong && onNewChat ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="default"
-          className="h-7 gap-1.5 rounded-lg px-3 text-xs"
-          onClick={onNewChat}
-        >
-          <MessageSquarePlus className="size-3.5" aria-hidden="true" />
-          Tạo chat mới
-        </Button>
-      ) : status === "FAILED" && onRetry ? (
+      {isRetriable && onRetry ? (
         <Button
           type="button"
           size="sm"
@@ -1176,6 +1153,34 @@ export function CustomerAiView() {
                 name: img.name,
                 mime_type: img.mimeType,
               }));
+      // In-place retry of an existing failed/cancelled/timed-out turn:
+      // do NOT append a duplicate optimistic user bubble; clear the old error banner in-place.
+      if (payload.retryFailed && payload.messageId && activeId) {
+        setClarificationHint(null);
+        queryClient.setQueryData<AiConversationMessagesView>(
+          ["customer-ai-messages", activeId],
+          (prev) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              busy: true,
+              items: prev.items.map((t) =>
+                t.message_id === payload.messageId
+                  ? {
+                      ...t,
+                      status: "QUEUED",
+                      reply: null,
+                      ui_blocks: [],
+                      completed_at: null,
+                    }
+                  : t
+              ),
+            };
+          }
+        );
+        return;
+      }
+
       // Optimistic UI: clear composer immediately and render user bubble + assistant loader.
       setDraft("");
       setPendingImages([]);
@@ -1281,6 +1286,7 @@ export function CustomerAiView() {
         message_id: messageId,
         expected_version: expectedVersion,
         message: payload.text,
+        retry_failed: payload.retryFailed ? true : undefined,
         turn_type: payload.turn_type ?? "text",
         selection_kind: payload.selection_kind ?? undefined,
         selected_ref: payload.selected_ref ?? undefined,
@@ -1306,8 +1312,30 @@ export function CustomerAiView() {
         ["customer-ai-messages", convId],
         (prev) => {
           const existing = prev?.items ?? [];
+          const isActive =
+            run.status === "QUEUED" ||
+            run.status === "RUNNING" ||
+            run.status === "STREAMING";
           if (existing.some((t) => t.message_id === messageId)) {
-            return prev;
+            return {
+              conversation_id: convId,
+              version: run.version ?? prev?.version ?? 0,
+              busy: isActive,
+              active_run_id: isActive ? run.run_id : null,
+              items: existing.map((t) =>
+                t.message_id === messageId
+                  ? {
+                      ...t,
+                      run_id: run.run_id,
+                      status: run.status,
+                      reply: run.reply ?? null,
+                      ui_blocks: run.ui_blocks ?? [],
+                      completed_at: null,
+                    }
+                  : t
+              ),
+              has_more: prev?.has_more ?? false,
+            };
           }
           const nextVersion = run.version ?? (prev?.version ?? 0) + 1;
           const nextTurn = {
@@ -1354,6 +1382,11 @@ export function CustomerAiView() {
       setOptimisticTurn((prev) =>
         prev ? { ...prev, status: "failed", errorMessage: msg } : null
       );
+      if (activeId) {
+        void queryClient.invalidateQueries({
+          queryKey: ["customer-ai-messages", activeId],
+        });
+      }
     },
   });
 
@@ -1898,9 +1931,6 @@ export function CustomerAiView() {
                   <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 px-4 py-6 sm:px-6">
                     {turns.map((turn, turnIdx) => {
                       const isLatestTurn = turnIdx === turns.length - 1;
-                      const isTooLongError =
-                        turn.status === "FAILED" &&
-                        isConversationTooLongText(turn.reply);
                       return (
                       <MessageScrollerItem
                         key={turn.message_id}
@@ -1921,11 +1951,20 @@ export function CustomerAiView() {
                           </div>
 
                           <div className="min-w-0 flex-1 space-y-3">
-                            {isTooLongError ? (
+                            {turn.status === "FAILED" ||
+                            turn.status === "TIMED_OUT" ||
+                            turn.status === "CANCELLED" ? (
                               <AiTaskStatus
-                                status="FAILED"
-                                isTooLong
-                                onNewChat={() => createMut.mutate()}
+                                status={turn.status}
+                                errorText={turn.reply}
+                                onRetry={() =>
+                                  sendMut.mutate({
+                                    text: turn.prompt,
+                                    messageId: turn.message_id,
+                                    retryFailed: true,
+                                    uploadedAttachments: turn.attachments,
+                                  })
+                                }
                               />
                             ) : turn.reply ? (
                               <div className="space-y-1.5">
@@ -1962,16 +2001,6 @@ export function CustomerAiView() {
                                     ? streamProgress.statusLabel
                                     : null
                                 }
-                                onRetry={
-                                  turn.status === "FAILED"
-                                    ? () =>
-                                        sendMut.mutate({
-                                          text: turn.prompt,
-                                          uploadedAttachments: turn.attachments,
-                                        })
-                                    : undefined
-                                }
-                                onNewChat={() => createMut.mutate()}
                               />
                             )}
 
