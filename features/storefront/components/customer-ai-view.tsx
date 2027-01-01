@@ -179,6 +179,14 @@ const LEGACY_AI_ENUM_LABELS: Record<string, string> = {
   AC: "Máy lạnh",
   ACTIVE: "Đang hoạt động",
   INACTIVE: "Ngừng hoạt động",
+  EXPIRED: "Đã hết hạn",
+  VALID: "Còn hiệu lực",
+  PRODUCT_MANUFACTURER: "Bảo hành nhà sản xuất",
+  SERVICE_WARRANTY: "Bảo hành dịch vụ",
+  MANUFACTURER: "Nhà sản xuất",
+  PROVIDER: "Đơn vị dịch vụ",
+  VERIFIED: "Đã xác minh",
+  UNVERIFIED: "Chưa xác minh",
   NO_FEE: "Miễn phí khảo sát",
   CREDIT_FULL: "Khấu trừ 100% khi thi công",
   WAIVED_ON_PROCEED: "Miễn phí khi đồng ý thi công",
@@ -186,9 +194,138 @@ const LEGACY_AI_ENUM_LABELS: Record<string, string> = {
 };
 
 function humanizeLegacyEnums(raw: string): string {
-  return raw.replace(
-    /\b(WATER_PURIFIER|WASHING_MACHINE|FRIDGE|AC|ACTIVE|INACTIVE|NO_FEE|CREDIT_FULL|WAIVED_ON_PROCEED|NON_CREDITABLE)\b/g,
+  const withLabels = raw.replace(
+    /\b(WATER_PURIFIER|WASHING_MACHINE|FRIDGE|AC|ACTIVE|INACTIVE|EXPIRED|VALID|PRODUCT_MANUFACTURER|SERVICE_WARRANTY|MANUFACTURER|PROVIDER|VERIFIED|UNVERIFIED|NO_FEE|CREDIT_FULL|WAIVED_ON_PROCEED|NON_CREDITABLE)\b/g,
     (match) => LEGACY_AI_ENUM_LABELS[match] ?? match
+  );
+  // Format raw ISO-8601 UTC timestamps into readable Vietnam local time (dd/MM/yyyy HH:mm).
+  return withLabels.replace(
+    /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})\b/g,
+    (iso) => {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return iso;
+      return new Intl.DateTimeFormat("vi-VN", {
+        timeZone: "Asia/Ho_Chi_Minh",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(d);
+    }
+  );
+}
+
+const STRUCTURED_DATA_CARD_TYPES = new Set([
+  "service_card",
+  "product_card",
+  "warranty_card",
+  "maintenance_card",
+  "booking_card",
+  "order_card",
+  "quotation_card",
+  "diagnostic_card",
+  "maintenance_plan",
+]);
+
+function extractConciseLead(
+  rawText: string,
+  blocks?: AiUiBlock[]
+): { lead: string; hasExtraDetail: boolean } {
+  const normalized = humanizeLegacyEnums(rawText).trim();
+  const hasRichCards = Boolean(
+    blocks?.some((b) => STRUCTURED_DATA_CARD_TYPES.has(b.type))
+  );
+  if (!hasRichCards) {
+    return { lead: normalized, hasExtraDetail: false };
+  }
+  const paragraphs = normalized
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  // Keep only the opening 1–2 concise narrative paragraphs (drop raw bullet dumps,
+  // page counters, and redundant "mở thẻ bên dưới" footers because cards render directly below).
+  const leadParagraphs: string[] = [];
+  for (const para of paragraphs) {
+    const isBulletDump =
+      para.includes("\n• ") ||
+      para.startsWith("• ") ||
+      para.startsWith("- ") ||
+      /^Trang\s+\d+\/\d+\.?$/i.test(para) ||
+      /^(Dịch vụ|Đơn hàng|Chi tiết đơn hàng|Lịch hẹn|Báo giá|Hồ sơ bảo hành|Lịch bảo dưỡng|Sản phẩm|Thiết bị|Đánh giá sơ bộ thiết bị)/i.test(
+        para
+      ) ||
+      /^Bạn có thể mở thẻ bên dưới/i.test(para);
+    if (isBulletDump) {
+      if (leadParagraphs.length > 0) break;
+      continue;
+    }
+    leadParagraphs.push(para);
+    if (leadParagraphs.length >= 2) break;
+  }
+  if (leadParagraphs.length === 0) {
+    const hasHazard = blocks?.some(
+      (b) => b.type === "diagnostic_card" && b.safety_status === "hazard"
+    );
+    const fallback = hasHazard
+      ? "Cảnh báo an toàn: vui lòng thực hiện ngay các bước bảo vệ bên dưới trước khi tiếp tục."
+      : "Dưới đây là thông tin chi tiết được truy xuất từ hệ thống HomeCare:";
+    return { lead: fallback, hasExtraDetail: normalized.length > 80 };
+  }
+  const lead = leadParagraphs.join("\n\n");
+  return {
+    lead,
+    hasExtraDetail: normalized.length > lead.length + 40,
+  };
+}
+
+function ScannableAiReply({
+  text,
+  blocks,
+  defaultCollapsed = false,
+}: {
+  text: string;
+  blocks?: AiUiBlock[];
+  defaultCollapsed?: boolean;
+}) {
+  const [showRawText, setShowRawText] = React.useState(false);
+  const { lead, hasExtraDetail } = React.useMemo(
+    () => extractConciseLead(text, blocks),
+    [text, blocks]
+  );
+
+  if (!hasExtraDetail || showRawText) {
+    return (
+      <div className="space-y-1.5">
+        <FormattedAiReply
+          text={text}
+          defaultCollapsed={!showRawText && defaultCollapsed}
+        />
+        {hasExtraDetail ? (
+          <button
+            type="button"
+            onClick={() => setShowRawText(false)}
+            className="text-xs font-medium text-muted-foreground transition-colors hover:text-primary"
+          >
+            Thu gọn về dạng thẻ
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <FormattedAiReply text={lead} defaultCollapsed={false} />
+      <button
+        type="button"
+        onClick={() => setShowRawText(true)}
+        className="text-xs font-medium text-muted-foreground transition-colors hover:text-primary"
+      >
+        Xem chi tiết dạng văn bản
+      </button>
+    </div>
   );
 }
 
@@ -509,9 +646,9 @@ function AiSecondaryBlockCard({
       : [];
     return (
       <div
-        className={`space-y-3 rounded-2xl border p-4 text-sm ${
+        className={`space-y-3.5 rounded-2xl border p-4 text-sm ${
           isHazard
-            ? "border-destructive/50 bg-destructive/5"
+            ? "border-destructive/50 border-l-4 border-l-destructive bg-destructive/5"
             : "border-border/80 bg-surface shadow-xs"
         }`}
       >
@@ -538,56 +675,67 @@ function AiSecondaryBlockCard({
           </Badge>
         </div>
 
-        {observations.length > 0 ? (
-          <div className="space-y-1">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Ghi nhận
-            </p>
-            <ul className="list-disc space-y-1 pl-4 text-sm text-foreground/90">
-              {observations.map((obs, i) => (
-                <li key={i}>{obs}</li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+        <div className="grid gap-3 md:grid-cols-3">
+          {observations.length > 0 ? (
+            <div className="space-y-1.5 rounded-xl border border-border/60 bg-background/70 p-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Triệu chứng ghi nhận
+              </p>
+              <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-foreground/90">
+                {observations.map((obs, i) => (
+                  <li key={i}>{obs}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
-        {causes.length > 0 ? (
-          <div className="space-y-1">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Nguyên nhân có thể
-            </p>
-            <ul className="list-disc space-y-1 pl-4 text-sm text-foreground/90">
-              {causes.map((c, i) => (
-                <li key={i}>{c}</li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+          {causes.length > 0 ? (
+            <div className="space-y-1.5 rounded-xl border border-border/60 bg-background/70 p-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Nguyên nhân giả định
+              </p>
+              <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-foreground/90">
+                {causes.map((c, i) => (
+                  <li key={i}>{c}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
-        {missing.length > 0 ? (
-          <div className="space-y-1">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Thông tin cần bổ sung
-            </p>
-            <ul className="list-disc space-y-1 pl-4 text-sm text-muted-foreground">
-              {missing.map((m, i) => (
-                <li key={i}>{m}</li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-
-        {nextStep ? (
-          <div
-            className={`rounded-xl px-3 py-2.5 text-sm font-medium ${
-              isHazard
-                ? "bg-destructive/10 text-destructive"
-                : "bg-muted/60 text-foreground"
-            }`}
-          >
-            Bước tiếp theo: {nextStep}
-          </div>
-        ) : null}
+          {nextStep || missing.length > 0 ? (
+            <div
+              className={`space-y-1.5 rounded-xl border p-3 ${
+                isHazard
+                  ? "border-destructive/40 bg-destructive/10"
+                  : "border-primary/20 bg-primary/5"
+              }`}
+            >
+              <p
+                className={`text-[11px] font-semibold uppercase tracking-wide ${
+                  isHazard ? "text-destructive" : "text-primary"
+                }`}
+              >
+                Khuyến nghị xử lý
+              </p>
+              {nextStep ? (
+                <p
+                  className={`text-xs font-medium leading-relaxed ${
+                    isHazard ? "text-destructive" : "text-foreground"
+                  }`}
+                >
+                  {nextStep}
+                </p>
+              ) : null}
+              {missing.length > 0 ? (
+                <ul className="list-disc space-y-1 pl-4 text-xs text-muted-foreground">
+                  {missing.map((m, i) => (
+                    <li key={i}>{m}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
 
         {rawSources.length > 0 ? (
           <div className="space-y-2 border-t border-border/60 pt-3">
@@ -662,25 +810,47 @@ function AiSecondaryBlockCard({
 
   if (block.type === "warranty_card" || block.type === "maintenance_card") {
     const dueOrEnd = strVal(block.ends_on) || strVal(block.due_on);
+    const displayTitle = humanizeLegacyEnums(title);
+    const displaySubtitle = subtitle ? humanizeLegacyEnums(subtitle) : null;
+    const displayStatus = status ? humanizeLegacyEnums(status) : null;
+    const isExpired = Boolean(
+      displayStatus && /hết hạn|expired/i.test(displayStatus)
+    );
+    const isActive = Boolean(
+      displayStatus && /hoạt động|hiệu lực|active|valid/i.test(displayStatus)
+    );
     return (
       <div className="flex flex-col gap-2.5 rounded-xl border border-border/80 bg-surface px-3.5 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <div
+            className={`flex size-8 shrink-0 items-center justify-center rounded-lg ${
+              isExpired
+                ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                : "bg-primary/10 text-primary"
+            }`}
+          >
             <ShieldCheck className="size-4" aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <p className="truncate font-medium text-foreground">{title}</p>
+            <p className="truncate font-medium text-foreground">
+              {displayTitle}
+            </p>
             <p className="truncate text-xs text-muted-foreground">
-              {[subtitle, dueOrEnd ? `Hạn: ${dueOrEnd}` : null]
+              {[displaySubtitle, dueOrEnd ? `Hạn: ${dueOrEnd}` : null]
                 .filter(Boolean)
                 .join(" · ")}
             </p>
           </div>
         </div>
         <div className="flex shrink-0 items-center justify-end gap-2">
-          {status ? (
-            <Badge variant="outline" className="text-[11px]">
-              {status}
+          {displayStatus ? (
+            <Badge
+              variant={
+                isExpired ? "destructive" : isActive ? "default" : "outline"
+              }
+              className="rounded-full px-2.5 text-[11px]"
+            >
+              {displayStatus}
             </Badge>
           ) : null}
           {block.type === "maintenance_card" ? (
@@ -691,13 +861,36 @@ function AiSecondaryBlockCard({
               disabled={disabled}
               className="h-9 rounded-lg px-3 text-xs sm:h-8"
               onClick={() =>
-                onQuickPrompt(`Tìm dịch vụ bảo dưỡng cho ${title}`)
+                onQuickPrompt(`Tìm dịch vụ bảo dưỡng cho ${displayTitle}`)
               }
             >
               Đặt dịch vụ
             </Button>
           ) : null}
         </div>
+      </div>
+    );
+  }
+
+  if (block.type === "quick_replies") {
+    const items = strArray(block.items);
+    if (items.length === 0) return null;
+    return (
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <span className="text-[11px] font-medium text-muted-foreground">
+          {title || "Bước tiếp theo"}:
+        </span>
+        {items.map((label, i) => (
+          <button
+            key={i}
+            type="button"
+            disabled={disabled}
+            onClick={() => onQuickPrompt(label)}
+            className="rounded-full border border-border/80 bg-surface px-3 py-1.5 text-xs font-medium text-foreground transition-all hover:-translate-y-px hover:border-primary/60 hover:bg-primary/5 hover:text-primary disabled:pointer-events-none disabled:opacity-50"
+          >
+            {label}
+          </button>
+        ))}
       </div>
     );
   }
@@ -1968,8 +2161,9 @@ export function CustomerAiView() {
                               />
                             ) : turn.reply ? (
                               <div className="space-y-1.5">
-                                <FormattedAiReply
+                                <ScannableAiReply
                                   text={turn.reply}
+                                  blocks={turn.ui_blocks}
                                   defaultCollapsed={
                                     !isLatestTurn && turn.reply.length > 1000
                                   }
