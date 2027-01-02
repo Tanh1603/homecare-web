@@ -39,6 +39,7 @@ import {
   slotsFromSuggestedWindows,
   type BookingPresetSlot,
 } from "@/features/storefront/lib/booking-time-slot";
+import { formatBookingServiceName } from "@/features/org-ops/lib/service-labels";
 import {
   formatDurationMinutes,
   formatInspectionFeePolicy,
@@ -1170,7 +1171,14 @@ function BookingHistoryWorkspace({
                     <CardContent className="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                         <div className="flex flex-wrap items-center gap-2">
-                          <StatusBadge status={bk.status} domain="booking" />
+                          <StatusBadge
+                            status={
+                              bk.status === "REQUESTED" && bk.providerId
+                                ? "Chờ đơn vị điều phối KTV"
+                                : bk.status
+                            }
+                            domain="booking"
+                          />
                           <span className="font-mono text-xs text-muted-foreground">
                             {bk.bookingCode || bk.id.slice(0, 8)}
                           </span>
@@ -1179,7 +1187,7 @@ function BookingHistoryWorkspace({
                           href={`/bookings/${bk.id}`}
                           className="font-semibold text-foreground hover:text-primary-text"
                         >
-                          {bk.serviceName || "Dịch vụ HomeCare"}
+                          {formatBookingServiceName(bk.serviceName ?? "") || "Dịch vụ HomeCare"}
                         </Link>
                         {bk.providerName ? (
                           <p className="text-xs text-muted-foreground">{bk.providerName}</p>

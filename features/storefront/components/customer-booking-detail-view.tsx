@@ -30,6 +30,7 @@ import {
   formatVnWindowLabel,
   getBookingDateBounds,
 } from "@/features/storefront/lib/booking-time-slot";
+import { formatBookingServiceName } from "@/features/org-ops/lib/service-labels";
 import { cn, formatDateTime, formatVnd } from "@/shared/lib/utils";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Badge } from "@/shared/ui/badge";
@@ -380,7 +381,9 @@ export function CustomerBookingDetailView({ bookingId }: { bookingId: string }) 
                 {booking.bookingCode || booking.id.slice(0, 8)}
               </span>
             </div>
-            <h1 className="text-xl font-bold">{booking.serviceName || "Dịch vụ HomeCare"}</h1>
+            <h1 className="text-xl font-bold">
+              {formatBookingServiceName(booking.serviceName ?? "") || "Dịch vụ HomeCare"}
+            </h1>
             {booking.providerName ? (
               <p className="text-sm text-muted-foreground">Nhà cung cấp: {booking.providerName}</p>
             ) : null}
