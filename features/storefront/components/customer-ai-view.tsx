@@ -14,6 +14,7 @@ import {
   MapPin,
   MessageSquare,
   MessageSquarePlus,
+  MoreHorizontal,
   PackageSearch,
   PanelLeftClose,
   PanelLeftOpen,
@@ -35,6 +36,7 @@ import { toast } from "sonner";
 import {
   customerClientApi,
   type AiConversationMessagesView,
+  type AiConversationSummary,
   type AiTurnAttachment,
   type AiUiBlock,
 } from "@/features/storefront/api/storefront.client";
@@ -59,6 +61,21 @@ import {
 } from "@/features/storefront/components/ai-inline-cards";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/shared/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/shared/ui/dropdown-menu";
 import { ErrorState } from "@/shared/ui/error-state";
 import {
   MessageScroller,
@@ -964,9 +981,64 @@ function AiTaskStatus({
   );
 }
 
+function sortAiConversations(
+  items: AiConversationSummary[]
+): AiConversationSummary[] {
+  return [...items].sort((a, b) => {
+    const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+    if (pinDiff !== 0) return pinDiff;
+    const aTime = a.updated_at || a.created_at || a.createdAt || "";
+    const bTime = b.updated_at || b.created_at || b.createdAt || "";
+    return bTime.localeCompare(aTime);
+  });
+}
+
+function pickDefaultConversationId(
+  items: AiConversationSummary[]
+): string | null {
+  const running = items.find((c) => Boolean(c.busy) || Boolean(c.active_run_id));
+  return running?.id ?? items[0]?.id ?? null;
+}
+
+function AiChatLoadingSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Đang tải cuộc trò chuyện"
+      data-testid="ai-chat-skeleton"
+      className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 overflow-hidden px-4 py-6 sm:px-6 sm:py-8"
+    >
+      <div className="flex justify-end">
+        <Skeleton className="h-11 w-2/3 max-w-md rounded-2xl" />
+      </div>
+      <div className="flex items-start gap-3 sm:gap-4">
+        <Skeleton className="size-8 shrink-0 rounded-full" />
+        <div className="flex-1 space-y-2.5 pt-1">
+          <Skeleton className="h-4 w-5/6 rounded-md" />
+          <Skeleton className="h-4 w-3/4 rounded-md" />
+          <Skeleton className="h-4 w-1/2 rounded-md" />
+          <Skeleton className="mt-3 h-24 w-full rounded-2xl" />
+        </div>
+      </div>
+      <div className="flex justify-end">
+        <Skeleton className="h-10 w-1/2 max-w-xs rounded-2xl" />
+      </div>
+      <div className="flex items-start gap-3 sm:gap-4">
+        <Skeleton className="size-8 shrink-0 rounded-full" />
+        <div className="flex-1 space-y-2.5 pt-1">
+          <Skeleton className="h-4 w-4/5 rounded-md" />
+          <Skeleton className="h-4 w-2/3 rounded-md" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function CustomerAiView() {
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [isDraftNew, setIsDraftNew] = React.useState(false);
   const [sidebarOpen, setSidebarOpen] = React.useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = React.useState(false);
   const [draft, setDraft] = React.useState("");
@@ -974,11 +1046,33 @@ export function CustomerAiView() {
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [renamingId, setRenamingId] = React.useState<string | null>(null);
   const [renameDraft, setRenameDraft] = React.useState("");
+  const [deleteTarget, setDeleteTarget] =
+    React.useState<AiConversationSummary | null>(null);
+  const [pendingConvIds, setPendingConvIds] = React.useState<Set<string>>(
+    () => new Set()
+  );
   const [pendingImages, setPendingImages] = React.useState<PendingAiImage[]>(
     []
   );
   const [optimisticTurn, setOptimisticTurn] =
     React.useState<OptimisticTurn | null>(null);
+
+  const addPendingConvId = React.useCallback((id: string) => {
+    setPendingConvIds((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }, []);
+
+  const removePendingConvId = React.useCallback((id: string) => {
+    setPendingConvIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  }, []);
 
   React.useEffect(() => {
     const timer = window.setTimeout(
@@ -1017,6 +1111,16 @@ export function CustomerAiView() {
     deltaText: string;
   } | null>(null);
 
+  const startNewDraftConversation = React.useCallback(() => {
+    setIsDraftNew(true);
+    setSelectedId(null);
+    setMobileDrawerOpen(false);
+    setClarificationHint(null);
+    setStreamProgress(null);
+    setOptimisticTurn(null);
+    pendingDraftRef.current = null;
+  }, []);
+
   const {
     data: conversations = [],
     isLoading: convLoading,
@@ -1026,9 +1130,18 @@ export function CustomerAiView() {
   } = useQuery({
     queryKey: ["customer-ai-conversations", debouncedSearch],
     queryFn: () => customerClientApi.listAiConversations(debouncedSearch || undefined),
+    placeholderData: (prev) => prev,
   });
 
-  const activeId = selectedId ?? conversations[0]?.id ?? null;
+  const isInitialBoot =
+    !isDraftNew &&
+    selectedId === null &&
+    !debouncedSearch &&
+    convLoading &&
+    conversations.length === 0;
+  const activeId = isDraftNew
+    ? null
+    : (selectedId ?? pickDefaultConversationId(conversations));
   const activeConversation = conversations.find((c) => c.id === activeId);
 
   // Isolate draft text and attached images per conversation when switching threads.
@@ -1044,6 +1157,7 @@ export function CustomerAiView() {
     setDraft(restored?.draft ?? "");
     setPendingImages(restored?.images ?? []);
     setOptimisticTurn(null);
+    setStreamProgress(null);
     pendingDraftRef.current = null;
     prevActiveIdRef.current = activeId;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1179,8 +1293,14 @@ export function CustomerAiView() {
     return () => {
       cancelled = true;
       controller.abort();
+      setStreamProgress(null);
     };
   }, [activeId, activeRunId, isBusy, queryClient]);
+
+  const activeStreamProgress =
+    isBusy && activeRunId && streamProgress?.runId === activeRunId
+      ? streamProgress
+      : null;
 
   // Auto-grow composer textarea up to 240px (like ChatGPT / Claude)
   React.useEffect(() => {
@@ -1269,24 +1389,6 @@ export function CustomerAiView() {
     }
   }
 
-  const createMut = useMutation({
-    mutationFn: () => customerClientApi.createAiConversation(),
-    onSuccess: (conv) => {
-      toast.success("Đã tạo cuộc trò chuyện tư vấn mới");
-      setSelectedId(conv.id);
-      setMobileDrawerOpen(false);
-      setClarificationHint(null);
-      pendingDraftRef.current = null;
-      void queryClient.invalidateQueries({
-        queryKey: ["customer-ai-conversations"],
-      });
-    },
-    onError: (err) =>
-      toast.error(
-        err instanceof Error ? err.message : "Dịch vụ AI tạm thời chưa sẵn sàng"
-      ),
-  });
-
   const updateConvMut = useMutation({
     mutationFn: (vars: {
       id: string;
@@ -1297,35 +1399,148 @@ export function CustomerAiView() {
         ...(vars.title !== undefined ? { title: vars.title } : {}),
         ...(vars.pinned !== undefined ? { pinned: vars.pinned } : {}),
       }),
-    onSuccess: (_res, vars) => {
+    onMutate: async (vars) => {
+      addPendingConvId(vars.id);
       if (vars.title !== undefined) {
         setRenamingId(null);
         setRenameDraft("");
+      }
+      await queryClient.cancelQueries({
+        queryKey: ["customer-ai-conversations"],
+      });
+      const previous = queryClient.getQueriesData<AiConversationSummary[]>({
+        queryKey: ["customer-ai-conversations"],
+      });
+      const nowIso = new Date().toISOString();
+      queryClient.setQueriesData<AiConversationSummary[]>(
+        { queryKey: ["customer-ai-conversations"] },
+        (old) => {
+          if (!old) return old;
+          const mapped = old.map((c) =>
+            c.id === vars.id
+              ? {
+                  ...c,
+                  ...(vars.title !== undefined ? { title: vars.title } : {}),
+                  ...(vars.pinned !== undefined ? { pinned: vars.pinned } : {}),
+                  updated_at: nowIso,
+                }
+              : c
+          );
+          return vars.pinned !== undefined ? sortAiConversations(mapped) : mapped;
+        }
+      );
+      return { previous };
+    },
+    onSuccess: (updated, vars) => {
+      queryClient.setQueriesData<AiConversationSummary[]>(
+        { queryKey: ["customer-ai-conversations"] },
+        (old) => {
+          if (!old || !updated) return old;
+          const mapped = old.map((c) => (c.id === vars.id ? { ...c, ...updated } : c));
+          return vars.pinned !== undefined ? sortAiConversations(mapped) : mapped;
+        }
+      );
+      if (vars.title !== undefined) {
         toast.success("Đã đổi tên cuộc trò chuyện");
       } else if (vars.pinned !== undefined) {
         toast.success(
           vars.pinned ? "Đã ghim cuộc trò chuyện" : "Đã bỏ ghim cuộc trò chuyện"
         );
       }
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous) {
+        for (const [key, data] of ctx.previous) {
+          queryClient.setQueryData(key, data);
+        }
+      }
+      toast.error("Không thể cập nhật cuộc trò chuyện");
+    },
+    onSettled: (_data, _err, vars) => {
+      removePendingConvId(vars.id);
       void queryClient.invalidateQueries({
         queryKey: ["customer-ai-conversations"],
       });
     },
-    onError: () => toast.error("Không thể cập nhật cuộc trò chuyện"),
   });
 
   const deleteConvMut = useMutation({
     mutationFn: (id: string) => customerClientApi.deleteAiConversation(id),
-    onSuccess: (_res, deletedId) => {
-      toast.success("Đã xóa cuộc trò chuyện");
-      if (selectedId === deletedId || activeId === deletedId) {
-        setSelectedId(null);
+    onMutate: async (deletedId) => {
+      addPendingConvId(deletedId);
+      setDeleteTarget(null);
+      if (renamingId === deletedId) {
+        setRenamingId(null);
+        setRenameDraft("");
       }
+      await queryClient.cancelQueries({
+        queryKey: ["customer-ai-conversations"],
+      });
+      await queryClient.cancelQueries({
+        queryKey: ["customer-ai-messages", deletedId],
+      });
+      const previous = queryClient.getQueriesData<AiConversationSummary[]>({
+        queryKey: ["customer-ai-conversations"],
+      });
+      const prevSelectedId = selectedId;
+      const prevIsDraftNew = isDraftNew;
+      const wasActive = activeId === deletedId || selectedId === deletedId;
+
+      let remainingAfterDelete: AiConversationSummary[] = [];
+      queryClient.setQueriesData<AiConversationSummary[]>(
+        { queryKey: ["customer-ai-conversations"] },
+        (old) => {
+          if (!old) return old;
+          const filtered = old.filter((c) => c.id !== deletedId);
+          if (remainingAfterDelete.length === 0) {
+            remainingAfterDelete = filtered;
+          }
+          return filtered;
+        }
+      );
+      queryClient.removeQueries({
+        queryKey: ["customer-ai-messages", deletedId],
+        exact: true,
+      });
+      delete draftsByConvRef.current[deletedId];
+
+      if (wasActive) {
+        setStreamProgress(null);
+        setOptimisticTurn(null);
+        setClarificationHint(null);
+        pendingDraftRef.current = null;
+        const nextId = pickDefaultConversationId(remainingAfterDelete);
+        if (nextId) {
+          setIsDraftNew(false);
+          setSelectedId(nextId);
+        } else {
+          setIsDraftNew(true);
+          setSelectedId(null);
+        }
+      }
+      return { previous, prevSelectedId, prevIsDraftNew, wasActive };
+    },
+    onSuccess: () => {
+      toast.success("Đã xóa cuộc trò chuyện");
+    },
+    onError: (_err, _deletedId, ctx) => {
+      if (ctx?.previous) {
+        for (const [key, data] of ctx.previous) {
+          queryClient.setQueryData(key, data);
+        }
+      }
+      if (ctx?.wasActive) {
+        setSelectedId(ctx.prevSelectedId);
+        setIsDraftNew(ctx.prevIsDraftNew);
+      }
+      toast.error("Không thể xóa cuộc trò chuyện");
+    },
+    onSettled: (_data, _err, deletedId) => {
+      removePendingConvId(deletedId);
       void queryClient.invalidateQueries({
         queryKey: ["customer-ai-conversations"],
       });
     },
-    onError: () => toast.error("Không thể xóa cuộc trò chuyện"),
   });
 
   const sendMut = useMutation({
@@ -1410,7 +1625,19 @@ export function CustomerAiView() {
         convId = created.id;
         expectedVersion = 0;
         prevActiveIdRef.current = convId;
+        setIsDraftNew(false);
         setSelectedId(convId);
+        queryClient.setQueryData<AiConversationSummary[]>(
+          ["customer-ai-conversations", ""],
+          (old) => {
+            const list = old ?? [];
+            if (list.some((c) => c.id === created.id)) return list;
+            return sortAiConversations([
+              { ...created, preview: payload.text.slice(0, 80), busy: true },
+              ...list,
+            ]);
+          }
+        );
         void queryClient.invalidateQueries({
           queryKey: ["customer-ai-conversations"],
         });
@@ -1715,8 +1942,7 @@ export function CustomerAiView() {
           size="sm"
           variant="outline"
           className="h-9 flex-1 justify-start gap-2 rounded-xl border-border/80 bg-background text-xs font-medium shadow-2xs hover:bg-muted/60"
-          onClick={() => createMut.mutate()}
-          disabled={createMut.isPending}
+          onClick={startNewDraftConversation}
         >
           <MessageSquarePlus className="size-4 text-primary" aria-hidden="true" />
           <span>Cuộc trò chuyện mới</span>
@@ -1749,8 +1975,18 @@ export function CustomerAiView() {
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Tìm cuộc trò chuyện..."
             aria-label="Tìm kiếm lịch sử tư vấn AI"
-            className="h-8 w-full rounded-lg border border-border/80 bg-background pl-8 pr-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none"
+            className="h-8 w-full rounded-lg border border-border/80 bg-background pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none"
           />
+          {searchQuery ? (
+            <button
+              type="button"
+              aria-label="Xóa từ khóa tìm kiếm"
+              onClick={() => setSearchQuery("")}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -1760,14 +1996,18 @@ export function CustomerAiView() {
         </p>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-        {convLoading ? (
+      <div
+        className="min-h-0 flex-1 overflow-y-auto px-2 pb-4"
+        aria-busy={convLoading && conversations.length === 0}
+      >
+        {convLoading && conversations.length === 0 ? (
           <div className="space-y-1.5 px-1">
             <Skeleton className="h-9 w-full rounded-lg" />
             <Skeleton className="h-9 w-full rounded-lg" />
+            <Skeleton className="h-9 w-11/12 rounded-lg" />
             <Skeleton className="h-9 w-4/5 rounded-lg" />
           </div>
-        ) : convError ? (
+        ) : convError && conversations.length === 0 ? (
           <div className="p-2">
             <ErrorState
               title="Lỗi tải lịch sử AI"
@@ -1785,6 +2025,8 @@ export function CustomerAiView() {
             {conversations.map((c) => {
               const isActive = activeId === c.id;
               const isRenaming = renamingId === c.id;
+              const isRowPending = pendingConvIds.has(c.id);
+              const isRowBusy = Boolean(c.busy) || Boolean(c.active_run_id);
               const displayTitle =
                 c.title || c.preview || "Cuộc trò chuyện mới";
               return (
@@ -1818,7 +2060,7 @@ export function CustomerAiView() {
                       <button
                         type="submit"
                         aria-label="Lưu tên"
-                        disabled={updateConvMut.isPending}
+                        disabled={isRowPending}
                         className="rounded p-1 text-primary hover:bg-background"
                       >
                         <Check className="size-3.5" aria-hidden="true" />
@@ -1838,11 +2080,12 @@ export function CustomerAiView() {
                         isActive
                           ? "bg-muted font-medium text-foreground"
                           : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-                      }`}
+                      } ${isRowPending ? "opacity-70" : ""}`}
                     >
                       <button
                         type="button"
                         onClick={() => {
+                          setIsDraftNew(false);
                           setSelectedId(c.id);
                           setMobileDrawerOpen(false);
                           setClarificationHint(null);
@@ -1850,7 +2093,9 @@ export function CustomerAiView() {
                         }}
                         className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left text-xs"
                       >
-                        {c.pinned ? (
+                        {isRowBusy ? (
+                          <Spinner className="size-3.5 shrink-0 text-primary" />
+                        ) : c.pinned ? (
                           <Pin
                             className="size-3.5 shrink-0 text-primary"
                             aria-hidden="true"
@@ -1867,54 +2112,65 @@ export function CustomerAiView() {
                         )}
                         <span className="truncate">{displayTitle}</span>
                       </button>
-                      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                        <button
-                          type="button"
-                          title={c.pinned ? "Bỏ ghim" : "Ghim lên đầu"}
-                          aria-label={c.pinned ? "Bỏ ghim" : "Ghim lên đầu"}
-                          disabled={updateConvMut.isPending}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            updateConvMut.mutate({
-                              id: c.id,
-                              pinned: !c.pinned,
-                            });
-                          }}
-                          className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground"
-                        >
-                          {c.pinned ? (
-                            <PinOff className="size-3" aria-hidden="true" />
-                          ) : (
-                            <Pin className="size-3" aria-hidden="true" />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          title="Đổi tên"
-                          aria-label="Đổi tên"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setRenamingId(c.id);
-                            setRenameDraft(displayTitle);
-                          }}
-                          className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground"
-                        >
-                          <Pencil className="size-3" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          title="Xóa cuộc trò chuyện"
-                          aria-label="Xóa cuộc trò chuyện"
-                          disabled={deleteConvMut.isPending}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            deleteConvMut.mutate(c.id);
-                          }}
-                          className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                        >
-                          <Trash2 className="size-3" aria-hidden="true" />
-                        </button>
-                      </div>
+
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            aria-label={`Tùy chọn cho ${displayTitle}`}
+                            disabled={isRowPending}
+                            onClick={(e) => e.stopPropagation()}
+                            className={`flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-opacity hover:bg-background hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100 ${
+                              isActive || isRowPending
+                                ? "opacity-100"
+                                : "opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100"
+                            }`}
+                          >
+                            {isRowPending ? (
+                              <Spinner className="size-3.5" />
+                            ) : (
+                              <MoreHorizontal
+                                className="size-4"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-44">
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              updateConvMut.mutate({
+                                id: c.id,
+                                pinned: !c.pinned,
+                              });
+                            }}
+                          >
+                            {c.pinned ? (
+                              <PinOff className="size-3.5" aria-hidden="true" />
+                            ) : (
+                              <Pin className="size-3.5" aria-hidden="true" />
+                            )}
+                            <span>{c.pinned ? "Bỏ ghim" : "Ghim lên đầu"}</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              setRenamingId(c.id);
+                              setRenameDraft(displayTitle);
+                            }}
+                          >
+                            <Pencil className="size-3.5" aria-hidden="true" />
+                            <span>Đổi tên</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            destructive
+                            onSelect={() => setDeleteTarget(c)}
+                          >
+                            <Trash2 className="size-3.5" aria-hidden="true" />
+                            <span>Xóa cuộc trò chuyện</span>
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                   )}
                 </li>
@@ -1926,9 +2182,12 @@ export function CustomerAiView() {
     </div>
   );
 
+  const showChatSkeleton =
+    !optimisticTurn && (isInitialBoot || (Boolean(activeId) && msgLoading));
   const showWelcome =
     !optimisticTurn &&
-    (!activeId || (!msgLoading && !msgError && turns.length === 0));
+    !showChatSkeleton &&
+    (!activeId || (!msgError && turns.length === 0));
 
   return (
     <div className="relative flex min-h-0 flex-1 overflow-hidden bg-background sm:rounded-2xl sm:border sm:border-border/75 sm:shadow-xs">
@@ -2027,8 +2286,7 @@ export function CustomerAiView() {
               size="icon"
               variant="ghost"
               className="size-9 rounded-xl text-muted-foreground hover:text-foreground lg:hidden"
-              onClick={() => createMut.mutate()}
-              disabled={createMut.isPending}
+              onClick={startNewDraftConversation}
               aria-label="Tạo cuộc trò chuyện mới"
             >
               <MessageSquarePlus className="size-4" aria-hidden="true" />
@@ -2039,8 +2297,7 @@ export function CustomerAiView() {
                 size="sm"
                 variant="ghost"
                 className="hidden h-8 gap-1.5 rounded-lg px-2.5 text-xs lg:inline-flex"
-                onClick={() => createMut.mutate()}
-                disabled={createMut.isPending}
+                onClick={startNewDraftConversation}
               >
                 <MessageSquarePlus className="size-3.5" aria-hidden="true" />
                 <span>Mới</span>
@@ -2061,9 +2318,11 @@ export function CustomerAiView() {
           </div>
         </header>
 
-        {/* Scrollable message stream / Welcome screen */}
+        {/* Scrollable message stream / Skeleton / Welcome screen */}
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {showWelcome ? (
+          {showChatSkeleton ? (
+            <AiChatLoadingSkeleton />
+          ) : showWelcome ? (
             <div className="flex flex-1 flex-col overflow-y-auto px-4 py-6 sm:px-6 sm:py-10">
               <div className="mx-auto my-auto w-full max-w-2xl space-y-6 sm:space-y-8">
                 <div className="space-y-2.5 text-center sm:space-y-3">
@@ -2104,20 +2363,6 @@ export function CustomerAiView() {
                       </button>
                     );
                   })}
-                </div>
-              </div>
-            </div>
-          ) : msgLoading && !optimisticTurn ? (
-            <div className="mx-auto w-full max-w-3xl flex-1 space-y-6 px-4 py-8 sm:px-6">
-              <div className="ml-auto w-2/3 space-y-2">
-                <Skeleton className="h-11 w-full rounded-2xl" />
-              </div>
-              <div className="flex gap-3">
-                <Skeleton className="size-8 shrink-0 rounded-full" />
-                <div className="flex-1 space-y-2.5">
-                  <Skeleton className="h-4 w-5/6 rounded" />
-                  <Skeleton className="h-4 w-3/4 rounded" />
-                  <Skeleton className="h-4 w-1/2 rounded" />
                 </div>
               </div>
             </div>
@@ -2184,11 +2429,11 @@ export function CustomerAiView() {
                                   <CopyReplyButton text={turn.reply} />
                                 </div>
                               </div>
-                            ) : streamProgress &&
-                              streamProgress.runId === turn.run_id &&
-                              streamProgress.deltaText ? (
+                            ) : activeStreamProgress &&
+                              activeStreamProgress.runId === turn.run_id &&
+                              activeStreamProgress.deltaText ? (
                               <div className="space-y-2">
-                                <FormattedAiReply text={streamProgress.deltaText} />
+                                <FormattedAiReply text={activeStreamProgress.deltaText} />
                                 <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                                   <Spinner className="size-3 text-primary" />
                                   <span>Đang truyền phản hồi...</span>
@@ -2202,9 +2447,9 @@ export function CustomerAiView() {
                                     : turn.status
                                 }
                                 statusLabel={
-                                  streamProgress &&
-                                  streamProgress.runId === turn.run_id
-                                    ? streamProgress.statusLabel
+                                  activeStreamProgress &&
+                                  activeStreamProgress.runId === turn.run_id
+                                    ? activeStreamProgress.statusLabel
                                     : null
                                 }
                               />
@@ -2460,8 +2705,12 @@ export function CustomerAiView() {
                 rows={1}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="Mô tả thiết bị, mã lỗi hoặc đính kèm ảnh để AI chẩn đoán..."
-                disabled={sendMut.isPending || isBusy}
+                placeholder={
+                  isInitialBoot
+                    ? "Đang tải cuộc trò chuyện gần nhất..."
+                    : "Mô tả thiết bị, mã lỗi hoặc đính kèm ảnh để AI chẩn đoán..."
+                }
+                disabled={sendMut.isPending || isBusy || isInitialBoot}
                 className="max-h-60 min-h-12 w-full resize-none overflow-y-auto bg-transparent px-4 pb-1 pt-3.5 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
@@ -2469,6 +2718,7 @@ export function CustomerAiView() {
                     if (
                       !sendMut.isPending &&
                       !isBusy &&
+                      !isInitialBoot &&
                       (draft.trim() || pendingImages.length > 0)
                     ) {
                       handleSend(e);
@@ -2487,6 +2737,7 @@ export function CustomerAiView() {
                     disabled={
                       sendMut.isPending ||
                       isBusy ||
+                      isInitialBoot ||
                       pendingImages.length >= MAX_AI_IMAGES_PER_TURN
                     }
                     className="h-8 gap-1.5 rounded-xl px-2.5 text-xs text-muted-foreground hover:bg-muted/70 hover:text-foreground"
@@ -2524,6 +2775,7 @@ export function CustomerAiView() {
                       disabled={
                         sendMut.isPending ||
                         isBusy ||
+                        isInitialBoot ||
                         (!draft.trim() && pendingImages.length === 0)
                       }
                       className="size-9 rounded-xl shadow-2xs transition-transform active:scale-95 sm:size-8"
@@ -2546,6 +2798,46 @@ export function CustomerAiView() {
           </div>
         </div>
       </div>
+
+      {/* Confirmation dialog before deleting a conversation */}
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Xóa cuộc trò chuyện?</DialogTitle>
+            <DialogDescription>
+              {deleteTarget &&
+              (deleteTarget.busy || deleteTarget.active_run_id)
+                ? "Cuộc trò chuyện này đang có phản hồi AI chạy dở. Xác nhận xóa sẽ dừng lượt xử lý hiện tại và xóa vĩnh viễn toàn bộ tin nhắn."
+                : "Cuộc trò chuyện và toàn bộ tin nhắn bên trong sẽ bị xóa vĩnh viễn và không thể hoàn tác."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteTarget(null)}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => {
+                if (deleteTarget) {
+                  deleteConvMut.mutate(deleteTarget.id);
+                }
+              }}
+            >
+              Xóa cuộc trò chuyện
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

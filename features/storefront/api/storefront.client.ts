@@ -263,10 +263,15 @@ export interface AiTurnAttachment {
 
 export interface AiConversationSummary {
   id: string;
+  version?: number;
+  busy?: boolean;
+  active_run_id?: string | null;
   title?: string | null;
   preview?: string | null;
   pinned?: boolean;
   createdAt?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
 }
 
 export interface AiMessageTurnView {
