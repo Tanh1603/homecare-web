@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   listAiConversations: vi.fn(),
   listAiMessages: vi.fn(),
   createAiConversation: vi.fn(),
+  updateAiConversation: vi.fn(),
+  deleteAiConversation: vi.fn(),
   createAiRun: vi.fn(),
   getService: vi.fn(),
   listAddresses: vi.fn(),
@@ -21,6 +23,8 @@ vi.mock("@/features/storefront/api/storefront.client", () => ({
     listAiConversations: mocks.listAiConversations,
     listAiMessages: mocks.listAiMessages,
     createAiConversation: mocks.createAiConversation,
+    updateAiConversation: mocks.updateAiConversation,
+    deleteAiConversation: mocks.deleteAiConversation,
     createAiRun: mocks.createAiRun,
     getService: mocks.getService,
     listAddresses: mocks.listAddresses,
@@ -286,5 +290,215 @@ describe("CustomerAiView polling, inline booking & conversational UI", () => {
     });
     expect(mocks.createBooking).not.toHaveBeenCalled();
     expect(screen.queryByTestId("ai-inline-booking-form")).not.toBeInTheDocument();
+  });
+
+  it("shows chat skeleton instead of flashing welcome on initial boot and auto-resumes busy conversation", async () => {
+    let resolveConvs!: (items: Array<Record<string, unknown>>) => void;
+    mocks.listAiConversations.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveConvs = resolve;
+        })
+    );
+    mocks.listAiMessages.mockResolvedValue({
+      conversation_id: "conv-busy",
+      version: 1,
+      busy: false,
+      active_run_id: null,
+      items: [
+        {
+          run_id: "run-b1",
+          message_id: "msg-b1",
+          version: 1,
+          prompt: "Đang kiểm tra tủ lạnh",
+          reply: "Tủ lạnh cần kiểm tra gioăng cửa.",
+          status: "COMPLETED",
+          created_at: "2026-12-26T10:20:00Z",
+        },
+      ],
+      has_more: false,
+    });
+
+    renderAi();
+
+    // During initial boot: Skeleton renders and Welcome does NOT flash
+    expect(screen.getByTestId("ai-chat-skeleton")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Tôi có thể giúp gì cho thiết bị nhà bạn/i)
+    ).not.toBeInTheDocument();
+
+    // Resolve with conv-old first, conv-busy second -> must prioritize conv-busy
+    resolveConvs([
+      { id: "conv-old", title: "Hội thoại cũ", busy: false },
+      { id: "conv-busy", title: "Hội thoại đang chạy", busy: true, active_run_id: "run-b1" },
+    ]);
+
+    await waitFor(() => {
+      expect(mocks.listAiMessages).toHaveBeenCalledWith("conv-busy");
+      expect(screen.getByText("Tủ lạnh cần kiểm tra gioăng cửa.")).toBeInTheDocument();
+    });
+  });
+
+  it("switches to draft new chat instantly without POST and deletes active conversation optimistically without 404", async () => {
+    let resolveDelete!: (v: { deleted: boolean }) => void;
+    mocks.listAiConversations.mockResolvedValue([
+      { id: "conv-1", title: "Tư vấn máy lạnh" },
+      { id: "conv-2", title: "Tư vấn máy giặt" },
+    ]);
+    mocks.listAiMessages.mockImplementation(async (convId: string) => ({
+      conversation_id: convId,
+      version: 1,
+      busy: false,
+      active_run_id: null,
+      items: [
+        {
+          run_id: `run-${convId}`,
+          message_id: `msg-${convId}`,
+          version: 1,
+          prompt: `Tin nhắn ${convId}`,
+          reply: `Phản hồi ${convId}`,
+          status: "COMPLETED",
+          created_at: "2026-12-26T10:00:00Z",
+        },
+      ],
+      has_more: false,
+    }));
+    mocks.deleteAiConversation.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveDelete = resolve;
+        })
+    );
+
+    renderAi();
+    await screen.findByText("Phản hồi conv-1");
+
+    // 1. Clicking "Cuộc trò chuyện mới" opens Welcome immediately with zero API POST
+    fireEvent.click(screen.getByRole("button", { name: "Cuộc trò chuyện mới" }));
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Tôi có thể giúp gì cho thiết bị nhà bạn/i)
+      ).toBeInTheDocument();
+    });
+    expect(mocks.createAiConversation).not.toHaveBeenCalled();
+
+    // 2. Re-select conv-1, open ⋯ menu, confirm delete -> immediately switches to conv-2 while DELETE is still in-flight
+    fireEvent.click(screen.getByRole("button", { name: "Tư vấn máy lạnh" }));
+    await screen.findByText("Phản hồi conv-1");
+
+    const trigger = screen.getByRole("button", {
+      name: "Tùy chọn cho Tư vấn máy lạnh",
+    });
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+    fireEvent.click(trigger);
+
+    const deleteItem = await screen.findByRole("menuitem", {
+      name: /Xóa cuộc trò chuyện/i,
+    });
+    fireEvent.click(deleteItem);
+
+    // Confirm inside dialog
+    const confirmBtn = await screen.findByRole("button", {
+      name: "Xóa cuộc trò chuyện",
+    });
+    mocks.listAiConversations.mockResolvedValue([
+      { id: "conv-2", title: "Tư vấn máy giặt" },
+    ]);
+    fireEvent.click(confirmBtn);
+
+    // Immediately removed from sidebar and switched to conv-2 BEFORE resolveDelete() fires!
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Tư vấn máy lạnh" })).not.toBeInTheDocument();
+      expect(screen.getByText("Phản hồi conv-2")).toBeInTheDocument();
+    });
+    expect(mocks.deleteAiConversation).toHaveBeenCalledWith("conv-1");
+    resolveDelete({ deleted: true });
+  });
+
+  it("latches auto-resumed active chat so pinning another thread or searching never hijacks it, and rollback never overrides manual switch", async () => {
+    let rejectDelete!: (err: Error) => void;
+    mocks.listAiConversations.mockImplementation(async (q?: string) => {
+      if (q) {
+        return [{ id: "conv-2", title: "Tư vấn máy giặt", pinned: false }];
+      }
+      return [
+        { id: "conv-1", title: "Tư vấn máy lạnh", pinned: false },
+        { id: "conv-2", title: "Tư vấn máy giặt", pinned: false },
+        { id: "conv-3", title: "Tư vấn tủ lạnh", pinned: false },
+      ];
+    });
+    mocks.listAiMessages.mockImplementation(async (convId: string) => ({
+      conversation_id: convId,
+      version: 1,
+      busy: false,
+      active_run_id: null,
+      items: [
+        {
+          run_id: `run-${convId}`,
+          message_id: `msg-${convId}`,
+          version: 1,
+          prompt: `Tin nhắn ${convId}`,
+          reply: `Phản hồi ${convId}`,
+          status: "COMPLETED",
+          created_at: "2026-12-26T10:00:00Z",
+        },
+      ],
+      has_more: false,
+    }));
+    mocks.updateAiConversation.mockResolvedValue({
+      id: "conv-2",
+      title: "Tư vấn máy giặt",
+      pinned: true,
+    });
+    mocks.deleteAiConversation.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectDelete = reject;
+        })
+    );
+
+    renderAi();
+    await screen.findByText("Phản hồi conv-1");
+
+    // 1. Pin conv-2 -> conv-2 moves to top, but active chat MUST remain conv-1
+    const pinMenu = screen.getByRole("button", {
+      name: "Tùy chọn cho Tư vấn máy giặt",
+    });
+    fireEvent.pointerDown(pinMenu, { button: 0, ctrlKey: false });
+    fireEvent.click(pinMenu);
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Ghim lên đầu/i }));
+
+    await waitFor(() => {
+      expect(mocks.updateAiConversation).toHaveBeenCalledWith("conv-2", {
+        pinned: true,
+      });
+    });
+    expect(screen.getByText("Phản hồi conv-1")).toBeInTheDocument();
+
+    // 2. Delete active conv-1 -> optimistically switches to conv-2; user manually clicks conv-3 BEFORE delete rejects
+    const delMenu = screen.getByRole("button", {
+      name: "Tùy chọn cho Tư vấn máy lạnh",
+    });
+    fireEvent.pointerDown(delMenu, { button: 0, ctrlKey: false });
+    fireEvent.click(delMenu);
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: /Xóa cuộc trò chuyện/i })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Xóa cuộc trò chuyện" })
+    );
+
+    await screen.findByText("Phản hồi conv-2");
+    fireEvent.click(screen.getByRole("button", { name: "Tư vấn tủ lạnh" }));
+    await screen.findByText("Phản hồi conv-3");
+
+    // Reject delete -> conv-1 returns in sidebar, but active chat MUST stay on conv-3
+    rejectDelete(new Error("Network error"));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Tư vấn máy lạnh" })
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByText("Phản hồi conv-3")).toBeInTheDocument();
   });
 });

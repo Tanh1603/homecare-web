@@ -7,6 +7,7 @@ import {
   computeWindowForIsoDate,
   getBookingDateBounds,
   MAX_BOOKING_HORIZON_DAYS,
+  slotsFromSuggestedWindows,
 } from "../lib/booking-time-slot";
 
 describe("booking-time-slot (Mobile parity)", () => {
@@ -102,5 +103,61 @@ describe("booking-time-slot (Mobile parity)", () => {
       start: "2027-01-15T08:30:00Z",
       end: "2027-01-15T10:00:00Z",
     });
+  });
+
+  it("derives concrete bookable 30-min slots from backend suggestedWindows and surfaces next available day", () => {
+    const derived = slotsFromSuggestedWindows(
+      "2027-01-03",
+      [
+        { startsAt: "2027-01-03T08:30:00+07:00", endsAt: "2027-01-03T10:30:00+07:00" },
+        { startsAt: "2027-01-03T14:00:00+07:00", endsAt: "2027-01-03T15:00:00+07:00" },
+      ],
+      60
+    );
+    expect(derived.nextAvailableIsoDate).toBeNull();
+    expect(derived.slots.map((s) => s.label)).toEqual(["08:30", "09:00", "09:30", "14:00"]);
+
+    // When selected date is fully booked and backend suggests next day
+    const nextDay = slotsFromSuggestedWindows(
+      "2027-01-03",
+      [{ startsAt: "2027-01-04T08:30:00+07:00", endsAt: "2027-01-04T11:30:00+07:00" }],
+      60
+    );
+    expect(nextDay.slots).toEqual([]);
+    expect(nextDay.nextAvailableIsoDate).toBe("2027-01-04");
+  });
+
+  it("enforces exact 2-hour survey window for QUOTE_REQUIRED regardless of offering duration", () => {
+    const win = [
+      { startsAt: "2027-01-03T08:00:00+07:00", endsAt: "2027-01-03T10:30:00+07:00" },
+    ];
+    // For QUOTE_REQUIRED (isWindowRange=true), computeWindowForIsoDate always sends +120m:
+    // both duration=60 and duration=180 MUST yield ["08:00", "08:30"] (fitting 120m inside 08:00-10:30)
+    expect(slotsFromSuggestedWindows("2027-01-03", win, 60, true).slots.map((s) => s.label)).toEqual([
+      "08:00",
+      "08:30",
+    ]);
+    expect(slotsFromSuggestedWindows("2027-01-03", win, 180, true).slots.map((s) => s.label)).toEqual([
+      "08:00",
+      "08:30",
+    ]);
+  });
+
+  it("handles UTC Z timestamps, ceiling-rounds non-zero seconds, and supports midnight-ending windows", () => {
+    // 2027-01-03T08:00:15Z == 2027-01-03 15:00:15 ICT -> must round UP to 15:30, NOT 15:00
+    const utcSubMin = slotsFromSuggestedWindows(
+      "2027-01-03",
+      [{ startsAt: "2027-01-03T08:00:15.250Z", endsAt: "2027-01-03T10:00:00Z" }],
+      60
+    );
+    expect(utcSubMin.slots.map((s) => s.label)).toEqual(["15:30", "16:00"]);
+
+    // Window ending at midnight next day (22:00..24:00 ICT)
+    const midnightEnd = slotsFromSuggestedWindows(
+      "2027-01-03",
+      [{ startsAt: "2027-01-03T22:00:00+07:00", endsAt: "2027-01-04T00:00:00+07:00" }],
+      60
+    );
+    expect(midnightEnd.slots.map((s) => s.label)).toEqual(["22:00", "22:30", "23:00"]);
   });
 });
