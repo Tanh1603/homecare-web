@@ -302,7 +302,7 @@ function BookingCreateFlow({ serviceId }: { serviceId: string }) {
         preferredEnd: bookingWindow?.end ?? null,
       }),
     enabled: Boolean(
-      selectedService && !needsQuote && effectiveAddressId && bookingWindow?.start
+      selectedService && effectiveAddressId && bookingWindow?.start
     ),
     staleTime: 20_000,
     retry: false,
@@ -1348,14 +1348,25 @@ function ServiceRequestQuotationsPanel({
     queryFn: () => customerClientApi.listServiceRequestQuotations(requestId),
   });
 
+  const [repairIsoDate, setRepairIsoDate] = React.useState<string>(() => {
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    return tomorrow.toISOString().slice(0, 10);
+  });
+  const [repairHour, setRepairHour] = React.useState<string>("09:00");
+
   const acceptQuoteMut = useMutation({
-    mutationFn: ({ quoteId, version }: { quoteId: string; version: number }) =>
-      customerClientApi.acceptServiceRequestQuotation(
+    mutationFn: ({ quoteId, version }: { quoteId: string; version: number }) => {
+      const repairStart = `${repairIsoDate}T${repairHour}:00+07:00`;
+      const [hh, mm] = repairHour.split(":").map(Number);
+      const endHour = String(Math.min(23, (hh || 9) + 2)).padStart(2, "0");
+      const repairEnd = `${repairIsoDate}T${endHour}:${String(mm || 0).padStart(2, "0")}:00+07:00`;
+      return customerClientApi.acceptServiceRequestQuotation(
         requestId,
         quoteId,
-        { version },
+        { version, repairStart, repairEnd },
         `web-acc-quote-${quoteId}-${version}`
-      ),
+      );
+    },
     onSuccess: (accepted) => {
       toast.success("Đã chấp nhận báo giá");
       void refetch();
@@ -1434,28 +1445,49 @@ function ServiceRequestQuotationsPanel({
           {q.notes ? <p className="text-muted-foreground">Ghi chú: {q.notes}</p> : null}
 
           {q.status === "SENT" ? (
-            <div className="flex flex-wrap justify-end gap-2 pt-1">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={rejectQuoteMut.isPending}
-                onClick={() => rejectQuoteMut.mutate(q.id)}
-                className="h-8 text-xs text-destructive-text hover:text-destructive-text"
-              >
-                Từ chối
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={acceptQuoteMut.isPending}
-                onClick={() =>
-                  acceptQuoteMut.mutate({ quoteId: q.id, version: q.version })
-                }
-                className="h-8 text-xs"
-              >
-                Chấp nhận báo giá
-              </Button>
+            <div className="space-y-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2 rounded-md border border-border-subtle bg-background p-2">
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  Lịch sửa chữa dự kiến:
+                </span>
+                <Input
+                  type="date"
+                  aria-label="Ngày sửa chữa"
+                  value={repairIsoDate}
+                  onChange={(e) => e.target.value && setRepairIsoDate(e.target.value)}
+                  className="h-7 w-36 text-xs"
+                />
+                <Input
+                  type="time"
+                  aria-label="Giờ bắt đầu sửa chữa"
+                  value={repairHour}
+                  onChange={(e) => e.target.value && setRepairHour(e.target.value)}
+                  className="h-7 w-28 text-xs"
+                />
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={rejectQuoteMut.isPending}
+                  onClick={() => rejectQuoteMut.mutate(q.id)}
+                  className="h-8 text-xs text-destructive-text hover:text-destructive-text"
+                >
+                  Từ chối
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={acceptQuoteMut.isPending}
+                  onClick={() =>
+                    acceptQuoteMut.mutate({ quoteId: q.id, version: q.version })
+                  }
+                  className="h-8 text-xs"
+                >
+                  Chấp nhận báo giá
+                </Button>
+              </div>
             </div>
           ) : null}
         </div>

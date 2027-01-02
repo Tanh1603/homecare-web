@@ -66,6 +66,7 @@ export interface BookingSummary {
   rescheduleCount?: number;
   pendingRescheduleStart?: string | null;
   pendingRescheduleEnd?: string | null;
+  pendingRescheduleBy?: string | null;
   pendingRescheduleReason?: string | null;
   freeRescheduleAvailable?: boolean;
   workUpdates?: BookingWorkUpdate[];
@@ -696,6 +697,29 @@ export const customerClientApi = {
       method: "POST",
       data: body,
       headers: gatewayHeaders({ personal: true, version }),
+    }),
+
+  confirmBookingReschedule: (
+    bookingId: string,
+    approved: boolean,
+    version?: number
+  ) =>
+    requestGateway<BookingSummary>({
+      url: `/bookings/${encodeURIComponent(bookingId)}/reschedule-confirm`,
+      method: "POST",
+      data: { approved },
+      headers: gatewayHeaders({ personal: true, version }),
+    }),
+
+  openBookingDispute: (
+    bookingId: string,
+    body: { reason: string; description?: string; requestedOutcome?: string }
+  ) =>
+    requestGateway<{ id: string; status: string }>({
+      url: `/bookings/${encodeURIComponent(bookingId)}/disputes`,
+      method: "POST",
+      data: body,
+      headers: gatewayHeaders({ personal: true }),
     }),
 
   approveWorkUpdateExtraCost: (

@@ -45,6 +45,7 @@ export interface TechnicianBookingSummary {
   address?: string | null;
   addressSnapshot?: TechnicianAddressSnapshot | null;
   status: string;
+  purpose?: "DIAGNOSTIC" | "REPAIR" | "INSTALLATION" | "REPLACEMENT" | "WARRANTY_REWORK" | string | null;
   assignmentStatus?: string | null;
   assignmentGeneration?: number | null;
   preferredStart?: string | null;
@@ -184,19 +185,39 @@ export const technicianClientApi = {
       headers: gatewayHeaders({ personal: true }),
     }),
 
-  acceptOffer: (id: string, version?: number) =>
+  acceptOffer: (id: string, version?: number, generation?: number | null) =>
     requestGateway<TechnicianBookingSummary>({
       url: `/bookings/${encodeURIComponent(id)}/offer-accept`,
+      method: "POST",
+      data: generation != null ? { generation } : {},
+      headers: gatewayHeaders({ personal: true, version }),
+    }),
+
+  declineOffer: (id: string, reason: string, version?: number, generation?: number | null) =>
+    requestGateway<TechnicianBookingSummary>({
+      url: `/bookings/${encodeURIComponent(id)}/offer-decline`,
+      method: "POST",
+      data: generation != null ? { reason, generation } : { reason },
+      headers: gatewayHeaders({ personal: true, version }),
+    }),
+
+  startRework: (id: string, version?: number) =>
+    requestGateway<TechnicianBookingSummary>({
+      url: `/bookings/${encodeURIComponent(id)}/start-rework`,
       method: "POST",
       data: {},
       headers: gatewayHeaders({ personal: true, version }),
     }),
 
-  declineOffer: (id: string, reason: string, version?: number) =>
+  reportCustomerNoShow: (
+    id: string,
+    body: { evidenceId: string; callLogNote: string },
+    version?: number
+  ) =>
     requestGateway<TechnicianBookingSummary>({
-      url: `/bookings/${encodeURIComponent(id)}/offer-decline`,
+      url: `/bookings/${encodeURIComponent(id)}/customer-no-show`,
       method: "POST",
-      data: { reason },
+      data: body,
       headers: gatewayHeaders({ personal: true, version }),
     }),
 

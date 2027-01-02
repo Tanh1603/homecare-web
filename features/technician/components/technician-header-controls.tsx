@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   QueryClientContext,
   useQueryClient,
@@ -18,7 +18,7 @@ import {
   User,
 } from "lucide-react";
 import { formatRoleLabel } from "@/shared/auth/roles";
-import { createSupabaseBrowserClient } from "@/shared/lib/supabase/client";
+import { signOutAndRedirect } from "@/shared/auth/sign-out";
 import { technicianClientApi } from "@/features/technician/api/technician.http";
 import { Badge } from "@/shared/ui/badge";
 import {
@@ -122,19 +122,10 @@ function TechnicianAccountDropdownLive({
   email?: string | null;
   roles: string[];
 }) {
-  const router = useRouter();
   const queryClient = useQueryClient();
 
   async function handleSignOut() {
-    try {
-      const supabase = createSupabaseBrowserClient();
-      await supabase.auth.signOut();
-    } catch {
-      // Ignore if already signed out
-    }
-    queryClient.clear();
-    router.push("/login");
-    router.refresh();
+    await signOutAndRedirect(queryClient);
   }
 
   return (

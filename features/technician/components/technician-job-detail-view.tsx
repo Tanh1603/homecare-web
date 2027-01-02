@@ -19,7 +19,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatDeviceType } from "@/features/storefront/lib/catalog-format";
-import { technicianClientApi } from "@/features/technician/api/technician.http";
+import { GatewayApiError } from "@/shared/api/api-envelope";
+import {
+  technicianClientApi,
+  type TechnicianBookingSummary,
+} from "@/features/technician/api/technician.http";
 import { formatDateTime } from "@/shared/lib/utils";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { Button } from "@/shared/ui/button";
@@ -53,20 +57,37 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
     refetchOnWindowFocus: true,
   });
 
-  function onTransitionSuccess(message: string) {
+  function onTransitionSuccess(message: string, updated?: TechnicianBookingSummary) {
     toast.success(message);
     setReasonNote("");
     setWorkSummary("");
+    if (updated) {
+      queryClient.setQueryData(["technician-job", jobId], updated);
+    }
     void queryClient.invalidateQueries({ queryKey: ["technician-job", jobId] });
     void queryClient.invalidateQueries({ queryKey: ["technician-jobs"] });
   }
 
   function onTransitionError(err: unknown) {
+    if (err instanceof GatewayApiError && (err.status === 412 || err.status === 428)) {
+      void queryClient.invalidateQueries({ queryKey: ["technician-job", jobId] });
+      toast.error("Dữ liệu công việc vừa thay đổi, hệ thống đã tải lại phiên bản mới nhất. Vui lòng thử lại.");
+      return;
+    }
     toast.error(err instanceof Error ? err.message : "Không thể cập nhật trạng thái công việc");
   }
 
+  const ALLOWED_EVIDENCE_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+  const MAX_EVIDENCE_BYTES = 5 * 1024 * 1024;
+
   const uploadMut = useMutation({
     mutationFn: async (file: File) => {
+      if (!ALLOWED_EVIDENCE_TYPES.has(file.type.toLowerCase())) {
+        throw new Error("Chỉ hỗ trợ ảnh định dạng JPEG, PNG hoặc WebP.");
+      }
+      if (file.size <= 0 || file.size > MAX_EVIDENCE_BYTES) {
+        throw new Error("Dung lượng ảnh bằng chứng phải nhỏ hơn hoặc bằng 5 MB.");
+      }
       const res = await technicianClientApi.uploadWorkEvidence(jobId, file);
       return {
         id: res.id,
@@ -83,8 +104,9 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
   });
 
   const acceptOfferMut = useMutation({
-    mutationFn: () => technicianClientApi.acceptOffer(jobId, job?.version),
-    onSuccess: () => onTransitionSuccess("Đã nhận công việc"),
+    mutationFn: () =>
+      technicianClientApi.acceptOffer(jobId, job?.version, job?.assignmentGeneration),
+    onSuccess: (updated) => onTransitionSuccess("Đã nhận công việc", updated),
     onError: onTransitionError,
   });
 
@@ -92,10 +114,37 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
     mutationFn: () =>
       technicianClientApi.declineOffer(
         jobId,
-        reasonNote.trim() || "Kỹ thuật viên từ chối từ Web",
+        reasonNote.trim() || "Kỹ thuật viên từ chối/trả ca từ Web",
+        job?.version,
+        job?.assignmentGeneration
+      ),
+    onSuccess: (updated) => onTransitionSuccess("Đã từ chối / trả ca thành công", updated),
+    onError: onTransitionError,
+  });
+
+  const arriveMut = useMutation({
+    mutationFn: () =>
+      technicianClientApi.createWorkUpdate(
+        jobId,
+        { kind: "ARRIVED", note: reasonNote.trim() || "Kỹ thuật viên đã đến địa chỉ khách hàng" },
         job?.version
       ),
-    onSuccess: () => onTransitionSuccess("Đã từ chối đề nghị công việc"),
+    onSuccess: (updated) => onTransitionSuccess("Đã xác nhận đến nơi", updated),
+    onError: onTransitionError,
+  });
+
+  const diagnoseMut = useMutation({
+    mutationFn: () => {
+      if (!reasonNote.trim()) {
+        throw new Error("Vui lòng nhập ghi chú kết quả khảo sát trước khi hoàn tất");
+      }
+      return technicianClientApi.createWorkUpdate(
+        jobId,
+        { kind: "DIAGNOSED", note: reasonNote.trim() },
+        job?.version
+      );
+    },
+    onSuccess: (updated) => onTransitionSuccess("Đã lưu kết quả khảo sát", updated),
     onError: onTransitionError,
   });
 
@@ -106,7 +155,13 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
         { kind: "STARTED", note: reasonNote.trim() || "Bắt đầu thực hiện công việc từ Web" },
         job?.version
       ),
-    onSuccess: () => onTransitionSuccess("Đã bắt đầu làm việc"),
+    onSuccess: (updated) => onTransitionSuccess("Đã bắt đầu làm việc", updated),
+    onError: onTransitionError,
+  });
+
+  const startReworkMut = useMutation({
+    mutationFn: () => technicianClientApi.startRework(jobId, job?.version),
+    onSuccess: (updated) => onTransitionSuccess("Đã bắt đầu làm lại theo yêu cầu sửa lại", updated),
     onError: onTransitionError,
   });
 
@@ -117,14 +172,14 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
       }
       return technicianClientApi.markWaitingForParts(jobId, reasonNote.trim(), job?.version);
     },
-    onSuccess: () => onTransitionSuccess("Đã chuyển sang trạng thái chờ linh kiện"),
+    onSuccess: (updated) => onTransitionSuccess("Đã chuyển sang trạng thái chờ linh kiện", updated),
     onError: onTransitionError,
   });
 
   const resumePartsMut = useMutation({
     mutationFn: () =>
       technicianClientApi.resumeFromParts(jobId, reasonNote.trim() || undefined, job?.version),
-    onSuccess: () => onTransitionSuccess("Đã tiếp tục thực hiện công việc"),
+    onSuccess: (updated) => onTransitionSuccess("Đã tiếp tục thực hiện công việc", updated),
     onError: onTransitionError,
   });
 
@@ -143,9 +198,9 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
         job?.version
       );
     },
-    onSuccess: () => {
+    onSuccess: (updated) => {
       setUploadedEvidence([]);
-      onTransitionSuccess("Đã gửi hoàn tất để khách hàng nghiệm thu");
+      onTransitionSuccess("Đã gửi hoàn tất để khách hàng nghiệm thu", updated);
     },
     onError: onTransitionError,
   });
@@ -154,7 +209,10 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
     uploadMut.isPending ||
     acceptOfferMut.isPending ||
     declineOfferMut.isPending ||
+    arriveMut.isPending ||
+    diagnoseMut.isPending ||
     startWorkMut.isPending ||
+    startReworkMut.isPending ||
     waitPartsMut.isPending ||
     resumePartsMut.isPending ||
     completeMut.isPending;
@@ -178,18 +236,45 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
     );
   }
 
-  // Matches BookingLifecycleService.java state machine:
-  // ASSIGNED + non-COMMITTED assignment -> accept/decline offer
-  // ASSIGNED + COMMITTED -> start work (work-updates kind=STARTED)
-  // IN_PROGRESS -> upload work-evidence + complete OR waiting-for-parts
-  // WAITING_FOR_PARTS -> resume-from-parts
+  // Matches BookingLifecycleService.java & BookingExecutionService.java state machine:
+  // PLANNED -> tentative; offer opens 24h before preferredStart (no accept/decline allowed yet)
+  // OFFERED -> accept / decline offer
+  // COMMITTED + ASSIGNED (pre-arrival) -> release shift (offer-decline) + arrive / start
+  // DIAGNOSTIC purpose -> ARRIVED -> DIAGNOSED only (never STARTED / WAITING_FOR_PARTS / complete)
+  // REVISION_REQUESTED -> start-rework
   const isCommitted = job.assignmentStatus === "COMMITTED";
-  const canAcceptOrDecline =
-    (job.status === "ASSIGNED" && !isCommitted) ||
-    ["OFFERED", "PENDING"].includes(job.assignmentStatus ?? "");
-  const canStartWork = job.status === "ASSIGNED" && isCommitted;
-  const canWaitOrComplete = job.status === "IN_PROGRESS";
-  const canResumeParts = job.status === "WAITING_FOR_PARTS";
+  const isPlanned = job.status === "ASSIGNED" && job.assignmentStatus === "PLANNED";
+  const isDiagnostic = job.purpose === "DIAGNOSTIC";
+  const hasArrived = (job.workUpdates ?? []).some((w) => w.kind.toUpperCase() === "ARRIVED");
+  const hasDiagnosed = (job.workUpdates ?? []).some((w) => w.kind.toUpperCase() === "DIAGNOSED");
+
+  const canAcceptOffer = job.status === "ASSIGNED" && job.assignmentStatus === "OFFERED";
+  const canDeclineOrRelease =
+    job.status === "ASSIGNED" &&
+    (job.assignmentStatus === "OFFERED" || (isCommitted && !hasArrived));
+  const canArriveDiagnostic =
+    isDiagnostic && isCommitted && ["ASSIGNED", "IN_PROGRESS"].includes(job.status) && !hasArrived;
+  const canCompleteDiagnostic =
+    isDiagnostic &&
+    isCommitted &&
+    ["ASSIGNED", "IN_PROGRESS"].includes(job.status) &&
+    hasArrived &&
+    !hasDiagnosed;
+  const canArriveRepair = !isDiagnostic && job.status === "ASSIGNED" && isCommitted && !hasArrived;
+  const canStartWork = !isDiagnostic && job.status === "ASSIGNED" && isCommitted;
+  const canWaitOrComplete = !isDiagnostic && job.status === "IN_PROGRESS";
+  const canResumeParts = !isDiagnostic && job.status === "WAITING_FOR_PARTS";
+  const canStartRework = !isDiagnostic && job.status === "REVISION_REQUESTED";
+  const hasAnyAction =
+    canAcceptOffer ||
+    canDeclineOrRelease ||
+    canArriveDiagnostic ||
+    canCompleteDiagnostic ||
+    canArriveRepair ||
+    canStartWork ||
+    canWaitOrComplete ||
+    canResumeParts ||
+    canStartRework;
 
   return (
     <div className="flex flex-col gap-6">
@@ -367,34 +452,56 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
         </Card>
       ) : null}
 
-      {canAcceptOrDecline || canStartWork || canWaitOrComplete || canResumeParts ? (
+      {isPlanned ? (
+        <Card className="border-amber-200 bg-amber-50/60 dark:border-amber-900/50 dark:bg-amber-950/20">
+          <CardContent className="py-4 text-sm text-amber-900 dark:text-amber-200">
+            Phân công đang ở trạng thái <strong>dự kiến (chờ gửi lời mời)</strong>. Hệ thống sẽ tự động mở nút nhận/từ chối ca trong vòng 24 giờ trước giờ hẹn; nếu cần điều chỉnh sớm hơn, vui lòng liên hệ điều phối viên của tổ chức.
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {hasAnyAction ? (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Cập nhật trạng thái</CardTitle>
+            <CardTitle className="text-base">
+              {isDiagnostic ? "Cập nhật lịch khảo sát / báo giá" : "Cập nhật trạng thái"}
+            </CardTitle>
             <CardDescription>
-              Chỉ hiển thị các thao tác hợp lệ theo trạng thái công việc và phân công hiện tại.
+              {isDiagnostic
+                ? "Lịch khảo sát chỉ thực hiện xác nhận đã đến nơi và lưu kết quả khảo sát (không dùng thao tác sửa chữa)."
+                : "Chỉ hiển thị các thao tác hợp lệ theo trạng thái công việc và phân công hiện tại."}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="tech-reason">Ghi chú / Lý do (dùng cho từ chối hoặc chờ linh kiện)</Label>
+              <Label htmlFor="tech-reason">
+                {canCompleteDiagnostic
+                  ? "Kết quả khảo sát (bắt buộc)"
+                  : "Ghi chú / Lý do (dùng cho từ chối, trả ca hoặc chờ linh kiện)"}
+              </Label>
               <Input
                 id="tech-reason"
                 value={reasonNote}
                 onChange={(e) => setReasonNote(e.target.value)}
-                placeholder="VD: Đang chờ tụ Daikin 35uF từ kho..."
+                placeholder={
+                  canCompleteDiagnostic
+                    ? "VD: Kiểm tra tụ đề hỏng, đề xuất thay tụ 35uF và vệ sinh dàn nóng..."
+                    : "VD: Đang chờ tụ Daikin 35uF từ kho..."
+                }
               />
             </div>
 
             {canWaitOrComplete ? (
               <>
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="tech-evidence">Ảnh bằng chứng nghiệm thu (bắt buộc ≥ 1 ảnh)</Label>
+                  <Label htmlFor="tech-evidence">
+                    Ảnh bằng chứng nghiệm thu (bắt buộc ≥ 1 ảnh, JPEG/PNG/WebP ≤ 5 MB)
+                  </Label>
                   <div className="flex flex-wrap items-center gap-2">
                     <Input
                       id="tech-evidence"
                       type="file"
-                      accept="image/*"
+                      accept="image/jpeg,image/png,image/webp"
                       disabled={isBusy}
                       className="max-w-xs"
                       onChange={(e) => {
@@ -446,27 +553,48 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
             ) : null}
 
             <div className="flex flex-wrap gap-2.5">
-              {canAcceptOrDecline ? (
-                <>
-                  <Button onClick={() => acceptOfferMut.mutate()} disabled={isBusy}>
-                    <CheckCircle2 data-icon="inline-start" />
-                    Nhận việc
-                  </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => declineOfferMut.mutate()}
-                    disabled={isBusy}
-                  >
-                    <XCircle data-icon="inline-start" />
-                    Từ chối
-                  </Button>
-                </>
+              {canAcceptOffer ? (
+                <Button onClick={() => acceptOfferMut.mutate()} disabled={isBusy}>
+                  <CheckCircle2 data-icon="inline-start" />
+                  Nhận việc
+                </Button>
+              ) : null}
+
+              {canArriveDiagnostic ? (
+                <Button onClick={() => arriveMut.mutate()} disabled={isBusy}>
+                  <CheckCircle2 data-icon="inline-start" />
+                  Xác nhận đã đến nơi
+                </Button>
+              ) : null}
+
+              {canCompleteDiagnostic ? (
+                <Button
+                  onClick={() => diagnoseMut.mutate()}
+                  disabled={isBusy || !reasonNote.trim()}
+                >
+                  <CheckCircle2 data-icon="inline-start" />
+                  Hoàn tất khảo sát
+                </Button>
+              ) : null}
+
+              {canArriveRepair ? (
+                <Button variant="outline" onClick={() => arriveMut.mutate()} disabled={isBusy}>
+                  <CheckCircle2 data-icon="inline-start" />
+                  Xác nhận đã đến nơi
+                </Button>
               ) : null}
 
               {canStartWork ? (
                 <Button onClick={() => startWorkMut.mutate()} disabled={isBusy}>
                   <Play data-icon="inline-start" />
                   Bắt đầu làm
+                </Button>
+              ) : null}
+
+              {canStartRework ? (
+                <Button onClick={() => startReworkMut.mutate()} disabled={isBusy}>
+                  <Play data-icon="inline-start" />
+                  Bắt đầu làm lại
                 </Button>
               ) : null}
 
@@ -496,15 +624,25 @@ export function TechnicianJobDetailView({ jobId }: { jobId: string }) {
                   Tiếp tục làm
                 </Button>
               ) : null}
+
+              {canDeclineOrRelease ? (
+                <Button
+                  variant="outline"
+                  onClick={() => declineOfferMut.mutate()}
+                  disabled={isBusy}
+                >
+                  <XCircle data-icon="inline-start" />
+                  {isCommitted ? "Hủy nhận ca / Trả ca" : "Từ chối"}
+                </Button>
+              ) : null}
             </div>
           </CardContent>
         </Card>
-      ) : (
+      ) : !isPlanned ? (
         <p className="text-xs text-muted-foreground">
-          Không có thao tác chuyển trạng thái nào khả dụng ở trạng thái hiện tại ({job.status}
-          {job.assignmentStatus ? ` / ${job.assignmentStatus}` : ""}).
+          Không có thao tác chuyển trạng thái nào khả dụng ở trạng thái hiện tại.
         </p>
-      )}
+      ) : null}
 
       <div>
         <Button asChild size="sm" variant="outline">

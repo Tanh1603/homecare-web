@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { clearWebEtagStore } from "@/shared/api/http-client";
 import { createSupabaseBrowserClient } from "@/shared/lib/supabase/client";
 import { Toaster } from "@/shared/ui/sonner";
 import { ThemeProvider } from "./theme-provider";
@@ -20,7 +21,10 @@ function AuthQueryCacheSync() {
           event === "SIGNED_OUT" ||
           (lastUserIdRef.current !== undefined && lastUserIdRef.current !== nextUserId)
         ) {
-          queryClient.clear();
+          clearWebEtagStore();
+          void queryClient.cancelQueries().then(() => {
+            queryClient.clear();
+          });
         }
         lastUserIdRef.current = nextUserId;
       });

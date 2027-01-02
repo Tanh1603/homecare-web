@@ -423,7 +423,12 @@ export function OrgScheduleCalendar({
   async function handleDeleteManualWindow(w: ScheduleWindowItem) {
     if (!inspectorTech) return;
     try {
-      await orgOpsHttpApi.deleteTechnicianSchedule(organizationId, inspectorTech.technicianId, w.id);
+      await orgOpsHttpApi.deleteTechnicianSchedule(
+        organizationId,
+        inspectorTech.technicianId,
+        w.id,
+        w.version
+      );
       toast.success("Đã xóa khung giờ.");
       await Promise.all([loadTechnicianBundle(inspectorTech.technicianId), fetchCalendar()]);
     } catch (err) {

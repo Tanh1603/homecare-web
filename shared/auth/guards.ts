@@ -36,7 +36,7 @@ export async function getServerAuthContext(): Promise<AuthContext | null> {
 
   const supabase = await createSupabaseServerClient();
   const {
-    data: { session },
+    data: { session: initialSession },
     error: sessionError,
   } = await supabase.auth.getSession();
   if (sessionError && sessionError.name !== "AuthSessionMissingError") {
@@ -50,7 +50,7 @@ export async function getServerAuthContext(): Promise<AuthContext | null> {
 
   if (error && error.name !== "AuthSessionMissingError") throw error;
   if (!user) {
-    if (session) {
+    if (initialSession) {
       throw Object.assign(
         new Error("Phiên đăng nhập đã hết hạn hoặc không còn hợp lệ"),
         { status: 401, code: "session_expired" }
@@ -59,7 +59,13 @@ export async function getServerAuthContext(): Promise<AuthContext | null> {
     return null;
   }
 
-  const roles = extractRolesFromJwt(session?.access_token);
+  // Re-read session after getUser() so refreshed access_token roles are extracted.
+  const {
+    data: { session: refreshedSession },
+  } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+  const activeSession = refreshedSession ?? initialSession;
+
+  const roles = extractRolesFromJwt(activeSession?.access_token);
   const appRoles = Array.isArray(user.app_metadata?.roles)
     ? (user.app_metadata.roles as string[])
     : [];

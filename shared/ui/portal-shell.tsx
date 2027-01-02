@@ -1,6 +1,7 @@
 "use client";
 
-import { createSupabaseBrowserClient } from "@/shared/lib/supabase/client";
+import { QueryClientContext } from "@tanstack/react-query";
+import { signOutAndRedirect } from "@/shared/auth/sign-out";
 import { cn } from "@/shared/lib/utils";
 import { Avatar, AvatarFallback } from "@/shared/ui/avatar";
 import {
@@ -32,7 +33,7 @@ import { ThemeToggle } from "@/shared/ui/theme-toggle";
 import { LogOut } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import * as React from "react";
 
 export interface NavItem {
@@ -141,7 +142,6 @@ function PortalShellContent({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
   const { setOpenMobile } = useSidebar();
   const [customTrail, setCustomTrail] = React.useState<
     BreadcrumbSegment[] | null
@@ -175,15 +175,10 @@ function PortalShellContent({
     [allItems, pathname],
   );
 
+  const queryClient = React.useContext(QueryClientContext);
+
   async function handleSignOut() {
-    try {
-      const supabase = createSupabaseBrowserClient();
-      await supabase.auth.signOut();
-    } catch {
-      // Ignore if client session is already cleared
-    }
-    router.push("/login");
-    router.refresh();
+    await signOutAndRedirect(queryClient ?? undefined);
   }
 
   return (

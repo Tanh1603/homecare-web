@@ -5,12 +5,14 @@ import type {
 } from "../api/org-ops.adapter";
 
 export const REQUEST_STATUSES = {
-  AWAITING_PROVIDER: "Chờ phản hồi",
-  DIAGNOSTIC_BOOKED: "Đã đặt khảo sát",
-  AWAITING_QUOTATION: "Chờ báo giá",
+  AWAITING_PROVIDER: "Chờ đơn vị phản hồi",
+  DIAGNOSTIC_BOOKED: "Đã đặt lịch khảo sát",
+  AWAITING_QUOTATION: "Chờ lập báo giá",
   QUOTATION_SENT: "Đã gửi báo giá",
   QUOTATION_REJECTED: "Khách từ chối báo giá",
-  AWAITING_ALTERNATIVE: "Chờ chọn đối tác khác",
+  AWAITING_ALTERNATIVE: "Chờ chọn đơn vị khác",
+  AWAITING_WARRANTY_FALLBACK_CONSENT: "Chờ xác nhận đổi phương án bảo hành",
+  AWAITING_PAID_REPAIR_CONSENT: "Chờ xác nhận sửa tính phí",
   BOOKED: "Đã chốt lịch",
   REJECTED: "Đã từ chối",
   CANCELLED: "Đã hủy",

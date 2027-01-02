@@ -51,6 +51,8 @@ export async function gatewayFetchWithMeta<T>(
   const method = options.method ?? "GET";
 
   const supabase = await createSupabaseServerClient();
+  // Trigger Supabase token refresh if access token is expired before reading session.
+  await supabase.auth.getUser().catch(() => null);
   const {
     data: { session },
   } = await supabase.auth.getSession();
