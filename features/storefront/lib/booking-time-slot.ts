@@ -252,7 +252,11 @@ export function slotsFromSuggestedWindows(
       new Date(Date.UTC(startParts.year, startParts.month, startParts.day))
     );
     if (winIsoDate !== isoDate) {
-      if (winIsoDate > isoDate && (!nextAvailableIsoDate || winIsoDate < nextAvailableIsoDate)) {
+      if (
+        winIsoDate > isoDate &&
+        endMs - startMs >= safeDuration * 60_000 &&
+        (!nextAvailableIsoDate || winIsoDate < nextAvailableIsoDate)
+      ) {
         nextAvailableIsoDate = winIsoDate;
       }
       continue;

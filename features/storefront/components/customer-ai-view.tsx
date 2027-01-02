@@ -1088,6 +1088,10 @@ export function CustomerAiView() {
     Record<string, { draft: string; images: PendingAiImage[] }>
   >({});
   const prevActiveIdRef = React.useRef<string | null>(null);
+  const hasAutoResumedRef = React.useRef(false);
+  const isDraftNewRef = React.useRef(false);
+  const activeIdRef = React.useRef<string | null>(null);
+  const deletedConvIdRef = React.useRef<string | null>(null);
   const pendingDraftRef = React.useRef<{
     signature: string;
     messageId: string;
@@ -1112,8 +1116,11 @@ export function CustomerAiView() {
   } | null>(null);
 
   const startNewDraftConversation = React.useCallback(() => {
+    hasAutoResumedRef.current = true;
     setIsDraftNew(true);
     setSelectedId(null);
+    setSearchQuery("");
+    setDebouncedSearch("");
     setMobileDrawerOpen(false);
     setClarificationHint(null);
     setStreamProgress(null);
@@ -1129,7 +1136,21 @@ export function CustomerAiView() {
     isFetching: convFetching,
   } = useQuery({
     queryKey: ["customer-ai-conversations", debouncedSearch],
-    queryFn: () => customerClientApi.listAiConversations(debouncedSearch || undefined),
+    queryFn: async () => {
+      const list = await customerClientApi.listAiConversations(
+        debouncedSearch || undefined
+      );
+      if (!debouncedSearch && !hasAutoResumedRef.current) {
+        hasAutoResumedRef.current = true;
+        if (!isDraftNewRef.current) {
+          const defId = pickDefaultConversationId(list);
+          if (defId) {
+            setSelectedId((cur) => cur ?? defId);
+          }
+        }
+      }
+      return list;
+    },
     placeholderData: (prev) => prev,
   });
 
@@ -1139,20 +1160,28 @@ export function CustomerAiView() {
     !debouncedSearch &&
     convLoading &&
     conversations.length === 0;
-  const activeId = isDraftNew
-    ? null
-    : (selectedId ?? pickDefaultConversationId(conversations));
+  // Once latched into selectedId, searching, pinning, or busy completion will never hijack activeId.
+  const activeId = isDraftNew ? null : selectedId;
   const activeConversation = conversations.find((c) => c.id === activeId);
+
+  React.useEffect(() => {
+    isDraftNewRef.current = isDraftNew;
+    activeIdRef.current = activeId;
+  }, [isDraftNew, activeId]);
 
   // Isolate draft text and attached images per conversation when switching threads.
   React.useEffect(() => {
     const prevKey = prevActiveIdRef.current ?? "__new__";
     const nextKey = activeId ?? "__new__";
     if (prevKey === nextKey) return;
-    draftsByConvRef.current[prevKey] = {
-      draft,
-      images: pendingImages,
-    };
+    if (deletedConvIdRef.current && prevKey === deletedConvIdRef.current) {
+      deletedConvIdRef.current = null;
+    } else {
+      draftsByConvRef.current[prevKey] = {
+        draft,
+        images: pendingImages,
+      };
+    }
     const restored = draftsByConvRef.current[nextKey];
     setDraft(restored?.draft ?? "");
     setPendingImages(restored?.images ?? []);
@@ -1485,53 +1514,79 @@ export function CustomerAiView() {
       const prevSelectedId = selectedId;
       const prevIsDraftNew = isDraftNew;
       const wasActive = activeId === deletedId || selectedId === deletedId;
+      const previousDraft = wasActive
+        ? { draft, images: pendingImages }
+        : draftsByConvRef.current[deletedId];
 
-      let remainingAfterDelete: AiConversationSummary[] = [];
       queryClient.setQueriesData<AiConversationSummary[]>(
         { queryKey: ["customer-ai-conversations"] },
-        (old) => {
-          if (!old) return old;
-          const filtered = old.filter((c) => c.id !== deletedId);
-          if (remainingAfterDelete.length === 0) {
-            remainingAfterDelete = filtered;
-          }
-          return filtered;
-        }
+        (old) => (old ? old.filter((c) => c.id !== deletedId) : old)
       );
+      const remainingAfterDelete =
+        queryClient.getQueryData<AiConversationSummary[]>([
+          "customer-ai-conversations",
+          debouncedSearch,
+        ]) ??
+        queryClient.getQueryData<AiConversationSummary[]>([
+          "customer-ai-conversations",
+          "",
+        ]) ??
+        [];
       queryClient.removeQueries({
         queryKey: ["customer-ai-messages", deletedId],
         exact: true,
       });
       delete draftsByConvRef.current[deletedId];
 
+      let switchedToId: string | null = null;
+      let switchedToDraft = false;
       if (wasActive) {
+        deletedConvIdRef.current = deletedId;
         setStreamProgress(null);
         setOptimisticTurn(null);
         setClarificationHint(null);
         pendingDraftRef.current = null;
         const nextId = pickDefaultConversationId(remainingAfterDelete);
         if (nextId) {
+          switchedToId = nextId;
           setIsDraftNew(false);
           setSelectedId(nextId);
         } else {
+          switchedToDraft = true;
           setIsDraftNew(true);
           setSelectedId(null);
         }
       }
-      return { previous, prevSelectedId, prevIsDraftNew, wasActive };
+      return {
+        previous,
+        previousDraft,
+        prevSelectedId,
+        prevIsDraftNew,
+        wasActive,
+        switchedToId,
+        switchedToDraft,
+      };
     },
     onSuccess: () => {
       toast.success("Đã xóa cuộc trò chuyện");
     },
-    onError: (_err, _deletedId, ctx) => {
+    onError: (_err, deletedId, ctx) => {
       if (ctx?.previous) {
         for (const [key, data] of ctx.previous) {
           queryClient.setQueryData(key, data);
         }
       }
+      if (ctx?.previousDraft) {
+        draftsByConvRef.current[deletedId] = ctx.previousDraft;
+      }
       if (ctx?.wasActive) {
-        setSelectedId(ctx.prevSelectedId);
-        setIsDraftNew(ctx.prevIsDraftNew);
+        const stillOnSwitchTarget = ctx.switchedToDraft
+          ? isDraftNewRef.current
+          : activeIdRef.current === ctx.switchedToId;
+        if (stillOnSwitchTarget) {
+          setSelectedId(ctx.prevSelectedId);
+          setIsDraftNew(ctx.prevIsDraftNew);
+        }
       }
       toast.error("Không thể xóa cuộc trò chuyện");
     },
@@ -1625,8 +1680,11 @@ export function CustomerAiView() {
         convId = created.id;
         expectedVersion = 0;
         prevActiveIdRef.current = convId;
+        hasAutoResumedRef.current = true;
         setIsDraftNew(false);
         setSelectedId(convId);
+        setSearchQuery("");
+        setDebouncedSearch("");
         queryClient.setQueryData<AiConversationSummary[]>(
           ["customer-ai-conversations", ""],
           (old) => {
@@ -2035,8 +2093,9 @@ export function CustomerAiView() {
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
+                        if (isRowPending) return;
                         const trimmed = renameDraft.trim();
-                        if (!trimmed) {
+                        if (!trimmed || (c.title && trimmed === c.title.trim())) {
                           setRenamingId(null);
                           return;
                         }
@@ -2120,7 +2179,7 @@ export function CustomerAiView() {
                             aria-label={`Tùy chọn cho ${displayTitle}`}
                             disabled={isRowPending}
                             onClick={(e) => e.stopPropagation()}
-                            className={`flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-opacity hover:bg-background hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100 ${
+                            className={`flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-opacity hover:bg-background hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100 lg:size-7 ${
                               isActive || isRowPending
                                 ? "opacity-100"
                                 : "opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100"
@@ -2827,6 +2886,10 @@ export function CustomerAiView() {
             <Button
               type="button"
               variant="destructive"
+              disabled={
+                deleteConvMut.isPending ||
+                Boolean(deleteTarget && pendingConvIds.has(deleteTarget.id))
+              }
               onClick={() => {
                 if (deleteTarget) {
                   deleteConvMut.mutate(deleteTarget.id);

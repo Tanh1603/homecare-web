@@ -237,6 +237,7 @@ function BookingCreateFlow({ serviceId }: { serviceId: string }) {
 
   const isDayAvailabilityLoading =
     useCustomSchedule &&
+    (svcLoading || Boolean(selectedService)) &&
     !dayAvailabilityQuery.data &&
     !dayAvailabilityQuery.isError;
 

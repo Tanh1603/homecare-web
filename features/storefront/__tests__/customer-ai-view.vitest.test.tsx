@@ -414,4 +414,91 @@ describe("CustomerAiView polling, inline booking & conversational UI", () => {
     expect(mocks.deleteAiConversation).toHaveBeenCalledWith("conv-1");
     resolveDelete({ deleted: true });
   });
+
+  it("latches auto-resumed active chat so pinning another thread or searching never hijacks it, and rollback never overrides manual switch", async () => {
+    let rejectDelete!: (err: Error) => void;
+    mocks.listAiConversations.mockImplementation(async (q?: string) => {
+      if (q) {
+        return [{ id: "conv-2", title: "Tư vấn máy giặt", pinned: false }];
+      }
+      return [
+        { id: "conv-1", title: "Tư vấn máy lạnh", pinned: false },
+        { id: "conv-2", title: "Tư vấn máy giặt", pinned: false },
+        { id: "conv-3", title: "Tư vấn tủ lạnh", pinned: false },
+      ];
+    });
+    mocks.listAiMessages.mockImplementation(async (convId: string) => ({
+      conversation_id: convId,
+      version: 1,
+      busy: false,
+      active_run_id: null,
+      items: [
+        {
+          run_id: `run-${convId}`,
+          message_id: `msg-${convId}`,
+          version: 1,
+          prompt: `Tin nhắn ${convId}`,
+          reply: `Phản hồi ${convId}`,
+          status: "COMPLETED",
+          created_at: "2026-12-26T10:00:00Z",
+        },
+      ],
+      has_more: false,
+    }));
+    mocks.updateAiConversation.mockResolvedValue({
+      id: "conv-2",
+      title: "Tư vấn máy giặt",
+      pinned: true,
+    });
+    mocks.deleteAiConversation.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectDelete = reject;
+        })
+    );
+
+    renderAi();
+    await screen.findByText("Phản hồi conv-1");
+
+    // 1. Pin conv-2 -> conv-2 moves to top, but active chat MUST remain conv-1
+    const pinMenu = screen.getByRole("button", {
+      name: "Tùy chọn cho Tư vấn máy giặt",
+    });
+    fireEvent.pointerDown(pinMenu, { button: 0, ctrlKey: false });
+    fireEvent.click(pinMenu);
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Ghim lên đầu/i }));
+
+    await waitFor(() => {
+      expect(mocks.updateAiConversation).toHaveBeenCalledWith("conv-2", {
+        pinned: true,
+      });
+    });
+    expect(screen.getByText("Phản hồi conv-1")).toBeInTheDocument();
+
+    // 2. Delete active conv-1 -> optimistically switches to conv-2; user manually clicks conv-3 BEFORE delete rejects
+    const delMenu = screen.getByRole("button", {
+      name: "Tùy chọn cho Tư vấn máy lạnh",
+    });
+    fireEvent.pointerDown(delMenu, { button: 0, ctrlKey: false });
+    fireEvent.click(delMenu);
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: /Xóa cuộc trò chuyện/i })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Xóa cuộc trò chuyện" })
+    );
+
+    await screen.findByText("Phản hồi conv-2");
+    fireEvent.click(screen.getByRole("button", { name: "Tư vấn tủ lạnh" }));
+    await screen.findByText("Phản hồi conv-3");
+
+    // Reject delete -> conv-1 returns in sidebar, but active chat MUST stay on conv-3
+    rejectDelete(new Error("Network error"));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Tư vấn máy lạnh" })
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByText("Phản hồi conv-3")).toBeInTheDocument();
+  });
 });
