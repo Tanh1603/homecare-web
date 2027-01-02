@@ -36,6 +36,7 @@ import {
   computeWindowForIsoDate,
   formatVnWindowLabel,
   getBookingDateBounds,
+  slotsFromSuggestedWindows,
   type BookingPresetSlot,
 } from "@/features/storefront/lib/booking-time-slot";
 import {
@@ -187,16 +188,54 @@ function BookingCreateFlow({ serviceId }: { serviceId: string }) {
     (addresses.find((a) => a.defaultShipping ?? a.isDefault) ?? addresses[0])?.id ||
     "";
 
+  const effectiveAddress =
+    addresses.find((a) => a.id === effectiveAddressId) ?? null;
+
   const needsQuote = Boolean(selectedService && isQuoteService(selectedService));
   const durationMinutes =
     selectedService?.estimatedDurationMinutes && selectedService.estimatedDurationMinutes > 0
       ? selectedService.estimatedDurationMinutes
       : 60;
 
-  const customSlots = React.useMemo(
+  // Live service-level day availability (GET /api/v1/services/{serviceId}/availability)
+  const dayAvailabilityQuery = useQuery({
+    queryKey: [
+      "service-day-availability",
+      serviceId,
+      customIsoDate,
+      effectiveAddress?.provinceCode ?? "",
+      effectiveAddress?.wardCode ?? "",
+    ],
+    queryFn: () =>
+      customerClientApi.getServiceAvailability(serviceId, {
+        date: customIsoDate,
+        provinceCode: effectiveAddress?.provinceCode ?? null,
+        wardCode: effectiveAddress?.wardCode ?? null,
+      }),
+    enabled: Boolean(selectedService && useCustomSchedule && customIsoDate),
+    staleTime: 20_000,
+    retry: false,
+  });
+
+  const fallbackSlots = React.useMemo(
     () => availableHourSlotsForDate(anchorMillis, customIsoDate),
     [anchorMillis, customIsoDate]
   );
+  const derivedDayAvailability = React.useMemo(() => {
+    const data = dayAvailabilityQuery.data;
+    if (!data) return null;
+    if (!data.coverageMatched) {
+      return { slots: [], nextAvailableIsoDate: null };
+    }
+    return slotsFromSuggestedWindows(
+      customIsoDate,
+      data.suggestedWindows ?? [],
+      data.durationMinutes > 0 ? data.durationMinutes : durationMinutes,
+      needsQuote
+    );
+  }, [dayAvailabilityQuery.data, customIsoDate, durationMinutes, needsQuote]);
+
+  const customSlots = derivedDayAvailability ? derivedDayAvailability.slots : fallbackSlots;
   const effectiveCustomSlot = customSlots[customSlotIndex] ?? customSlots[0] ?? null;
 
   const bookingWindow = React.useMemo(() => {
@@ -567,15 +606,50 @@ function BookingCreateFlow({ serviceId }: { serviceId: string }) {
                   </div>
 
                   <div className="space-y-1.5">
-                    <p className="text-xs font-semibold text-foreground">
-                      {needsQuote
-                        ? "Chọn giờ bắt đầu khảo sát (07:00–21:00, khung 2 tiếng)"
-                        : "Chọn giờ bắt đầu (07:00–21:00, bước 30 phút)"}
-                    </p>
-                    {customSlots.length === 0 ? (
-                      <p className="text-xs text-muted-foreground">
-                        Hôm nay đã hết khung giờ phục vụ. Vui lòng chọn Ngày mai hoặc ngày khác.
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-foreground">
+                        {dayAvailabilityQuery.data?.operatingBounds
+                          ? `Khung giờ trống (${dayAvailabilityQuery.data.operatingBounds.earliestStart}–${dayAvailabilityQuery.data.operatingBounds.latestEnd})`
+                          : needsQuote
+                            ? "Chọn giờ bắt đầu khảo sát (khung 2 tiếng)"
+                            : "Chọn giờ bắt đầu (bước 30 phút)"}
                       </p>
+                      {dayAvailabilityQuery.isFetching ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                          <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                          Đang tải lịch trống…
+                        </span>
+                      ) : null}
+                    </div>
+                    {dayAvailabilityQuery.data && !dayAvailabilityQuery.data.coverageMatched ? (
+                      <p className="text-xs text-destructive">
+                        Địa chỉ đã chọn hiện nằm ngoài khu vực phục vụ của dịch vụ này.
+                      </p>
+                    ) : customSlots.length === 0 ? (
+                      <div className="space-y-2">
+                        <p className="text-xs text-muted-foreground">
+                          {dayAvailabilityQuery.data?.operatingBounds == null &&
+                          dayAvailabilityQuery.data
+                            ? "Đơn vị chưa có ca làm việc khả dụng trong ngày đã chọn."
+                            : "Ngày đã chọn hiện đã hết khung giờ trống. Vui lòng chọn ngày khác."}
+                        </p>
+                        {derivedDayAvailability?.nextAvailableIsoDate ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              if (derivedDayAvailability.nextAvailableIsoDate) {
+                                setCustomIsoDate(derivedDayAvailability.nextAvailableIsoDate);
+                                setCustomSlotIndex(0);
+                              }
+                            }}
+                          >
+                            Chuyển sang ngày gần nhất còn trống (
+                            {derivedDayAvailability.nextAvailableIsoDate.split("-").reverse().join("/")})
+                          </Button>
+                        ) : null}
+                      </div>
                     ) : (
                       <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
                         {customSlots.map((slot, idx) => {

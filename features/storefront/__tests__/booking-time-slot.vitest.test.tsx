@@ -7,6 +7,7 @@ import {
   computeWindowForIsoDate,
   getBookingDateBounds,
   MAX_BOOKING_HORIZON_DAYS,
+  slotsFromSuggestedWindows,
 } from "../lib/booking-time-slot";
 
 describe("booking-time-slot (Mobile parity)", () => {
@@ -102,5 +103,27 @@ describe("booking-time-slot (Mobile parity)", () => {
       start: "2027-01-15T08:30:00Z",
       end: "2027-01-15T10:00:00Z",
     });
+  });
+
+  it("derives concrete bookable 30-min slots from backend suggestedWindows and surfaces next available day", () => {
+    const derived = slotsFromSuggestedWindows(
+      "2027-01-03",
+      [
+        { startsAt: "2027-01-03T08:30:00+07:00", endsAt: "2027-01-03T10:30:00+07:00" },
+        { startsAt: "2027-01-03T14:00:00+07:00", endsAt: "2027-01-03T15:00:00+07:00" },
+      ],
+      60
+    );
+    expect(derived.nextAvailableIsoDate).toBeNull();
+    expect(derived.slots.map((s) => s.label)).toEqual(["08:30", "09:00", "09:30", "14:00"]);
+
+    // When selected date is fully booked and backend suggests next day
+    const nextDay = slotsFromSuggestedWindows(
+      "2027-01-03",
+      [{ startsAt: "2027-01-04T08:30:00+07:00", endsAt: "2027-01-04T11:30:00+07:00" }],
+      60
+    );
+    expect(nextDay.slots).toEqual([]);
+    expect(nextDay.nextAvailableIsoDate).toBe("2027-01-04");
   });
 });

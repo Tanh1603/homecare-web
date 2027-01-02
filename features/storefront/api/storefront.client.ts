@@ -86,6 +86,35 @@ export interface AvailabilityPreviewDto {
   compatibilityStatus?: string;
 }
 
+export interface ServiceOperatingBoundsDto {
+  earliestStart: string;
+  latestEnd: string;
+}
+
+export interface ServiceRequestedWindowDto {
+  startsAt: string;
+  endsAt: string;
+  available: boolean;
+  reason: string;
+}
+
+export interface ServiceSuggestedWindowDto {
+  startsAt: string;
+  endsAt: string;
+}
+
+export interface ServiceAvailabilityDto {
+  serviceId: string;
+  providerId: string;
+  timezone: string;
+  date: string;
+  coverageMatched: boolean;
+  durationMinutes: number;
+  operatingBounds: ServiceOperatingBoundsDto | null;
+  requestedWindow: ServiceRequestedWindowDto | null;
+  suggestedWindows: ServiceSuggestedWindowDto[];
+}
+
 export interface QuotationItemSummary {
   id?: string | null;
   rowIndex?: number;
@@ -384,6 +413,29 @@ export const customerClientApi = {
       method: "GET",
       headers: gatewayHeaders({ personal: true }),
     }),
+
+  getServiceAvailability: (
+    serviceId: string,
+    params: {
+      date?: string;
+      startsAt?: string;
+      endsAt?: string;
+      provinceCode?: string | null;
+      wardCode?: string | null;
+    }
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.date) qs.set("date", params.date);
+    if (params.startsAt) qs.set("startsAt", params.startsAt);
+    if (params.endsAt) qs.set("endsAt", params.endsAt);
+    if (params.provinceCode) qs.set("provinceCode", params.provinceCode);
+    if (params.wardCode) qs.set("wardCode", params.wardCode);
+    return requestGateway<ServiceAvailabilityDto>({
+      url: `/services/${encodeURIComponent(serviceId)}/availability?${qs.toString()}`,
+      method: "GET",
+      headers: gatewayHeaders({ personal: true }),
+    });
+  },
 
   getProduct: (id: string) =>
     requestGateway<ProductItem>({
