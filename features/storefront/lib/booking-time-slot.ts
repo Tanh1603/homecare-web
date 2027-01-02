@@ -236,7 +236,7 @@ export function slotsFromSuggestedWindows(
   durationMinutes: number,
   isWindowRange = false
 ): DerivedAvailabilitySlots {
-  const safeDuration = Math.max(1, isWindowRange ? Math.max(durationMinutes, 60) : durationMinutes);
+  const safeDuration = isWindowRange ? 120 : Math.max(1, durationMinutes);
   const seenMinutes = new Set<number>();
   const slots: BookingHourSlot[] = [];
   let nextAvailableIsoDate: string | null = null;
@@ -258,7 +258,9 @@ export function slotsFromSuggestedWindows(
       continue;
     }
     const endParts = getVnWallParts(endMs);
-    const winStartMin = startParts.hour * 60 + startParts.minute;
+    const subMinuteRemainder = ((startMs % 60_000) + 60_000) % 60_000;
+    const winStartMin =
+      startParts.hour * 60 + startParts.minute + (subMinuteRemainder > 0 ? 1 : 0);
     const winEndMin =
       endParts.year === startParts.year &&
       endParts.month === startParts.month &&

@@ -153,7 +153,7 @@ function BookingCreateFlow({ serviceId }: { serviceId: string }) {
   const [customIsoDate, setCustomIsoDate] = React.useState(
     () => buildUpcomingBookingDays(Date.now(), 2)[1]?.isoDate ?? dateBounds.minIsoDate
   );
-  const [customSlotIndex, setCustomSlotIndex] = React.useState(2); // 08:00 default
+  const [customSlotLabel, setCustomSlotLabel] = React.useState<string | null>(null);
 
   // Issue photos upload state
   const [issuePhotos, setIssuePhotos] = React.useState<UploadedIssuePhoto[]>([]);
@@ -224,7 +224,7 @@ function BookingCreateFlow({ serviceId }: { serviceId: string }) {
   const derivedDayAvailability = React.useMemo(() => {
     const data = dayAvailabilityQuery.data;
     if (!data) return null;
-    if (!data.coverageMatched) {
+    if (data.coverageMatched === false) {
       return { slots: [], nextAvailableIsoDate: null };
     }
     return slotsFromSuggestedWindows(
@@ -235,8 +235,22 @@ function BookingCreateFlow({ serviceId }: { serviceId: string }) {
     );
   }, [dayAvailabilityQuery.data, customIsoDate, durationMinutes, needsQuote]);
 
-  const customSlots = derivedDayAvailability ? derivedDayAvailability.slots : fallbackSlots;
-  const effectiveCustomSlot = customSlots[customSlotIndex] ?? customSlots[0] ?? null;
+  const isDayAvailabilityLoading =
+    useCustomSchedule &&
+    !dayAvailabilityQuery.data &&
+    !dayAvailabilityQuery.isError;
+
+  const customSlots = derivedDayAvailability
+    ? derivedDayAvailability.slots
+    : dayAvailabilityQuery.isError
+      ? fallbackSlots
+      : [];
+  const effectiveCustomSlot =
+    (customSlotLabel
+      ? customSlots.find((s) => s.label === customSlotLabel)
+      : null) ??
+    customSlots[0] ??
+    null;
 
   const bookingWindow = React.useMemo(() => {
     if (useCustomSchedule) {
@@ -573,7 +587,7 @@ function BookingCreateFlow({ serviceId }: { serviceId: string }) {
                           onChange={(e) => {
                             if (e.target.value) {
                               setCustomIsoDate(e.target.value);
-                              setCustomSlotIndex(0);
+                              setCustomSlotLabel(null);
                             }
                           }}
                           className="h-8 w-36 bg-surface text-xs"
@@ -589,7 +603,7 @@ function BookingCreateFlow({ serviceId }: { serviceId: string }) {
                             type="button"
                             onClick={() => {
                               setCustomIsoDate(day.isoDate);
-                              setCustomSlotIndex(0);
+                              setCustomSlotLabel(null);
                             }}
                             className={cn(
                               "rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
@@ -608,7 +622,8 @@ function BookingCreateFlow({ serviceId }: { serviceId: string }) {
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-xs font-semibold text-foreground">
-                        {dayAvailabilityQuery.data?.operatingBounds
+                        {dayAvailabilityQuery.data?.operatingBounds?.earliestStart &&
+                        dayAvailabilityQuery.data?.operatingBounds?.latestEnd
                           ? `Khung giờ trống (${dayAvailabilityQuery.data.operatingBounds.earliestStart}–${dayAvailabilityQuery.data.operatingBounds.latestEnd})`
                           : needsQuote
                             ? "Chọn giờ bắt đầu khảo sát (khung 2 tiếng)"
@@ -621,7 +636,11 @@ function BookingCreateFlow({ serviceId }: { serviceId: string }) {
                         </span>
                       ) : null}
                     </div>
-                    {dayAvailabilityQuery.data && !dayAvailabilityQuery.data.coverageMatched ? (
+                    {isDayAvailabilityLoading ? (
+                      <p className="text-xs text-muted-foreground">
+                        Đang kiểm tra khung giờ trống trong ngày…
+                      </p>
+                    ) : dayAvailabilityQuery.data?.coverageMatched === false ? (
                       <p className="text-xs text-destructive">
                         Địa chỉ đã chọn hiện nằm ngoài khu vực phục vụ của dịch vụ này.
                       </p>
@@ -633,15 +652,18 @@ function BookingCreateFlow({ serviceId }: { serviceId: string }) {
                             ? "Đơn vị chưa có ca làm việc khả dụng trong ngày đã chọn."
                             : "Ngày đã chọn hiện đã hết khung giờ trống. Vui lòng chọn ngày khác."}
                         </p>
-                        {derivedDayAvailability?.nextAvailableIsoDate ? (
+                        {derivedDayAvailability?.nextAvailableIsoDate &&
+                        derivedDayAvailability.nextAvailableIsoDate <=
+                          dateBounds.maxIsoDate ? (
                           <Button
                             type="button"
                             size="sm"
                             variant="outline"
+                            className="h-auto max-w-full whitespace-normal py-1.5 text-left"
                             onClick={() => {
                               if (derivedDayAvailability.nextAvailableIsoDate) {
                                 setCustomIsoDate(derivedDayAvailability.nextAvailableIsoDate);
-                                setCustomSlotIndex(0);
+                                setCustomSlotLabel(null);
                               }
                             }}
                           >
@@ -652,15 +674,13 @@ function BookingCreateFlow({ serviceId }: { serviceId: string }) {
                       </div>
                     ) : (
                       <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
-                        {customSlots.map((slot, idx) => {
-                          const active =
-                            (customSlots[customSlotIndex] ?? customSlots[0])?.label ===
-                            slot.label;
+                        {customSlots.map((slot) => {
+                          const active = effectiveCustomSlot?.label === slot.label;
                           return (
                             <button
                               key={slot.label}
                               type="button"
-                              onClick={() => setCustomSlotIndex(idx)}
+                              onClick={() => setCustomSlotLabel(slot.label)}
                               className={cn(
                                 "rounded-lg border px-2 py-1.5 text-xs font-medium tabular-nums transition-colors cursor-pointer",
                                 active
