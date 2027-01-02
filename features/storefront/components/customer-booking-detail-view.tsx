@@ -17,7 +17,11 @@ import {
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import { customerClientApi } from "@/features/storefront/api/storefront.client";
+import { GatewayApiError } from "@/shared/api/api-envelope";
+import {
+  customerClientApi,
+  type BookingSummary,
+} from "@/features/storefront/api/storefront.client";
 import {
   MAX_BOOKING_HORIZON_DAYS,
   availableHourSlotsForDate,
@@ -26,6 +30,7 @@ import {
   formatVnWindowLabel,
   getBookingDateBounds,
 } from "@/features/storefront/lib/booking-time-slot";
+import { formatBookingServiceName } from "@/features/org-ops/lib/service-labels";
 import { cn, formatDateTime, formatVnd } from "@/shared/lib/utils";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Badge } from "@/shared/ui/badge";
@@ -73,6 +78,9 @@ export function CustomerBookingDetailView({ bookingId }: { bookingId: string }) 
   // Revision modal state
   const [revisionOpen, setRevisionOpen] = React.useState(false);
   const [revisionReason, setRevisionReason] = React.useState("");
+  const [disputeOpen, setDisputeOpen] = React.useState(false);
+  const [disputeReason, setDisputeReason] = React.useState("");
+  const [disputeDescription, setDisputeDescription] = React.useState("");
 
   const { data: booking, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ["customer-booking", bookingId],
@@ -96,15 +104,39 @@ export function CustomerBookingDetailView({ bookingId }: { bookingId: string }) 
     retry: false,
   });
 
-  const acceptMut = useMutation({
-    mutationFn: () => customerClientApi.acceptCompletion(bookingId, booking?.version),
-    onSuccess: () => {
-      toast.success("Đã nghiệm thu hoàn tất dịch vụ");
+  const handleBookingMutationError = React.useCallback(
+    (err: unknown, fallback: string) => {
+      if (err instanceof GatewayApiError && (err.status === 412 || err.status === 428)) {
+        void queryClient.invalidateQueries({ queryKey: ["customer-booking", bookingId] });
+        toast.error(
+          "Dữ liệu lịch hẹn vừa thay đổi, hệ thống đã tải lại phiên bản mới nhất. Vui lòng thử lại."
+        );
+        return;
+      }
+      toast.error(err instanceof Error ? err.message : fallback);
+    },
+    [bookingId, queryClient]
+  );
+
+  const syncBookingCache = React.useCallback(
+    (updated?: BookingSummary) => {
+      if (updated) {
+        queryClient.setQueryData(["customer-booking", bookingId], updated);
+      }
       void queryClient.invalidateQueries({ queryKey: ["customer-booking", bookingId] });
       void queryClient.invalidateQueries({ queryKey: ["customer-bookings"] });
-      void refetchReview();
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Không thể nghiệm thu"),
+    [bookingId, queryClient]
+  );
+
+  const acceptMut = useMutation({
+    mutationFn: () => customerClientApi.acceptCompletion(bookingId, booking?.version),
+    onSuccess: (updated) => {
+      toast.success("Đã nghiệm thu hoàn tất dịch vụ");
+      syncBookingCache(updated);
+      void queryClient.invalidateQueries({ queryKey: ["service-review-eligibility", bookingId] });
+    },
+    onError: (err) => handleBookingMutationError(err, "Không thể nghiệm thu"),
   });
 
   const revisionMut = useMutation({
@@ -113,26 +145,42 @@ export function CustomerBookingDetailView({ bookingId }: { bookingId: string }) 
       if (!trimmed) throw new Error("Vui lòng nhập lý do yêu cầu sửa lại");
       return customerClientApi.requestBookingRevision(bookingId, trimmed, booking?.version);
     },
-    onSuccess: () => {
+    onSuccess: (updated) => {
       toast.success("Đã gửi yêu cầu sửa lại đến kỹ thuật viên");
       setRevisionOpen(false);
       setRevisionReason("");
-      void queryClient.invalidateQueries({ queryKey: ["customer-booking", bookingId] });
-      void queryClient.invalidateQueries({ queryKey: ["customer-bookings"] });
+      syncBookingCache(updated);
     },
-    onError: (err) =>
-      toast.error(err instanceof Error ? err.message : "Không thể gửi yêu cầu sửa lại"),
+    onError: (err) => handleBookingMutationError(err, "Không thể gửi yêu cầu sửa lại"),
+  });
+
+  const disputeMut = useMutation({
+    mutationFn: () => {
+      const reason = disputeReason.trim();
+      if (!reason) throw new Error("Vui lòng nhập lý do mở tranh chấp");
+      return customerClientApi.openBookingDispute(bookingId, {
+        reason,
+        description: disputeDescription.trim() || undefined,
+      });
+    },
+    onSuccess: () => {
+      toast.success("Đã gửi khiếu nại tranh chấp. Quản trị viên và đối tác sẽ xem xét.");
+      setDisputeOpen(false);
+      setDisputeReason("");
+      setDisputeDescription("");
+      syncBookingCache();
+    },
+    onError: (err) => handleBookingMutationError(err, "Không thể mở tranh chấp"),
   });
 
   const cancelMut = useMutation({
     mutationFn: () =>
       customerClientApi.cancelBooking(bookingId, "Khách hàng hủy từ Web", booking?.version),
-    onSuccess: () => {
+    onSuccess: (updated) => {
       toast.success("Đã hủy lịch hẹn");
-      void queryClient.invalidateQueries({ queryKey: ["customer-booking", bookingId] });
-      void queryClient.invalidateQueries({ queryKey: ["customer-bookings"] });
+      syncBookingCache(updated);
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Không thể hủy lịch"),
+    onError: (err) => handleBookingMutationError(err, "Không thể hủy lịch"),
   });
 
   const rescheduleDays = React.useMemo(
@@ -168,15 +216,27 @@ export function CustomerBookingDetailView({ bookingId }: { bookingId: string }) 
         booking?.version
       );
     },
-    onSuccess: () => {
+    onSuccess: (updated) => {
       toast.success("Đã gửi yêu cầu đổi lịch hẹn");
       setRescheduleOpen(false);
       setRescheduleReason("");
-      void queryClient.invalidateQueries({ queryKey: ["customer-booking", bookingId] });
-      void queryClient.invalidateQueries({ queryKey: ["customer-bookings"] });
+      syncBookingCache(updated);
     },
-    onError: (err) =>
-      toast.error(err instanceof Error ? err.message : "Không thể đổi lịch hẹn"),
+    onError: (err) => handleBookingMutationError(err, "Không thể đổi lịch hẹn"),
+  });
+
+  const confirmRescheduleMut = useMutation({
+    mutationFn: (approved: boolean) =>
+      customerClientApi.confirmBookingReschedule(bookingId, approved, booking?.version),
+    onSuccess: (updated, approved) => {
+      toast.success(
+        approved
+          ? "Đã đồng ý lịch hẹn mới. Đơn vị cung cấp sẽ điều phối kỹ thuật viên theo khung giờ mới."
+          : "Đã từ chối đề xuất đổi lịch"
+      );
+      syncBookingCache(updated);
+    },
+    onError: (err) => handleBookingMutationError(err, "Không thể phản hồi đề xuất đổi lịch"),
   });
 
   const extraCostMut = useMutation({
@@ -187,14 +247,13 @@ export function CustomerBookingDetailView({ bookingId }: { bookingId: string }) 
         { approved },
         booking?.version
       ),
-    onSuccess: (_data, vars) => {
+    onSuccess: (updated, vars) => {
       toast.success(
         vars.approved ? "Đã đồng ý chi phí phát sinh" : "Đã từ chối chi phí phát sinh"
       );
-      void queryClient.invalidateQueries({ queryKey: ["customer-booking", bookingId] });
+      syncBookingCache(updated);
     },
-    onError: (err) =>
-      toast.error(err instanceof Error ? err.message : "Không thể xử lý chi phí phát sinh"),
+    onError: (err) => handleBookingMutationError(err, "Không thể xử lý chi phí phát sinh"),
   });
 
   const reviewMut = useMutation({
@@ -249,6 +308,7 @@ export function CustomerBookingDetailView({ bookingId }: { bookingId: string }) 
     (w) => w.kind.toUpperCase() === "ARRIVED"
   );
   const canAccept = booking.status === "COMPLETED_PENDING_ACCEPTANCE";
+  const canOpenDispute = ["COMPLETED_PENDING_ACCEPTANCE", "ACCEPTED"].includes(booking.status);
   const canCancel = ["REQUESTED", "ASSIGNED"].includes(booking.status) && !hasArrived;
   const canReschedule =
     ["REQUESTED", "ASSIGNED", "WAITING_FOR_PARTS"].includes(booking.status) &&
@@ -274,10 +334,31 @@ export function CustomerBookingDetailView({ bookingId }: { bookingId: string }) 
       {booking.pendingRescheduleStart ? (
         <Alert>
           <AlertCircle className="size-4" />
-          <AlertDescription className="text-xs">
-            Đang chờ xác nhận đổi lịch sang{" "}
-            <strong>{formatDateTime(booking.pendingRescheduleStart)}</strong>
-            {booking.pendingRescheduleReason ? ` (${booking.pendingRescheduleReason})` : ""}.
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span>
+              Đang chờ xác nhận đổi lịch sang{" "}
+              <strong>{formatDateTime(booking.pendingRescheduleStart)}</strong>
+              {booking.pendingRescheduleReason ? ` (${booking.pendingRescheduleReason})` : ""}.
+            </span>
+            {booking.pendingRescheduleBy === "PROVIDER" ? (
+              <span className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  onClick={() => confirmRescheduleMut.mutate(true)}
+                  disabled={confirmRescheduleMut.isPending}
+                >
+                  Đồng ý đổi lịch
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => confirmRescheduleMut.mutate(false)}
+                  disabled={confirmRescheduleMut.isPending}
+                >
+                  Từ chối
+                </Button>
+              </span>
+            ) : null}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -287,13 +368,22 @@ export function CustomerBookingDetailView({ bookingId }: { bookingId: string }) 
         <CardContent className="flex flex-col gap-4 py-5 sm:flex-row sm:items-start sm:justify-between">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge status={booking.status} domain="booking" />
+              <StatusBadge
+                status={
+                  booking.status === "REQUESTED" && booking.providerId
+                    ? "Chờ đơn vị điều phối KTV"
+                    : booking.status
+                }
+                domain="booking"
+              />
               {booking.assignmentStatus ? <StatusBadge status={booking.assignmentStatus} /> : null}
               <span className="font-mono text-xs text-muted-foreground">
                 {booking.bookingCode || booking.id.slice(0, 8)}
               </span>
             </div>
-            <h1 className="text-xl font-bold">{booking.serviceName || "Dịch vụ HomeCare"}</h1>
+            <h1 className="text-xl font-bold">
+              {formatBookingServiceName(booking.serviceName ?? "") || "Dịch vụ HomeCare"}
+            </h1>
             {booking.providerName ? (
               <p className="text-sm text-muted-foreground">Nhà cung cấp: {booking.providerName}</p>
             ) : null}
@@ -326,6 +416,17 @@ export function CustomerBookingDetailView({ bookingId }: { bookingId: string }) 
                   Yêu cầu sửa lại
                 </Button>
               </>
+            ) : null}
+            {canOpenDispute ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setDisputeOpen(true)}
+                disabled={disputeMut.isPending}
+              >
+                <AlertCircle data-icon="inline-start" aria-hidden="true" />
+                Mở tranh chấp
+              </Button>
             ) : null}
             {canReschedule ? (
               <Button
@@ -708,7 +809,7 @@ export function CustomerBookingDetailView({ bookingId }: { bookingId: string }) 
           <DialogHeader>
             <DialogTitle>Yêu cầu sửa lại</DialogTitle>
             <DialogDescription>
-              Mô tả hạng mục chưa đạt yêu cầu để kỹ thuật viên kiểm tra và khắc phục trước khi nghiệm thu.
+              Mô tả hạng mục chưa đạt yêu cầu để kỹ thuật viên kiểm tra và khắc phục trước khi nghiệm thu (tối đa 2 lần; lần thứ 3 hệ thống tự động chuyển sang tranh chấp).
             </DialogDescription>
           </DialogHeader>
           <div className="mt-4 space-y-1.5">
@@ -736,6 +837,56 @@ export function CustomerBookingDetailView({ bookingId }: { bookingId: string }) 
               onClick={() => revisionMut.mutate()}
             >
               {revisionMut.isPending ? "Đang gửi..." : "Gửi yêu cầu sửa lại"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Open Dispute Dialog */}
+      <Dialog open={disputeOpen} onOpenChange={setDisputeOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Mở tranh chấp dịch vụ</DialogTitle>
+            <DialogDescription>
+              Gửi khiếu nại khi kết quả thi công hoặc chi phí chưa thỏa đáng để đơn vị cung cấp và quản trị viên HomeCare xem xét.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="mt-4 space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="dispute-reason">Lý do tranh chấp (bắt buộc)</Label>
+              <Input
+                id="dispute-reason"
+                value={disputeReason}
+                onChange={(e) => setDisputeReason(e.target.value)}
+                placeholder="VD: Thiết bị vẫn lỗi sau khi sửa / chi phí phát sinh không đúng thỏa thuận"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="dispute-desc">Mô tả chi tiết (tùy chọn)</Label>
+              <Textarea
+                id="dispute-desc"
+                rows={3}
+                value={disputeDescription}
+                onChange={(e) => setDisputeDescription(e.target.value)}
+                placeholder="Mô tả cụ thể tình trạng thiết bị và yêu cầu hỗ trợ..."
+              />
+            </div>
+          </div>
+          <DialogFooter className="mt-5 gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={disputeMut.isPending}
+              onClick={() => setDisputeOpen(false)}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              disabled={disputeMut.isPending || !disputeReason.trim()}
+              onClick={() => disputeMut.mutate()}
+            >
+              {disputeMut.isPending ? "Đang gửi..." : "Gửi tranh chấp"}
             </Button>
           </DialogFooter>
         </DialogContent>

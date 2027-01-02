@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -15,7 +14,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { formatRoleLabel } from "@/shared/auth/roles";
-import { createSupabaseBrowserClient } from "@/shared/lib/supabase/client";
+import { signOutAndRedirect } from "@/shared/auth/sign-out";
 import { customerClientApi } from "@/features/storefront/api/storefront.client";
 import { AddressesSection } from "@/features/storefront/components/addresses-section";
 import { Badge } from "@/shared/ui/badge";
@@ -77,7 +76,6 @@ export function CustomerAccountView({
   roles: string[];
   initialSection?: "addresses" | null;
 }) {
-  const router = useRouter();
   const queryClient = useQueryClient();
 
   const { data: addresses = [] } = useQuery({
@@ -86,15 +84,7 @@ export function CustomerAccountView({
   });
 
   async function handleSignOut() {
-    try {
-      const supabase = createSupabaseBrowserClient();
-      await supabase.auth.signOut();
-    } catch {
-      // Ignore if session is already cleared
-    }
-    queryClient.clear();
-    router.push("/login");
-    router.refresh();
+    await signOutAndRedirect(queryClient);
   }
 
   return (

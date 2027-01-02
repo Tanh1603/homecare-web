@@ -126,7 +126,7 @@ export function formatInspectionFeePolicy(
       return `${feePrefix}Khấu trừ 100% vào tổng chi phí khi thi công`;
     case "WAIVED_ON_PROCEED":
     case "WAIVED_IF_ACCEPTED":
-      return `${feePrefix}Miễn phí khảo sát khi đồng ý thi công`;
+      return `${feePrefix}Hoàn/miễn phí khảo sát khi đồng ý thi công`;
     case "NON_CREDITABLE":
     case "NON_REFUNDABLE":
     case "ALWAYS_CHARGED":

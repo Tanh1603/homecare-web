@@ -10,6 +10,7 @@ import {
   Pencil,
   Plus,
   Search,
+  ShieldCheck,
   Trash2,
 } from "lucide-react";
 import { useForm } from "react-hook-form";
@@ -43,6 +44,8 @@ import {
 } from "@/shared/ui/dialog";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { ErrorState } from "@/shared/ui/error-state";
+import { StatusBadge } from "@/shared/ui/status-badge";
+import { Textarea } from "@/shared/ui/textarea";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/shared/ui/native-select";
@@ -144,6 +147,39 @@ export function CustomerAppliancesView() {
   const [createDeviceOpen, setCreateDeviceOpen] = React.useState(false);
   const [editingDevice, setEditingDevice] = React.useState<DeviceSummary | null>(null);
   const [deletingDevice, setDeletingDevice] = React.useState<DeviceSummary | null>(null);
+  const [claimDevice, setClaimDevice] = React.useState<DeviceSummary | null>(null);
+  const [claimCategory, setClaimCategory] = React.useState("PRODUCT_WARRANTY");
+  const [claimIssuer, setClaimIssuer] = React.useState("MANUFACTURER");
+  const [claimSerial, setClaimSerial] = React.useState("");
+  const [claimIssue, setClaimIssue] = React.useState("");
+
+  const { data: warrantyClaims = [], refetch: refetchWarrantyClaims } = useQuery({
+    queryKey: ["customer-warranty-claims"],
+    queryFn: () => customerClientApi.listMyWarrantyClaims(),
+    retry: false,
+  });
+
+  const submitWarrantyClaimMut = useMutation({
+    mutationFn: () => {
+      if (!claimDevice) throw new Error("Thiếu thông tin thiết bị");
+      if (!claimIssue.trim()) throw new Error("Vui lòng mô tả sự cố cần bảo hành");
+      return customerClientApi.submitWarrantyClaim({
+        deviceId: claimDevice.id,
+        warrantyCategory: claimCategory,
+        warrantyIssuer: claimIssuer,
+        referenceSerial: claimSerial.trim() || claimDevice.serialNumber || undefined,
+        issueDescription: claimIssue.trim(),
+      });
+    },
+    onSuccess: () => {
+      toast.success("Đã gửi yêu cầu bảo hành. Đơn vị phụ trách sẽ xác minh và phản hồi.");
+      setClaimDevice(null);
+      setClaimIssue("");
+      void refetchWarrantyClaims();
+    },
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : "Không thể gửi yêu cầu bảo hành"),
+  });
   const [typeFilter, setTypeFilter] = React.useState<string>("ALL");
   const [searchQuery, setSearchQuery] = React.useState("");
 
@@ -744,7 +780,23 @@ export function CustomerAppliancesView() {
                             {d.serialNumber ? ` · SN: ${d.serialNumber}` : ""}
                           </CardDescription>
                         </CardHeader>
-                        <CardFooter className="justify-end gap-1 border-t border-border-subtle pt-3">
+                        <CardFooter className="flex-wrap justify-end gap-1 border-t border-border-subtle pt-3">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setClaimDevice(d);
+                              setClaimCategory("PRODUCT_WARRANTY");
+                              setClaimIssuer("MANUFACTURER");
+                              setClaimSerial(d.serialNumber || "");
+                              setClaimIssue("");
+                            }}
+                            className="h-8 gap-1 text-xs"
+                          >
+                            <ShieldCheck className="size-3.5" aria-hidden="true" />
+                            Bảo hành
+                          </Button>
                           <Button
                             type="button"
                             size="sm"
@@ -1067,6 +1119,120 @@ export function CustomerAppliancesView() {
       </Dialog>
 
       {/* Delete Device Confirm Dialog */}
+      {warrantyClaims.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">
+              Yêu cầu bảo hành đã gửi ({warrantyClaims.length})
+            </CardTitle>
+            <CardDescription>
+              Theo dõi trạng thái xác minh bảo hành sản phẩm và bảo hành tay nghề dịch vụ.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2.5">
+            {warrantyClaims.map((claim) => (
+              <div
+                key={claim.id}
+                className="flex flex-col gap-1 rounded-lg border border-border-subtle p-3 text-sm"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusBadge status={claim.claimStatus || "SUBMITTED"} />
+                    <span className="font-mono text-xs text-muted-foreground">
+                      #{claim.id.slice(0, 8)}
+                    </span>
+                  </div>
+                  <span className="text-xs text-muted-foreground">
+                    {claim.warrantyCategory === "WORKMANSHIP_WARRANTY"
+                      ? "Bảo hành tay nghề"
+                      : claim.warrantyCategory === "PARTS_WARRANTY"
+                        ? "Bảo hành linh kiện"
+                        : "Bảo hành sản phẩm"}
+                  </span>
+                </div>
+                {claim.issueDescription ? (
+                  <p className="text-xs text-muted-foreground">{claim.issueDescription}</p>
+                ) : null}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {/* Submit Warranty Claim Dialog */}
+      <Dialog open={Boolean(claimDevice)} onOpenChange={(o) => !o && setClaimDevice(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Gửi yêu cầu bảo hành</DialogTitle>
+            <DialogDescription>
+              Thiết bị: <span className="font-medium text-foreground">{claimDevice?.name}</span>.
+              Yêu cầu bảo hành sửa chữa sẽ tạo lịch xử lý độc lập sau khi được xác minh.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="wc-category">Loại bảo hành</Label>
+              <NativeSelect
+                id="wc-category"
+                value={claimCategory}
+                onChange={(e) => setClaimCategory(e.target.value)}
+              >
+                <NativeSelectOption value="PRODUCT_WARRANTY">Bảo hành sản phẩm</NativeSelectOption>
+                <NativeSelectOption value="WORKMANSHIP_WARRANTY">Bảo hành tay nghề dịch vụ</NativeSelectOption>
+                <NativeSelectOption value="PARTS_WARRANTY">Bảo hành linh kiện thay thế</NativeSelectOption>
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="wc-issuer">Đơn vị bảo hành</Label>
+              <NativeSelect
+                id="wc-issuer"
+                value={claimIssuer}
+                onChange={(e) => setClaimIssuer(e.target.value)}
+              >
+                <NativeSelectOption value="MANUFACTURER">Hãng sản xuất</NativeSelectOption>
+                <NativeSelectOption value="PROVIDER">Đơn vị cung cấp dịch vụ</NativeSelectOption>
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="wc-serial">Số sê-ri thiết bị (tùy chọn)</Label>
+              <Input
+                id="wc-serial"
+                value={claimSerial}
+                onChange={(e) => setClaimSerial(e.target.value)}
+                placeholder="VD: SN-DAIKIN-2026-001"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="wc-issue">Mô tả sự cố (bắt buộc)</Label>
+              <Textarea
+                id="wc-issue"
+                rows={3}
+                value={claimIssue}
+                onChange={(e) => setClaimIssue(e.target.value)}
+                placeholder="Mô tả dấu hiệu hỏng hóc và thời điểm phát sinh..."
+              />
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={submitWarrantyClaimMut.isPending}
+              onClick={() => setClaimDevice(null)}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              disabled={submitWarrantyClaimMut.isPending || !claimIssue.trim()}
+              onClick={() => submitWarrantyClaimMut.mutate()}
+            >
+              {submitWarrantyClaimMut.isPending ? "Đang gửi..." : "Gửi yêu cầu bảo hành"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={Boolean(deletingDevice)} onOpenChange={(o) => !o && setDeletingDevice(null)}>
         <DialogContent>
           <DialogHeader>

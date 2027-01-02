@@ -184,6 +184,7 @@ export function OrgOperationCaseDetail({
     queryKey: ["org", organizationId, "booking-detail", activeBookingId],
     queryFn: () => orgOpsHttpApi.getBooking(organizationId, activeBookingId!),
     enabled: Boolean(activeBookingId),
+    refetchOnWindowFocus: true,
   });
 
   const partsUsageQuery = useQuery({
@@ -226,18 +227,37 @@ export function OrgOperationCaseDetail({
     router.refresh();
   }, [organizationId, paymentTargetId, queryClient, router]);
 
-  const [acceptedLocally, setAcceptedLocally] = React.useState(false);
+  const [acceptedRequestId, setAcceptedRequestId] = React.useState<string | null>(null);
+  const acceptedLocally = acceptedRequestId !== null && acceptedRequestId === request?.id;
+
+  const handleBookingConflict = React.useCallback(
+    (err: unknown, fallback: string) => {
+      if (
+        typeof err === "object" &&
+        err !== null &&
+        "status" in err &&
+        (Number((err as { status: unknown }).status) === 412 ||
+          Number((err as { status: unknown }).status) === 428)
+      ) {
+        refreshAll();
+        toast.error("Dữ liệu lịch hẹn vừa thay đổi, hệ thống đã tải lại phiên bản mới nhất. Vui lòng thử lại.");
+        return;
+      }
+      toast.error(err instanceof Error ? err.message : fallback);
+    },
+    [refreshAll]
+  );
 
   const acceptMutation = useMutation({
     mutationFn: ({ agreedFixedPrice }: { agreedFixedPrice?: number }) =>
       orgOpsHttpApi.acceptServiceRequest(organizationId, request!.id, agreedFixedPrice ?? 0),
     onSuccess: () => {
-      setAcceptedLocally(true);
+      setAcceptedRequestId(request?.id ?? null);
       setOverlay({ kind: "NONE" });
       toast.success("Đã tiếp nhận yêu cầu dịch vụ.");
       refreshAll();
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Không thể tiếp nhận."),
+    onError: (err) => handleBookingConflict(err, "Không thể tiếp nhận."),
   });
 
   const rejectMutation = useMutation({
@@ -248,19 +268,22 @@ export function OrgOperationCaseDetail({
       toast.success("Đã từ chối yêu cầu.");
       refreshAll();
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Không thể từ chối."),
+    onError: (err) => handleBookingConflict(err, "Không thể từ chối."),
   });
 
   const cancelBookingMutation = useMutation({
     mutationFn: (vars: { bookingId: string; version: number; reason: string }) =>
       orgOpsHttpApi.cancelBooking(organizationId, vars.bookingId, vars.version, vars.reason),
-    onSuccess: () => {
+    onSuccess: (updated) => {
       setOverlay({ kind: "NONE" });
       setCancelReason("");
+      if (updated && activeBookingId) {
+        queryClient.setQueryData(["org", organizationId, "booking-detail", activeBookingId], updated);
+      }
       toast.success("Đã hủy lịch hẹn.");
       refreshAll();
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Không thể hủy lịch hẹn."),
+    onError: (err) => handleBookingConflict(err, "Không thể hủy lịch hẹn."),
   });
 
   const proposeRescheduleMutation = useMutation({
@@ -270,12 +293,15 @@ export function OrgOperationCaseDetail({
         preferredEnd: vars.end,
         reason: vars.reason,
       }),
-    onSuccess: () => {
+    onSuccess: (updated) => {
       setOverlay({ kind: "NONE" });
+      if (updated && activeBookingId) {
+        queryClient.setQueryData(["org", organizationId, "booking-detail", activeBookingId], updated);
+      }
       toast.success("Đã gửi đề xuất đổi lịch cho khách hàng.");
       refreshAll();
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Không thể đổi lịch."),
+    onError: (err) => handleBookingConflict(err, "Không thể đổi lịch."),
   });
 
   const confirmRescheduleMutation = useMutation({
@@ -283,11 +309,14 @@ export function OrgOperationCaseDetail({
       orgOpsHttpApi.confirmReschedule(organizationId, vars.bookingId, vars.version, {
         approved: vars.approved,
       }),
-    onSuccess: (_res, vars) => {
+    onSuccess: (updated, vars) => {
+      if (updated && activeBookingId) {
+        queryClient.setQueryData(["org", organizationId, "booking-detail", activeBookingId], updated);
+      }
       toast.success(vars.approved ? "Đã xác nhận đổi lịch." : "Đã từ chối đề xuất đổi lịch.");
       refreshAll();
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Không thể phản hồi đổi lịch."),
+    onError: (err) => handleBookingConflict(err, "Không thể phản hồi đổi lịch."),
   });
 
   const resumeFromPartsMutation = useMutation({
@@ -295,12 +324,15 @@ export function OrgOperationCaseDetail({
       orgOpsHttpApi.resumeFromWaitingForParts(organizationId, vars.bookingId, vars.version, {
         note: vars.note,
       }),
-    onSuccess: () => {
+    onSuccess: (updated) => {
+      if (updated && activeBookingId) {
+        queryClient.setQueryData(["org", organizationId, "booking-detail", activeBookingId], updated);
+      }
       toast.success("Đã mở lại trạng thái Đang thực hiện.");
       refreshAll();
     },
     onError: (err) =>
-      toast.error(err instanceof Error ? err.message : "Không thể tiếp tục từ trạng thái chờ linh kiện."),
+      handleBookingConflict(err, "Không thể tiếp tục từ trạng thái chờ linh kiện."),
   });
 
   const timeline = buildCaseTimeline(serviceCase, activeBooking?.status);
@@ -729,7 +761,7 @@ export function OrgOperationCaseDetail({
                         <div className="flex items-start gap-2">
                           <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                           <div>
-                            <span className="font-medium text-foreground">{wu.kind}</span>
+                            <StatusBadge status={wu.kind} />
                             {wu.note ? <span className="text-muted-foreground"> — {wu.note}</span> : null}
                             <span className="ml-2 text-muted-foreground">{formatDateTime(wu.createdAt)}</span>
                           </div>

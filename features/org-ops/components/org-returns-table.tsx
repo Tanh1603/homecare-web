@@ -128,6 +128,11 @@ export function OrgReturnsTable({
   const isOwner =
     currentUserRole === "ORG_OWNER" || currentUserRole === "OWNER";
   const [rows, setRows] = React.useState<OrgReturnItem[]>(initialReturns);
+  const [prevInitialReturns, setPrevInitialReturns] = React.useState(initialReturns);
+  if (prevInitialReturns !== initialReturns) {
+    setPrevInitialReturns(initialReturns);
+    setRows(initialReturns);
+  }
   const [nowMs] = React.useState(() => Date.now());
 
   const [target, setTarget] = React.useState<{

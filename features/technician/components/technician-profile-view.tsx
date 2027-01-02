@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Award, LogOut, User, Wrench } from "lucide-react";
 import {
@@ -9,7 +8,7 @@ import {
   resolveServiceCategoryName,
   useActiveServiceCategories,
 } from "@/shared/api/service-categories";
-import { createSupabaseBrowserClient } from "@/shared/lib/supabase/client";
+import { signOutAndRedirect } from "@/shared/auth/sign-out";
 import { technicianClientApi } from "@/features/technician/api/technician.http";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
@@ -23,19 +22,10 @@ export function TechnicianProfileView({
 }: {
   email: string;
 }) {
-  const router = useRouter();
   const queryClient = useQueryClient();
 
   async function handleSignOut() {
-    try {
-      const supabase = createSupabaseBrowserClient();
-      await supabase.auth.signOut();
-    } catch {
-      // Ignore if already signed out
-    }
-    queryClient.clear();
-    router.push("/login");
-    router.refresh();
+    await signOutAndRedirect(queryClient);
   }
   const { data: profile, isLoading: profLoading } = useQuery({
     queryKey: ["technician-profile"],

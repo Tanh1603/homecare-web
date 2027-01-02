@@ -37,6 +37,17 @@ function isProtectedPath(pathname: string): boolean {
   );
 }
 
+function redirectWithCookies(
+  target: URL,
+  sourceResponse: NextResponse
+): NextResponse {
+  const redirectResponse = NextResponse.redirect(target);
+  sourceResponse.cookies.getAll().forEach((cookie) => {
+    redirectResponse.cookies.set(cookie);
+  });
+  return redirectResponse;
+}
+
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
 
@@ -80,7 +91,7 @@ export async function updateSession(request: NextRequest) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     loginUrl.searchParams.set("next", pathname + request.nextUrl.search);
-    return NextResponse.redirect(loginUrl);
+    return redirectWithCookies(loginUrl, response);
   }
 
   if (
@@ -105,27 +116,33 @@ export async function updateSession(request: NextRequest) {
     const tech = isTechnicianRole(roles);
 
     if ((pathname === "/admin" || pathname.startsWith("/admin/")) && !admin) {
-      return NextResponse.redirect(new URL("/unauthorized", request.url));
+      return redirectWithCookies(new URL("/unauthorized", request.url), response);
     }
 
     if ((pathname === "/technician" || pathname.startsWith("/technician/")) && !tech) {
-      return NextResponse.redirect(new URL("/unauthorized?reason=technician_required", request.url));
+      return redirectWithCookies(
+        new URL("/unauthorized?reason=technician_required", request.url),
+        response
+      );
     }
 
     if (isCustomerOnlyPath(pathname) && !canAccessCustomerPortal(roles)) {
-      return NextResponse.redirect(new URL("/unauthorized?reason=customer_required", request.url));
+      return redirectWithCookies(
+        new URL("/unauthorized?reason=customer_required", request.url),
+        response
+      );
     }
 
     if (pathname === "/login") {
       const targetPath = resolveAuthRedirect(request.nextUrl.searchParams.get("next"), roles);
-      return NextResponse.redirect(new URL(targetPath, request.url));
+      return redirectWithCookies(new URL(targetPath, request.url), response);
     }
 
     if (pathname === "/register/org" && admin) {
       const adminUrl = request.nextUrl.clone();
       adminUrl.pathname = "/admin";
       adminUrl.search = "";
-      return NextResponse.redirect(adminUrl);
+      return redirectWithCookies(adminUrl, response);
     }
   }
 

@@ -2,6 +2,7 @@ export type HomeCareScope = "personal" | "organization";
 
 const PERSONAL_ONLY_PREFIXES = [
   "/admin",
+  "/ai",
   "/cart",
   "/notifications",
   "/notification-devices",

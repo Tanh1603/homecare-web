@@ -20,7 +20,11 @@ import {
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { buildOperationCaseHref, type OperationCase } from "../lib/operation-cases";
+import {
+  buildOperationCaseHref,
+  REQUEST_STATUSES,
+  type OperationCase,
+} from "../lib/operation-cases";
 import { formatBookingServiceName, getServiceCategoryLabel } from "../lib/service-labels";
 import {
   buildCategoryLookup,
@@ -46,6 +50,7 @@ export const BOOKING_STATUS_OPTIONS = {
 export const BOOKING_PURPOSE_OPTIONS = {
   DIAGNOSTIC: "Khảo sát",
   REPAIR: "Sửa chữa",
+  MAINTENANCE: "Bảo dưỡng định kỳ",
   INSTALLATION: "Lắp đặt",
   REPLACEMENT: "Thay thế",
   WARRANTY_REWORK: "Bảo hành",
@@ -98,7 +103,12 @@ export function OrgOperationsWorkspace({
     [categoriesQuery.data]
   );
   const requestStatuses = Object.fromEntries(
-    items.filter((item) => item.request).map((item) => [item.status, item.status])
+    items
+      .filter((item) => item.request)
+      .map((item) => [
+        item.status,
+        REQUEST_STATUSES[item.status as keyof typeof REQUEST_STATUSES] ?? item.status,
+      ])
   );
 
   return (

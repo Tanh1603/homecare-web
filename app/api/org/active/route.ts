@@ -91,3 +91,15 @@ export async function POST(request: NextRequest) {
 
   return NextResponse.json({ activeOrganization: target });
 }
+
+export async function DELETE() {
+  const cookieStore = await cookies();
+  cookieStore.set(ACTIVE_ORG_COOKIE, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+    secure: process.env.NODE_ENV === "production",
+  });
+  return NextResponse.json({ cleared: true });
+}

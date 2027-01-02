@@ -80,6 +80,9 @@ export function assignmentUnavailableLabel(reason?: string | null): string | nul
     TECHNICIAN_OFFLINE: "Đang ngoại tuyến",
     SPECIALTY_MISMATCH: "Chưa đúng chuyên môn",
     TECHNICIAN_QUALIFICATION_REQUIRED: "Thiếu chứng chỉ KTV bắt buộc",
+    TECHNICIAN_CREDENTIAL_EXPIRED: "Chứng chỉ KTV đã hết hạn",
+    TECHNICIAN_CREDENTIAL_PENDING: "Chứng chỉ KTV đang chờ duyệt",
+    TECHNICIAN_CREDENTIAL_REJECTED: "Chứng chỉ KTV bị từ chối",
     TECHNICIAN_SCHEDULE_CONFLICT: "Trùng lịch hẹn khác",
     NO_AVAILABLE_SCHEDULE: "Không có ca làm việc phù hợp",
     OUTSIDE_SERVICE_AREA: "KTV không phụ trách khu vực này",
@@ -135,7 +138,7 @@ function assignmentErrorMessage(error: unknown) {
   }
   if (error.status === 403) return "Bạn không có quyền phân công lịch hẹn này.";
   if ([409, 412, 428].includes(error.status)) {
-    return "Không thể phân công lúc này. Hãy kiểm tra trạng thái lịch hẹn và thử lại.";
+    return error.message || "Không thể phân công lúc này. Hãy kiểm tra trạng thái lịch hẹn và thử lại.";
   }
   return "Không thể phân công kỹ thuật viên.";
 }
