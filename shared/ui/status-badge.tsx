@@ -41,6 +41,7 @@ const STATUS_CONFIG: Record<
   PENDING_APPROVAL: { label: "Chờ khách duyệt", variant: "warning" },
   DIAGNOSTIC: { label: "Khảo sát / Báo giá", variant: "default" },
   REPAIR: { label: "Sửa chữa", variant: "default" },
+  MAINTENANCE: { label: "Bảo dưỡng định kỳ", variant: "default" },
   INSTALLATION: { label: "Lắp đặt", variant: "default" },
   REPLACEMENT: { label: "Thay thế", variant: "default" },
   WARRANTY_REWORK: { label: "Bảo hành sửa lại", variant: "warning" },

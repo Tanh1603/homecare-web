@@ -50,6 +50,7 @@ export const BOOKING_STATUS_OPTIONS = {
 export const BOOKING_PURPOSE_OPTIONS = {
   DIAGNOSTIC: "Khảo sát",
   REPAIR: "Sửa chữa",
+  MAINTENANCE: "Bảo dưỡng định kỳ",
   INSTALLATION: "Lắp đặt",
   REPLACEMENT: "Thay thế",
   WARRANTY_REWORK: "Bảo hành",

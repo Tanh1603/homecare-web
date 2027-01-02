@@ -173,6 +173,14 @@ export interface OrderSummary {
   totalAmount: number;
   createdAt?: string | null;
   version?: number;
+  installOfferingId?: string | null;
+  installProviderId?: string | null;
+  installAmount?: number | null;
+  installConsentAccepted?: boolean;
+  installProductReady?: boolean;
+  installEntitlementStatus?: string | null;
+  installBookingId?: string | null;
+  installOrderLineId?: string | null;
   lines?: Array<{
     id: string;
     productId: string;
@@ -875,6 +883,56 @@ export const customerClientApi = {
         headers: gatewayHeaders({ personal: true }),
       })
     ),
+
+  listMyWarrantyClaims: async () =>
+    itemsOf(
+      await requestGateway<
+        Array<{
+          id: string;
+          deviceId?: string | null;
+          bookingId?: string | null;
+          warrantyCategory?: string | null;
+          warrantyIssuer?: string | null;
+          claimStatus?: string | null;
+          issueDescription?: string | null;
+          createdAt?: string | null;
+        }> | PageEnvelope<{
+          id: string;
+          deviceId?: string | null;
+          bookingId?: string | null;
+          warrantyCategory?: string | null;
+          warrantyIssuer?: string | null;
+          claimStatus?: string | null;
+          issueDescription?: string | null;
+          createdAt?: string | null;
+        }>
+      >({
+        url: "/warranty-claims?size=30",
+        method: "GET",
+        headers: gatewayHeaders({ personal: true }),
+      })
+    ),
+
+  submitWarrantyClaim: (body: {
+    bookingId?: string | null;
+    deviceId?: string | null;
+    householdWarrantyId?: string | null;
+    providerId?: string | null;
+    warrantyCategory: string;
+    warrantyIssuer: string;
+    referenceSerial?: string | null;
+    issueDescription: string;
+    warrantyEvidenceRefs?: string[];
+  }) =>
+    requestGateway<{ id: string; claimStatus?: string | null }>({
+      url: "/warranty-claims",
+      method: "POST",
+      data: body,
+      headers: {
+        ...gatewayHeaders({ personal: true }),
+        "Idempotency-Key": `web-wc-${crypto.randomUUID()}`,
+      },
+    }),
 
   createOrderLineReturn: (
     orderId: string,

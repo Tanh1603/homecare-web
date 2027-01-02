@@ -321,6 +321,43 @@ export function CustomerOrderDetailView({
         </CardFooter>
       </Card>
 
+      {order.installOfferingId || order.installBookingId ? (
+        <Card className="border-primary/30">
+          <CardHeader>
+            <CardTitle className="text-base">Dịch vụ lắp đặt kèm theo</CardTitle>
+            <CardDescription>
+              Lịch lắp đặt được tách thành vòng đời dịch vụ độc lập sau khi đơn hàng được xác nhận.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 text-sm">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                {order.installEntitlementStatus ? (
+                  <StatusBadge status={order.installEntitlementStatus} />
+                ) : null}
+                {typeof order.installAmount === "number" && order.installAmount > 0 ? (
+                  <span className="font-semibold text-primary-text tabular-nums">
+                    Phí lắp đặt: {formatVnd(order.installAmount)}
+                  </span>
+                ) : null}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {order.installBookingId
+                  ? `Mã lịch lắp đặt: #${order.installBookingId.slice(0, 8)}`
+                  : "Lịch lắp đặt sẽ tự động khởi tạo khi đơn hàng đủ điều kiện thanh toán/xác nhận."}
+              </p>
+            </div>
+            {order.installBookingId ? (
+              <Button asChild size="sm">
+                <Link href={`/bookings/${order.installBookingId}`}>
+                  Xem lịch lắp đặt
+                </Link>
+              </Button>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+
       {returns.length > 0 ? (
         <Card>
           <CardHeader>
